@@ -6092,16 +6092,16 @@ bool EntityWidget::KeyPress(QKeyEvent* event)
             break;
 
         case Qt::Key_W:
-            TranslateCamera(0.0f, 20.0f);
-            break;
-        case Qt::Key_S:
             TranslateCamera(0.0f, -20.0f);
             break;
+        case Qt::Key_S:
+            TranslateCamera(0.0f, 20.0f);
+            break;
         case Qt::Key_A:
-            TranslateCamera(20.0f, 0.0f);
+            TranslateCamera(-20.0f, 0.0f);
             break;
         case Qt::Key_D:
-            TranslateCamera(-20.0f, 0.0f);
+            TranslateCamera(20.0f, 0.0f);
             break;
         case Qt::Key_Left:
             TranslateCurrentNode(-20.0f, 0.0f);
