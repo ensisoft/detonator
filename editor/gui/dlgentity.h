@@ -50,6 +50,7 @@ namespace gui
         void on_btnResetTag_clicked();
         void on_btnEditVar_clicked();
         void on_btnResetVar_clicked();
+        void on_tableView_doubleClicked(const QModelIndex&);
         void on_entityLifetime_valueChanged(double value);
         void on_entityTag_textChanged(const QString& text);
         void ScriptVariableSelectionChanged(const QItemSelection&,  const QItemSelection&);

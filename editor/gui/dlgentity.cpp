@@ -42,6 +42,70 @@ public:
       , mEntity(entity)
       , mNode(node)
     {}
+    virtual Qt::ItemFlags flags(const QModelIndex& index) const override
+    {
+        // the name and the read-only flag are class properties, only
+        // the (instance specific) value can be edited here.
+        if (index.column() != 2)
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+
+        const auto& var = mEntity.GetScriptVar(index.row());
+        if (var.IsReadOnly() || var.IsArray())
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+
+        const auto type = var.GetType();
+        if (type == game::ScriptVar::Type::Integer ||
+            type == game::ScriptVar::Type::String ||
+            type == game::ScriptVar::Type::Float ||
+            type == game::ScriptVar::Type::Boolean)
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsEditable;
+
+        return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+    }
+    virtual bool setData(const QModelIndex& index, const QVariant& variant, int role) override
+    {
+        if (role != Qt::EditRole || index.column() != 2)
+            return false;
+
+        const auto row = index.row();
+        const auto& var = mEntity.GetScriptVar(row);
+        if (var.IsReadOnly() || var.IsArray())
+            return false;
+
+        game::EntityPlacement::ScriptVarValue value;
+        value.id    = var.GetId();
+        value.value = GetEffectiveValue(var);
+
+        bool success = false;
+        switch (var.GetType())
+        {
+            case game::ScriptVar::Type::Integer: {
+                const auto val = variant.toInt(&success);
+                if (!success)
+                    return false;
+                std::get<std::vector<int>>(value.value)[0] = val;
+            } break;
+            case game::ScriptVar::Type::Float: {
+                const auto val = variant.toFloat(&success);
+                if (!success)
+                    return false;
+                std::get<std::vector<float>>(value.value)[0] = val;
+            } break;
+            case game::ScriptVar::Type::Boolean:
+                std::get<std::vector<bool>>(value.value)[0] = variant.toBool();
+                break;
+            case game::ScriptVar::Type::String: {
+                const auto val = variant.toString();
+                if (val.isNull())
+                    return false;
+                std::get<std::vector<std::string>>(value.value)[0] = app::ToUtf8(val);
+            } break;
+            default:
+                return false;
+        }
+        SetValue(row, std::move(value));
+        return true;
+    }
     virtual QVariant data(const QModelIndex& index, int role) const override
     {
         const auto row = index.row();
@@ -49,19 +113,27 @@ public:
         const auto& var = mEntity.GetScriptVar(row);
         if (role == Qt::DecorationRole && col == 0)
             return GetScriptVarIcon(var.GetType());
+        else if (role == Qt::EditRole)
+        {
+            // the item delegate picks the editor widget based on the type
+            // of the edit role data, so provide the raw values.
+            if (col != 2 || var.IsArray())
+                return {};
+            const auto& value = GetEffectiveValue(var);
+            switch (var.GetType()) {
+                case game::ScriptVar::Type::Integer: return std::get<std::vector<int>>(value)[0];
+                case game::ScriptVar::Type::Float:   return static_cast<double>(std::get<std::vector<float>>(value)[0]);
+                case game::ScriptVar::Type::Boolean: return static_cast<bool>(std::get<std::vector<bool>>(value)[0]);
+                case game::ScriptVar::Type::String:  return app::FromUtf8(std::get<std::vector<std::string>>(value)[0]);
+                default: break;
+            }
+            return {};
+        }
         else if (role == Qt::DisplayRole)
         {
             if (col == 0) return app::toString(var.GetName());
             else if (col == 1) return app::toString(var.IsReadOnly());
-            else if (col == 2)
-            {
-                // if there's an instance specific override value then use that
-                if (const auto* val = mNode.FindScriptVarValueById(var.GetId()))
-                    return GetScriptVarData(val->value);
-
-                // show the class value.
-                return GetScriptVarData(var.GetVariantValue());
-            }
+            else if (col == 2) return GetScriptVarData(var, GetEffectiveValue(var));
             else BUG("Unknown script variable data index.");
         }
         return QVariant();
@@ -87,20 +159,20 @@ public:
         ASSERT(mEntity.FindScriptVarById(value.id));
 
         mNode.SetScriptVarValue(value);
-        emit dataChanged(index(row, 0), index(row, 3));
+        emit dataChanged(index(row, 0), index(row, 2));
     }
     void SetValue(size_t row, game::EntityPlacement::ScriptVarValue&& value)
     {
         ASSERT(mEntity.FindScriptVarById(value.id));
 
         mNode.SetScriptVarValue(std::move(value));
-        emit dataChanged(index(row, 0), index(row, 3));
+        emit dataChanged(index(row, 0), index(row, 2));
     }
     void DeleteValue(size_t row)
     {
         const auto& var = mEntity.GetScriptVar(row);
         mNode.DeleteScriptVarValueById(var.GetId());
-        emit dataChanged(index(row, 0), index(row, 3));
+        emit dataChanged(index(row, 0), index(row, 2));
     }
     void Reset()
     {
@@ -109,126 +181,82 @@ public:
     }
 
 private:
-    QVariant GetScriptVarData(const game::ScriptVar::VariantType& value) const
+    QVariant GetScriptVarData(const game::ScriptVar& var, const game::ScriptVar::VariantType& value) const
     {
+        const bool is_array = var.IsArray();
+        // for arrays show the first element followed by ellipsis.
+        const auto fmt = [is_array](QString str) -> QVariant {
+            return is_array ? QString("%1 ...").arg(str) : str;
+        };
+        const auto num = [](float val) { return QString::number(val, 'f', 2); };
+
         switch (game::ScriptVar::GetTypeFromVariant(value))
         {
             case game::ScriptVar::Type::Boolean: {
-                const auto& array = std::get<std::vector<bool>>(value);
-                if (array.size() == 1)
-                    return array[0];
-                return QString("[0]=%1 ...").arg(array[0]);
+                const bool val = std::get<std::vector<bool>>(value)[0];
+                if (!is_array)
+                    return val;
+                return fmt(QString("%1").arg(val));
             }
-            break;
             case game::ScriptVar::Type::String: {
-                const auto& array = std::get<std::vector<std::string>>(value);
-                if (array.size() == 1)
-                    return app::FromUtf8(array[0]);
-                return QString("[0]='%1' ...").arg(app::FromUtf8(array[0]));
+                const auto val = app::FromUtf8(std::get<std::vector<std::string>>(value)[0]);
+                if (!is_array)
+                    return val;
+                return fmt(QString("'%1'").arg(val));
             }
-            break;
             case game::ScriptVar::Type::Float: {
-                const auto& array = std::get<std::vector<float>>(value);
-                if (array.size() == 1)
-                    return QString::number(array[0], 'f', 2);
-                return QString("[0]=%1 ...").arg(QString::number(array[0], 'f', 2));
+                const auto val = std::get<std::vector<float>>(value)[0];
+                return fmt(num(val));
             }
-            break;
             case game::ScriptVar::Type::Integer: {
-                const auto& array = std::get<std::vector<int>>(value);
-                if (array.size() == 1)
-                    return array[0];
-                return QString("[0]=%1 ...").arg(array[0]);
+                const auto val = std::get<std::vector<int>>(value)[0];
+                if (!is_array)
+                    return val;
+                return fmt(QString::number(val));
             }
-            break;
-
-            case game::ScriptVar::Type::Color:
-            {
-                const auto& array = std::get<std::vector<game::Color4f>>(value);
-                const auto& color = array[0];
-                if (array.size() == 1) {
-                    return app::toString(base::ToHex(color));
-                } else {
-                    return app::toString("[0]=%1 ...", base::ToHex(color));
-                }
+            case game::ScriptVar::Type::Color: {
+                const auto& color = std::get<std::vector<game::Color4f>>(value)[0];
+                return fmt(app::toString(base::ToHex(color)));
             }
-            break;
-
             case game::ScriptVar::Type::Vec2: {
-                const auto& array = std::get<std::vector<glm::vec2>>(value);
-                const auto& vec = array[0];
-                if (array.size() == 1)
-                    return QString("%1,%2")
-                            .arg(QString::number(vec.x, 'f', 2))
-                            .arg(QString::number(vec.y, 'f', 2));
-
-                return QString("[0]=%1,%2 ...")
-                        .arg(QString::number(vec.x, 'f', 2))
-                        .arg(QString::number(vec.y, 'f', 2));
+                const auto& vec = std::get<std::vector<glm::vec2>>(value)[0];
+                return fmt(QString("[%1,%2]").arg(num(vec.x)).arg(num(vec.y)));
             }
-            break;
             case game::ScriptVar::Type::Vec3: {
-                const auto& array = std::get<std::vector<glm::vec3>>(value);
-                const auto& vec = array[0];
-                if (array.size() == 1)
-                    return QString("%1,%2,%3")
-                            .arg(QString::number(vec.x, 'f', 2))
-                            .arg(QString::number(vec.y, 'f', 2))
-                            .arg(QString::number(vec.z, 'f', 2));
-
-                return QString("[0]=%1,%2,%3 ...")
-                        .arg(QString::number(vec.x, 'f', 2))
-                        .arg(QString::number(vec.y, 'f', 2))
-                        .arg(QString::number(vec.z, 'f', 2));
+                const auto& vec = std::get<std::vector<glm::vec3>>(value)[0];
+                return fmt(QString("[%1,%2,%3]").arg(num(vec.x)).arg(num(vec.y)).arg(num(vec.z)));
             }
-            break;
             case game::ScriptVar::Type::Vec4: {
-                const auto& array = std::get<std::vector<glm::vec4>>(value);
-                const auto& vec = array[0];
-                if (array.size() == 1)
-                    return QString("%1,%2,%3,%4")
-                            .arg(QString::number(vec.x, 'f', 2))
-                            .arg(QString::number(vec.y, 'f', 2))
-                            .arg(QString::number(vec.z, 'f', 2))
-                            .arg(QString::number(vec.w, 'f', 2));
-
-                return QString("[0]=%1,%2,%3,%4 ...")
-                        .arg(QString::number(vec.x, 'f', 2))
-                        .arg(QString::number(vec.y, 'f', 2))
-                        .arg(QString::number(vec.z, 'f', 2))
-                        .arg(QString::number(vec.w, 'f', 2));
+                const auto& vec = std::get<std::vector<glm::vec4>>(value)[0];
+                return fmt(QString("[%1,%2,%3,%4]").arg(num(vec.x)).arg(num(vec.y)).arg(num(vec.z)).arg(num(vec.w)));
             }
-                break;
-            case game::ScriptVar::Type::EntityReference: {
-                const auto& array = std::get<std::vector<game::ScriptVar::EntityReference>>(value);
-                if (array.size() == 1)
-                    return "Nil";
-                return "[0]=Nil ...";
-            }
-            break;
+            case game::ScriptVar::Type::EntityReference:
+                return fmt("Nil");
             case game::ScriptVar::Type::EntityNodeReference: {
-                const auto& array = std::get<std::vector<game::ScriptVar::EntityNodeReference>>(value);
-                const auto& id = array[0].id;
+                const auto& id = std::get<std::vector<game::ScriptVar::EntityNodeReference>>(value)[0].id;
                 QString name = "Nil";
                 if (const auto* node = mEntity.FindNodeById(id))
                     name = app::FromUtf8(node->GetName());
-                if (array.size() == 1)
-                    return name;
-                return QString("[0]=%1 ...").arg(name);
+                return fmt(name);
             }
             case game::ScriptVar::Type::MaterialReference: {
-                const auto& array = std::get<std::vector<game::ScriptVar::MaterialReference>>(value);
-                const auto& id = array[0].id;
+                const auto& id = std::get<std::vector<game::ScriptVar::MaterialReference>>(value)[0].id;
                 QString name = "Nil";
                 if (const auto& material = mWorkspace->FindMaterialClassById(id))
                     name = app::FromUtf8(material->GetName());
-                if (array.size() == 1)
-                    return name;
-                return QString("[0]=%1 ...").arg(name);
+                return fmt(name);
             }
         }
         BUG("Unknown ScriptVar type.");
         return QVariant();
+    }
+    // The value that is currently in effect for the variable, i.e. the
+    // instance specific override if there's one, otherwise the class value.
+    const game::ScriptVar::VariantType& GetEffectiveValue(const game::ScriptVar& var) const
+    {
+        if (const auto* val = mNode.FindScriptVarValueById(var.GetId()))
+            return val->value;
+        return var.GetVariantValue();
     }
 private:
     const app::Workspace* mWorkspace = nullptr;
@@ -247,6 +275,7 @@ DlgEntity::DlgEntity(QWidget* parent, const app::Workspace* workspace,
 
     mUI.setupUi(this);
     mUI.tableView->setModel(mScriptVars.get());
+    mUI.tableView->setItemDelegate(new ScriptVarItemDelegate(mUI.tableView));
 
     SetValue(mUI.grpEntity, app::toString("Entity instance - %1", node.GetName()));
     SetValue(mUI.entityLifetime, 0.0f);
@@ -381,6 +410,12 @@ void DlgEntity::on_btnEditVar_clicked()
 
     mScriptVars->SetValue(index.row(), value);
 
+}
+void DlgEntity::on_tableView_doubleClicked(const QModelIndex&)
+{
+    // double click is not one of the edit triggers (see the UI designer),
+    // instead it opens the edit dialog.
+    on_btnEditVar_clicked();
 }
 void DlgEntity::on_btnResetVar_clicked()
 {
