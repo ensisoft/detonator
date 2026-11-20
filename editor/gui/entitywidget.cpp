@@ -27,6 +27,9 @@
 #  include <QFileDialog>
 #  include <QInputDialog>
 #  include <QTextStream>
+#  include <QStyledItemDelegate>
+#  include <QSpinBox>
+#  include <QDoubleSpinBox>
 #  include <base64/base64.h>
 #  include <glm/glm.hpp>
 #  include <glm/gtx/matrix_decompose.hpp>
@@ -353,6 +356,26 @@ private:
     EntityWidget::State& mState;
 };
 
+// The default editor widgets for int and double have a tiny value range
+// (0-99 for int and 0-99.99 for double), so widen those.
+class ScriptVarItemDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        auto* editor = QStyledItemDelegate::createEditor(parent, option, index);
+        if (auto* spin = qobject_cast<QSpinBox*>(editor))
+            spin->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+        else if (auto* spin = qobject_cast<QDoubleSpinBox*>(editor))
+        {
+            spin->setDecimals(3);
+            spin->setRange(-1.0e9, 1.0e9);
+        }
+        return editor;
+    }
+};
+
 class EntityWidget::ScriptVarModel : public QAbstractTableModel
 {
 public:
@@ -378,6 +401,9 @@ public:
     }
     bool setData(const QModelIndex& index, const QVariant& variant, int role) override
     {
+        if (role != Qt::EditRole)
+            return false;
+
         const auto row = index.row();
         const auto col = index.column();
 
@@ -432,7 +458,7 @@ public:
             }
             else return false;
         }
-        emit dataChanged(this->index(row, 0), this->index(row, 0));
+        emit dataChanged(this->index(row, col), this->index(row, col));
         return true;
     }
 
@@ -441,6 +467,24 @@ public:
         const auto& var = mState.entity->GetScriptVar(index.row());
         if (role == Qt::DecorationRole && index.column() == 0)
             return GetScriptVarIcon(var.GetType());
+        else if (role == Qt::EditRole)
+        {
+            // the item delegate picks the editor widget based on the type
+            // of the edit role data, so this needs to be provided and with
+            // the "raw" values (for example float must be double for the spinbox).
+            if (index.column() == 0)
+                return app::FromUtf8(var.GetName());
+            if (var.IsArray())
+                return {};
+            switch (var.GetType()) {
+                case game::ScriptVar::Type::Integer: return var.GetValue<int>();
+                case game::ScriptVar::Type::Float:   return static_cast<double>(var.GetValue<float>());
+                case game::ScriptVar::Type::Boolean: return var.GetValue<bool>();
+                case game::ScriptVar::Type::String:  return app::FromUtf8(var.GetValue<std::string>());
+                default: break;
+            }
+            return {};
+        }
         else if (role == Qt::DisplayRole)
         {
             switch (index.column()) {
@@ -1780,6 +1824,7 @@ EntityWidget::EntityWidget(app::Workspace* workspace) : mUndoStack(3)
 
     mUI.setupUi(this);
     mUI.scriptVarList->setModel(mScriptVarModel.get());
+    mUI.scriptVarList->setItemDelegate(new ScriptVarItemDelegate(mUI.scriptVarList));
     mUI.jointList->setModel(mJointModel.get());
     mUI.splinePointView->setModel(mSplineModel.get());
     QHeaderView* verticalHeader = mUI.scriptVarList->verticalHeader();
