@@ -44,6 +44,7 @@ namespace gui
         Q_PROPERTY(qreal w      READ w       WRITE setW       DESIGNABLE true)
         Q_PROPERTY(bool    labels READ getShowLabels WRITE setShowLabels DESIGNABLE true)
         Q_PROPERTY(QString suffix READ getSuffix     WRITE setSuffix     DESIGNABLE true)
+        Q_PROPERTY(bool    wrapping READ getWrapping WRITE setWrapping DESIGNABLE true)
 
     public:
         Vector4(QWidget* parent);
@@ -95,6 +96,9 @@ namespace gui
 
         QString getSuffix() const;
         void setSuffix(QString suffix);
+
+        bool getWrapping() const;
+        void setWrapping(bool wrapping);
 
     signals:
         void ValueChanged(const Vector4* vector);

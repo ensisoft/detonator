@@ -157,6 +157,18 @@ void Vector4::setSuffix(QString suffix)
     mUI->W->setSuffix(suffix);
 }
 
+bool Vector4::getWrapping() const
+{
+    return mUI->X->wrapping();
+}
+void Vector4::setWrapping(bool wrapping)
+{
+    mUI->X->setWrapping(wrapping);
+    mUI->Y->setWrapping(wrapping);
+    mUI->Z->setWrapping(wrapping);
+    mUI->W->setWrapping(wrapping);
+}
+
 void Vector4::on_X_valueChanged(double)
 {
     emit ValueChanged(this);
