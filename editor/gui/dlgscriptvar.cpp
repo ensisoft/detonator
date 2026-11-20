@@ -399,9 +399,13 @@ void DlgScriptVar::UpdateArrayType()
     SetVisible(mUI.intValue,          false);
     SetVisible(mUI.floatValue,        false);
     SetVisible(mUI.vecValueX,         false);
+    SetVisible(mUI.vecChipX,          false);
     SetVisible(mUI.vecValueY,         false);
+    SetVisible(mUI.vecChipY,          false);
     SetVisible(mUI.vecValueZ,         false);
+    SetVisible(mUI.vecChipZ,          false);
     SetVisible(mUI.vecValueW,         false);
+    SetVisible(mUI.vecChipW,          false);
     SetVisible(mUI.boolValueTrue,     false);
     SetVisible(mUI.boolValueFalse,    false);
     SetVisible(mUI.cmbEntityRef,      false);
@@ -453,7 +457,9 @@ void DlgScriptVar::UpdateArrayType()
         SetEnabled(mUI.vecValueX, true);
         SetEnabled(mUI.vecValueY, true);
         SetVisible(mUI.vecValueX, true);
+        SetVisible(mUI.vecChipX, true);
         SetVisible(mUI.vecValueY, true);
+        SetVisible(mUI.vecChipY, true);
         SetVisible(mUI.lblVec2, true);
     }
     else if (type == game::ScriptVar::Type::Vec3)
@@ -462,8 +468,11 @@ void DlgScriptVar::UpdateArrayType()
         SetEnabled(mUI.vecValueY, true);
         SetEnabled(mUI.vecValueZ, true);
         SetVisible(mUI.vecValueX, true);
+        SetVisible(mUI.vecChipX, true);
         SetVisible(mUI.vecValueY, true);
+        SetVisible(mUI.vecChipY, true);
         SetVisible(mUI.vecValueZ, true);
+        SetVisible(mUI.vecChipZ, true);
         SetVisible(mUI.lblVec2, true);
     }
     else if (type == game::ScriptVar::Type::Vec4)
@@ -473,9 +482,13 @@ void DlgScriptVar::UpdateArrayType()
         SetEnabled(mUI.vecValueZ, true);
         SetEnabled(mUI.vecValueW, true);
         SetVisible(mUI.vecValueX, true);
+        SetVisible(mUI.vecChipX, true);
         SetVisible(mUI.vecValueY, true);
+        SetVisible(mUI.vecChipY, true);
         SetVisible(mUI.vecValueZ, true);
+        SetVisible(mUI.vecChipZ, true);
         SetVisible(mUI.vecValueW, true);
+        SetVisible(mUI.vecChipW, true);
         SetVisible(mUI.lblVec2, true);
     }
     else if (type  == game::ScriptVar::Type::Boolean)
@@ -709,9 +722,13 @@ DlgScriptVal::DlgScriptVal(const std::vector<ResourceListItem>& nodes,
     SetVisible(mUI.intValue, false);
     SetVisible(mUI.floatValue, false);
     SetVisible(mUI.vecValueX, false);
+    SetVisible(mUI.vecChipX, false);
     SetVisible(mUI.vecValueY, false);
+    SetVisible(mUI.vecChipY, false);
     SetVisible(mUI.vecValueZ, false);
+    SetVisible(mUI.vecChipZ, false);
     SetVisible(mUI.vecValueW, false);
+    SetVisible(mUI.vecChipW, false);
     SetVisible(mUI.boolValueTrue, false);
     SetVisible(mUI.boolValueFalse, false);
     SetVisible(mUI.lblColor, false);
@@ -768,7 +785,9 @@ DlgScriptVal::DlgScriptVal(const std::vector<ResourceListItem>& nodes,
         case game::ScriptVar::Type::Vec2:
             {
                 SetVisible(mUI.vecValueX, true);
+                SetVisible(mUI.vecChipX, true);
                 SetVisible(mUI.vecValueY, true);
+                SetVisible(mUI.vecChipY, true);
                 SetVisible(mUI.lblVec2, true);
                 mUI.vecValueX->setFocus();
             }
@@ -776,8 +795,11 @@ DlgScriptVal::DlgScriptVal(const std::vector<ResourceListItem>& nodes,
         case game::ScriptVar::Type::Vec3:
             {
                 SetVisible(mUI.vecValueX, true);
+                SetVisible(mUI.vecChipX, true);
                 SetVisible(mUI.vecValueY, true);
+                SetVisible(mUI.vecChipY, true);
                 SetVisible(mUI.vecValueZ, true);
+                SetVisible(mUI.vecChipZ, true);
                 SetVisible(mUI.lblVec2, true);
                 mUI.vecValueX->setFocus();
             }
@@ -785,9 +807,13 @@ DlgScriptVal::DlgScriptVal(const std::vector<ResourceListItem>& nodes,
         case game::ScriptVar::Type::Vec4:
             {
                 SetVisible(mUI.vecValueX, true);
+                SetVisible(mUI.vecChipX, true);
                 SetVisible(mUI.vecValueY, true);
+                SetVisible(mUI.vecChipY, true);
                 SetVisible(mUI.vecValueZ, true);
+                SetVisible(mUI.vecChipZ, true);
                 SetVisible(mUI.vecValueW, true);
+                SetVisible(mUI.vecChipW, true);
                 SetVisible(mUI.lblVec2, true);
                 mUI.vecValueX->setFocus();
             }
