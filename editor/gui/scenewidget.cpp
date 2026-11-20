@@ -221,7 +221,9 @@ public:
     QVariant data(const QModelIndex& index, int role) const override
     {
         const auto& var = mState.scene->GetScriptVar(index.row());
-        if (role == Qt::DisplayRole)
+        if (role == Qt::DecorationRole && index.column() == 0)
+            return GetScriptVarIcon(var.GetType());
+        else if (role == Qt::DisplayRole)
         {
             switch (index.column()) {
                 //case 0: return app::toString(var.GetType());

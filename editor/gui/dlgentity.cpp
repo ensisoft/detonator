@@ -47,7 +47,9 @@ public:
         const auto row = index.row();
         const auto col = index.column();
         const auto& var = mEntity.GetScriptVar(row);
-        if (role == Qt::DisplayRole)
+        if (role == Qt::DecorationRole && col == 0)
+            return GetScriptVarIcon(var.GetType());
+        else if (role == Qt::DisplayRole)
         {
             if (col == 0) return app::toString(var.GetName());
             else if (col == 1) return app::toString(var.IsReadOnly());

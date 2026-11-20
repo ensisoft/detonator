@@ -57,6 +57,27 @@ namespace game {
 namespace gui
 {
 
+QIcon GetScriptVarIcon(game::ScriptVar::Type type)
+{
+    using T = game::ScriptVar::Type;
+    switch (type)
+    {
+        case T::String:              return QIcon("icons:script_var_string.png");
+        case T::Integer:             return QIcon("icons:script_var_integer.png");
+        case T::Float:               return QIcon("icons:script_var_float.png");
+        case T::Vec2:                return QIcon("icons:script_var_vec2.png");
+        case T::Vec3:                return QIcon("icons:script_var_vec3.png");
+        case T::Vec4:                return QIcon("icons:script_var_vec4.png");
+        case T::Color:               return QIcon("icons:script_var_color.png");
+        case T::Boolean:             return QIcon("icons:script_var_boolean.png");
+        case T::EntityReference:     return QIcon("icons:script_var_entity_ref.png");
+        case T::EntityNodeReference: return QIcon("icons:script_var_entity_node_ref.png");
+        case T::MaterialReference:   return QIcon("icons:script_var_material_ref.png");
+    }
+    BUG("Missing script var icon.");
+    return QIcon();
+}
+
 DlgScriptVar::DlgScriptVar(const std::vector<ResourceListItem>& nodes,
                            const std::vector<ResourceListItem>& entities,
                            const std::vector<ResourceListItem>& materials,
@@ -67,6 +88,11 @@ DlgScriptVar::DlgScriptVar(const std::vector<ResourceListItem>& nodes,
     mUI.setupUi(this);
 
     PopulateFromEnum<game::ScriptVar::Type>(mUI.varType);
+    for (int i=0; i<mUI.varType->count(); ++i)
+    {
+        const auto type = static_cast<game::ScriptVar::Type>(mUI.varType->itemData(i).toUInt());
+        mUI.varType->setItemIcon(i, GetScriptVarIcon(type));
+    }
     SetValue(mUI.varID,       variable.GetId());
     SetValue(mUI.varName,     variable.GetName());
     SetValue(mUI.varType,     variable.GetType());

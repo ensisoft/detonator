@@ -21,6 +21,7 @@
 #include "warnpush.h"
 #  include "ui_dlgscriptvar.h"
 #  include <QDialog>
+#  include <QIcon>
 #include "warnpop.h"
 
 #include "game/scriptvar.h"
@@ -28,6 +29,9 @@
 
 namespace gui
 {
+    // Get the icon that represents the script variable type.
+    QIcon GetScriptVarIcon(game::ScriptVar::Type type);
+
     // Dialog for editing a scripting variable, i.e. it's
     // type, data and other properties.
     class DlgScriptVar :  public QDialog

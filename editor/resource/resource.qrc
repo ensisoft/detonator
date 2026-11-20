@@ -2,6 +2,17 @@
 <RCC version="1.0">
   <qresource>
     <file>16x16_ico_png/lock.png</file>
+    <file>16x16_ico_png/script_var_string.png</file>
+    <file>16x16_ico_png/script_var_integer.png</file>
+    <file>16x16_ico_png/script_var_float.png</file>
+    <file>16x16_ico_png/script_var_vec2.png</file>
+    <file>16x16_ico_png/script_var_vec3.png</file>
+    <file>16x16_ico_png/script_var_vec4.png</file>
+    <file>16x16_ico_png/script_var_color.png</file>
+    <file>16x16_ico_png/script_var_boolean.png</file>
+    <file>16x16_ico_png/script_var_entity_ref.png</file>
+    <file>16x16_ico_png/script_var_entity_node_ref.png</file>
+    <file>16x16_ico_png/script_var_material_ref.png</file>
     <file>16x16_ico_png/mesh_effect.png</file>
     <file>16x16_ico_png/properties.png</file>
     <file>16x16_ico_png/transform.png</file>
