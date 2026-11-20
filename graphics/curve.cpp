@@ -30,9 +30,6 @@
 #include "base/math.h"
 #include "base/polyline.h"
 #include "graphics/curve.h"
-
-#include <regex>
-
 #include "data/reader.h"
 #include "data/writer.h"
 #include "graphics/device.h"
