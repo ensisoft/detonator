@@ -9,5 +9,6 @@
       <file>dist/demos/particles/screenshot.png</file>
       <file>dist/demos/character/screenshot.png</file>
       <file>dist/starter/derp/screenshot.png</file>
+      <file>resource/welcome_wallpaper.png</file>
    </qresource>
 </RCC>

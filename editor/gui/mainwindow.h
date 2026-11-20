@@ -287,6 +287,10 @@ namespace gui
         app::WorkspaceProxy mWorkspaceProxy;
         // workspace object.
         std::unique_ptr<app::Workspace> mWorkspace;
+        // the background image of the welcome page and a copy
+        // of it that has been scaled to the size of the page.
+        QPixmap mWelcomeWallpaper;
+        QPixmap mWelcomeWallpaperScaled;
         // the list of child windows that are opened to show mainwidgets.
         // it's possible to open some resource in a separate window
         // in which case a new ChildWindow is opened to display/contain the MainWidget.

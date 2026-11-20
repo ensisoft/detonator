@@ -196,6 +196,20 @@ MainWindow::MainWindow(QApplication& app, base::ThreadPool* threadpool)
     mUI.actionUndo->setShortcut(QKeySequence::Undo);
     mUI.workspace->installEventFilter(this);
 
+    // the welcome page (no workspace) and the "started" page (workspace but
+    // no open tabs) have a wallpaper behind the text and the buttons.
+    // the application style sheets give the group boxes (and widgets in general)
+    // a background that would cover the wallpaper so make those transparent.
+    // the wallpaper is dark so use light text on top of it.
+    mWelcomeWallpaper.load(":/resource/welcome_wallpaper.png");
+    for (auto* page : {mUI.welcome, mUI.started})
+    {
+        page->installEventFilter(this);
+        page->setStyleSheet(QString(
+            "QWidget#%1, QGroupBox { background: transparent; border: none; color: rgb(230, 232, 245); }"
+            "QLabel { background: transparent; color: rgb(230, 232, 245); }").arg(page->objectName()));
+    }
+
     mUI.preview->onPaintScene = std::bind(&MainWindow::DrawResourcePreview, this,
                                           std::placeholders::_1, std::placeholders::_2);
 
@@ -3481,6 +3495,30 @@ bool MainWindow::eventFilter(QObject* destination, QEvent* event)
     // when to call base class and when to return false/true
     // see this example:
     // https://doc.qt.io/qt-5/qobject.html#eventFilter
+
+    if ((destination == mUI.welcome || destination == mUI.started) && event->type() == QEvent::Type::Paint)
+    {
+        auto* page = static_cast<QWidget*>(destination);
+        // paint the wallpaper so that it covers the whole page while
+        // keeping its aspect ratio, then let the page and its children
+        // paint normally on top of it.
+        if (!mWelcomeWallpaper.isNull())
+        {
+            const auto size = page->size();
+            // the scaled wallpaper covers the page so it's bigger than the page.
+            const auto scaled_size = mWelcomeWallpaper.size().scaled(size, Qt::KeepAspectRatioByExpanding);
+            if (mWelcomeWallpaperScaled.size() != scaled_size)
+            {
+                mWelcomeWallpaperScaled = mWelcomeWallpaper.scaled(scaled_size,
+                    Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            }
+            QPainter painter(page);
+            const auto x = (size.width()  - mWelcomeWallpaperScaled.width())  / 2;
+            const auto y = (size.height() - mWelcomeWallpaperScaled.height()) / 2;
+            painter.drawPixmap(x, y, mWelcomeWallpaperScaled);
+        }
+        return false;
+    }
 
     if (destination != mUI.workspace)
         return QMainWindow::eventFilter(destination, event);

@@ -44,7 +44,7 @@
       <enum>Qt::AutoText</enum>
      </property>
      <property name="pixmap">
-      <pixmap resource="../resource/resource.qrc">:/detonator-transparent-cropped.png</pixmap>
+      <pixmap resource="../resource/resource.qrc">:/loading.png</pixmap>
      </property>
      <property name="scaledContents">
       <bool>true</bool>
