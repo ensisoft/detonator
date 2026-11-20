@@ -1167,70 +1167,20 @@
                </widget>
               </item>
               <item row="2" column="1">
-               <layout class="QHBoxLayout" name="horizontalLayout_8">
-                <item>
-                 <widget class="QDoubleSpinBox" name="gravityX">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="prefix">
-                   <string>x = </string>
-                  </property>
-                  <property name="suffix">
-                   <string> u</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-100.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>100.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>0.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QDoubleSpinBox" name="gravityY">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="prefix">
-                   <string>y = </string>
-                  </property>
-                  <property name="suffix">
-                   <string> u</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-100.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>100.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>1.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
+               <widget class="gui::Vector2" name="gravity">
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="min" stdset="0">
+                 <double>-100.000000000000000</double>
+                </property>
+                <property name="max" stdset="0">
+                 <double>100.000000000000000</double>
+                </property>
+                <property name="suffix">
+                 <string> u</string>
+                </property>
+               </widget>
               </item>
               <item row="2" column="0">
                <widget class="QLabel" name="label_18">
@@ -1266,80 +1216,25 @@
                </widget>
               </item>
               <item row="3" column="1">
-               <layout class="QHBoxLayout" name="horizontalLayout_9">
-                <item>
-                 <widget class="QDoubleSpinBox" name="scaleX">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="whatsThis">
-                   <string>Scale is used to transform units from game world units into physics world units and vice versa. It expresses the number of game units to a physics unit. I.e. 100 game units equals 1 physics unit. (I.e. 1 meter) Box2D works well with physics units from approx 0.1m to 50m.
+               <widget class="gui::Vector2" name="physicsScale">
+                <property name="whatsThis">
+                 <string>Scale is used to transform units from game world units into physics world units and vice versa. It expresses the number of game units to a physics unit. I.e. 100 game units equals 1 physics unit. (I.e. 1 meter) Box2D works well with physics units from approx 0.1m to 50m.
 
 </string>
-                  </property>
-                  <property name="prefix">
-                   <string>x = </string>
-                  </property>
-                  <property name="suffix">
-                   <string> u</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-1000.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>100.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QDoubleSpinBox" name="scaleY">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="whatsThis">
-                   <string>Scale is used to transform units from game world units into physics world units and vice versa. It expresses the number of game units to a physics unit. I.e. 100 game units equals 1 physics unit. (I.e. 1 meter) Box2D works well with physics units from approx 0.1m to 50m.
-
-</string>
-                  </property>
-                  <property name="prefix">
-                   <string>y = </string>
-                  </property>
-                  <property name="suffix">
-                   <string> u</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-1000.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>100.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="min" stdset="0">
+                 <double>-1000.000000000000000</double>
+                </property>
+                <property name="max" stdset="0">
+                 <double>1000.000000000000000</double>
+                </property>
+                <property name="suffix">
+                 <string> u</string>
+                </property>
+               </widget>
               </item>
              </layout>
             </widget>
@@ -1613,52 +1508,17 @@
                <widget class="QComboBox" name="mouseUnits"/>
               </item>
               <item row="5" column="1">
-               <layout class="QHBoxLayout" name="horizontalLayout_6">
-                <item>
-                 <widget class="QDoubleSpinBox" name="hotspotX">
-                  <property name="prefix">
-                   <string>x = </string>
-                  </property>
-                  <property name="minimum">
-                   <double>0.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>0.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QDoubleSpinBox" name="hotspotY">
-                  <property name="prefix">
-                   <string>y = </string>
-                  </property>
-                  <property name="minimum">
-                   <double>0.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>0.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
+               <widget class="gui::Vector2" name="hotspot">
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="min" stdset="0">
+                 <double>0.000000000000000</double>
+                </property>
+                <property name="max" stdset="0">
+                 <double>1.000000000000000</double>
+                </property>
+               </widget>
               </item>
               <item row="1" column="0">
                <widget class="QLabel" name="label_23">
@@ -1692,43 +1552,17 @@
                </widget>
               </item>
               <item row="4" column="1">
-               <layout class="QHBoxLayout" name="horizontalLayout_7">
-                <item>
-                 <widget class="QSpinBox" name="cursorWidth">
-                  <property name="suffix">
-                   <string/>
-                  </property>
-                  <property name="prefix">
-                   <string>x = </string>
-                  </property>
-                  <property name="minimum">
-                   <number>1</number>
-                  </property>
-                  <property name="maximum">
-                   <number>256</number>
-                  </property>
-                  <property name="value">
-                   <number>20</number>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QSpinBox" name="cursorHeight">
-                  <property name="prefix">
-                   <string>y = </string>
-                  </property>
-                  <property name="minimum">
-                   <number>1</number>
-                  </property>
-                  <property name="maximum">
-                   <number>256</number>
-                  </property>
-                  <property name="value">
-                   <number>20</number>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
+               <widget class="gui::Vector2" name="cursorSize">
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="min" stdset="0">
+                 <double>1.000000000000000</double>
+                </property>
+                <property name="max" stdset="0">
+                 <double>256.000000000000000</double>
+                </property>
+               </widget>
               </item>
              </layout>
             </widget>
@@ -2146,6 +1980,11 @@
    <extends>color_widgets::ColorPreview</extends>
    <header>color_selector.hpp</header>
   </customwidget>
+  <customwidget>
+   <class>gui::Vector2</class>
+   <extends>QWidget</extends>
+   <header>vector2.h</header>
+  </customwidget>
  </customwidgets>
  <tabstops>
   <tabstop>tab</tabstop>
@@ -2195,10 +2034,8 @@
   <tabstop>grpPhysics</tabstop>
   <tabstop>numVeloIterations</tabstop>
   <tabstop>numPosIterations</tabstop>
-  <tabstop>gravityX</tabstop>
-  <tabstop>gravityY</tabstop>
-  <tabstop>scaleX</tabstop>
-  <tabstop>scaleY</tabstop>
+  <tabstop>gravity</tabstop>
+  <tabstop>physicsScale</tabstop>
   <tabstop>cmbMinFilter</tabstop>
   <tabstop>cmbMagFilter</tabstop>
   <tabstop>clearColor</tabstop>
@@ -2213,10 +2050,8 @@
   <tabstop>mouseMaterial</tabstop>
   <tabstop>btnSelectMaterial</tabstop>
   <tabstop>mouseUnits</tabstop>
-  <tabstop>cursorWidth</tabstop>
-  <tabstop>cursorHeight</tabstop>
-  <tabstop>hotspotX</tabstop>
-  <tabstop>hotspotY</tabstop>
+  <tabstop>cursorSize</tabstop>
+  <tabstop>hotspot</tabstop>
   <tabstop>edtWorkingFolder</tabstop>
   <tabstop>btnSelectWorkingFolder</tabstop>
   <tabstop>edtGameHome</tabstop>
