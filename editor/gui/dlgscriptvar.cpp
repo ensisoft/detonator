@@ -83,6 +83,32 @@ QIcon GetScriptVarIcon(game::ScriptVar::Type type)
     return QIcon();
 }
 
+QString GetScriptVarTypeName(game::ScriptVar::Type type)
+{
+    return QString::fromStdString(game::TranslateEnum(type));
+}
+
+game::ScriptVar CreateScriptVar(std::string name, game::ScriptVar::Type type)
+{
+    using T = game::ScriptVar::Type;
+    switch (type)
+    {
+        case T::String:              return game::ScriptVar(name, std::string(""));
+        case T::Integer:             return game::ScriptVar(name, 0);
+        case T::Float:               return game::ScriptVar(name, 0.0f);
+        case T::Vec2:                return game::ScriptVar(name, glm::vec2(0.0f, 0.0f));
+        case T::Vec3:                return game::ScriptVar(name, glm::vec3(0.0f, 0.0f, 0.0f));
+        case T::Vec4:                return game::ScriptVar(name, glm::vec4(0.0f, 0.0f, 0.0f, 0.0f));
+        case T::Color:               return game::ScriptVar(name, game::Color4f(game::Color::White));
+        case T::Boolean:             return game::ScriptVar(name, false);
+        case T::EntityReference:     return game::ScriptVar(name, game::ScriptVar::EntityReference{});
+        case T::EntityNodeReference: return game::ScriptVar(name, game::ScriptVar::EntityNodeReference{});
+        case T::MaterialReference:   return game::ScriptVar(name, game::ScriptVar::MaterialReference{});
+    }
+    BUG("Missing script var type.");
+    return game::ScriptVar(name, std::string(""));
+}
+
 QWidget* ScriptVarItemDelegate::createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     auto* editor = QStyledItemDelegate::createEditor(parent, option, index);

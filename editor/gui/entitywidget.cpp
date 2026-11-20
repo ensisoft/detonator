@@ -3646,6 +3646,11 @@ void EntityWidget::on_btnDeleteTrack_clicked()
 
 void EntityWidget::on_btnNewScriptVar_clicked()
 {
+    NewScriptVar(game::ScriptVar::Type::String);
+}
+
+void EntityWidget::NewScriptVar(game::ScriptVar::Type type)
+{
     std::vector<ResourceListItem> entities;
     std::vector<ResourceListItem> nodes;
     for (size_t i=0; i<mState.entity->GetNumNodes(); ++i)
@@ -3656,10 +3661,10 @@ void EntityWidget::on_btnNewScriptVar_clicked()
         item.id   = node.GetId();
         nodes.push_back(std::move(item));
     }
-    game::ScriptVar var("My_Var", std::string(""));
+    // the dialog shows the type of the variable that it's given.
+    game::ScriptVar var = CreateScriptVar("My_Var", type);
     var.SetPrivate(true);
-    DlgScriptVar dlg(nodes, entities, mState.workspace->ListAllMaterials(),
-                     this, var);
+    DlgScriptVar dlg(nodes, entities, mState.workspace->ListAllMaterials(), this, var);
     if (dlg.exec() == QDialog::Rejected)
         return;
 
@@ -5192,6 +5197,7 @@ void EntityWidget::on_widget_customContextMenuRequested(QPoint point)
             SetEnabled(mUI.actionNodeMoveUpLayer, item != nullptr || text != nullptr || light != nullptr);
             SetEnabled(mUI.actionNodeDuplicate, item != nullptr);
             SetEnabled(mUI.actionNodeDelete, node != nullptr);
+            SetEnabled(mUI.actionNodeVarRef, node != nullptr);
             SetEnabled(mUI.actionNodeCopy, node != nullptr);
             SetEnabled(mUI.actionNodeCut, node != nullptr);
 
@@ -5252,6 +5258,7 @@ void EntityWidget::on_widget_customContextMenuRequested(QPoint point)
 
             menu.AddAction(mUI.actionNodeMoveUpLayer);
             menu.AddAction(mUI.actionNodeMoveDownLayer);
+            menu.AddAction(mUI.actionNodeVarRef);
             menu.AddSeparator();
             menu.AddAction(mUI.actionNodeDuplicate);
             menu.AddSeparator();
@@ -5295,6 +5302,16 @@ void EntityWidget::on_widget_customContextMenuRequested(QPoint point)
         menu_text.SetIcon(mTextItems->icon());
         menu_text.AddActions(mTextItems->actions());
 
+        GfxMenu menu_variable;
+        menu_variable.SetText("Script variable");
+        menu_variable.SetIcon(QIcon("icons32:script.png"));
+        for (const auto type : magic_enum::enum_values<game::ScriptVar::Type>())
+        {
+            menu_variable.AddAction(GetScriptVarTypeName(type), GetScriptVarIcon(type), [this, type]() {
+                NewScriptVar(type);
+            });
+        }
+
         GfxMenu view_menu;
         view_menu.SetText("View");
         view_menu.SetIcon(mHamburger->icon());
@@ -5315,6 +5332,7 @@ void EntityWidget::on_widget_customContextMenuRequested(QPoint point)
         menu.AddSubMenu(std::move(menu_particles));
         menu.AddSubMenu(std::move(menu_lights));
         menu.AddSubMenu(std::move(menu_text));
+        menu.AddSubMenu(std::move(menu_variable));
         menu.AddSeparator();
         menu.AddAction(mUI.actionNodePaste);
         menu.AddSeparator();

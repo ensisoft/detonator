@@ -361,6 +361,7 @@ namespace gui
         void ToggleFixture(bool on);
         void ToggleTilemapNode(bool on);
         void ToggleLinearMover(bool on);
+        void NewScriptVar(game::ScriptVar::Type type);
         void ToggleSplineMover(bool on);
         void ToggleMeshEffect(bool on);
         void ScrollEntityNodeArea();

@@ -33,6 +33,12 @@ namespace gui
     // Get the icon that represents the script variable type.
     QIcon GetScriptVarIcon(game::ScriptVar::Type type);
 
+    // Get the (human readable) name of the script variable type.
+    QString GetScriptVarTypeName(game::ScriptVar::Type type);
+
+    // Create a new script variable of the given type with a default value.
+    game::ScriptVar CreateScriptVar(std::string name, game::ScriptVar::Type type);
+
     // Item delegate for editing script variable values in table views.
     // The default editor widgets for int and double have a tiny value range
     // (0-99 for int and 0-99.99 for double), so this widens those.
