@@ -17,6 +17,7 @@
 #include "config.h"
 
 #include <QtGlobal>
+#include <algorithm>
 
 #include "base/assert.h"
 
@@ -35,6 +36,12 @@ CollapsibleWidget::CollapsibleWidget(QWidget* parent)
     mUI->icon->installEventFilter(this);
     mUI->icon->setVisible(false);
     setFocusPolicy(Qt::FocusPolicy::TabFocus);
+
+    mAnimation = new QVariantAnimation(this);
+    mAnimation->setDuration(160);
+    mAnimation->setEasingCurve(QEasingCurve::OutCubic);
+    connect(mAnimation, &QVariantAnimation::valueChanged, this, &CollapsibleWidget::AnimationValueChanged);
+    connect(mAnimation, &QVariantAnimation::finished, this, &CollapsibleWidget::AnimationFinished);
 }
 
 CollapsibleWidget::~CollapsibleWidget() = default;
@@ -62,19 +69,120 @@ void CollapsibleWidget::SetIconVisible(bool visible)
     mUI->icon->setVisible(visible);
 }
 
+void CollapsibleWidget::UpdateArrow()
+{
+    mUI->collapsible_widget_button->setArrowType(mCollapsed ? Qt::ArrowType::RightArrow
+                                                            : Qt::ArrowType::DownArrow);
+}
+
+void CollapsibleWidget::EndAnimation()
+{
+    // stop any running animation without triggering the finished handler
+    // and restore the size limits.
+    if (mAnimation->state() == QAbstractAnimation::Running)
+    {
+        QSignalBlocker blocker(mAnimation);
+        mAnimation->stop();
+        setMaximumHeight(mMaxHeight);
+    }
+    mUI->collapsible_widget_stacked_widget->setMaximumHeight(QWIDGETSIZE_MAX);
+}
+
+void CollapsibleWidget::SetAnimationHeight(int height)
+{
+    // Limit both the content area and this widget. If only the content area
+    // is limited then a widget (such as a list widget) in the content that has
+    // an expanding size policy makes this widget expanding and the layout
+    // would give it all the space up to the maximum height immediately,
+    // leaving an empty area into which the content then slides.
+    const auto header = mUI->horizontalLayout->sizeHint().height() + mUI->verticalLayout->spacing();
+    mUI->collapsible_widget_stacked_widget->setMaximumHeight(height);
+    setMaximumHeight(std::min(mMaxHeight, header + height));
+}
+
 void CollapsibleWidget::Collapse(bool value)
 {
-    if (value)
-    {
-        mUI->collapsible_widget_stacked_widget->hide();
-        mUI->collapsible_widget_button->setArrowType(Qt::ArrowType::RightArrow);
-    }
-    else
-    {
-        mUI->collapsible_widget_stacked_widget->show();
-        mUI->collapsible_widget_button->setArrowType(Qt::ArrowType::DownArrow);
-    }
+    auto* page = mUI->collapsible_widget_stacked_widget;
+
+    EndAnimation();
+    page->setVisible(!value);
     mCollapsed = value;
+    UpdateArrow();
+}
+
+void CollapsibleWidget::CollapseAnimated(bool value)
+{
+    // no point animating something that isn't on screen yet, and
+    // the geometry isn't valid then either.
+    if (!mAnimated || !isVisible())
+    {
+        Collapse(value);
+        return;
+    }
+    if (value == mCollapsed)
+        return;
+
+    auto* page = mUI->collapsible_widget_stacked_widget;
+
+    // when reversing a running animation continue from the current height.
+    int start = 0;
+    if (mAnimation->state() == QAbstractAnimation::Running || !mCollapsed)
+        start = page->height();
+
+    // restore the limits to get the original ones, the trial layout below
+    // and the animation need them.
+    EndAnimation();
+    mMaxHeight = maximumHeight();
+
+    mCollapsed = value;
+    UpdateArrow();
+
+    int end = 0;
+    if (!value)
+    {
+        // The size hint is not necessarily the height that the layout is going
+        // to give to the page. If the page has widgets with an expanding size
+        // policy and this widget has a larger maximum height then the page
+        // would grow once the animation ends and the height limit is lifted,
+        // which shows up as a jump. So let the layouts run synchronously with
+        // no limit on the page to see what the final height is going to be.
+        // There's no repaint in between so this is not visible.
+        page->setMaximumHeight(QWIDGETSIZE_MAX);
+        page->show();
+        if (auto* parent = parentWidget())
+        {
+            if (auto* parent_layout = parent->layout())
+                parent_layout->activate();
+        }
+        layout()->activate();
+        end = page->height();
+        if (end <= 0)
+            end = page->sizeHint().height();
+
+        // and reveal the contents from the top starting from the current height.
+        SetAnimationHeight(start);
+    }
+    mAnimation->setStartValue(start);
+    mAnimation->setEndValue(end);
+    if (!value || start == end)
+        SetAnimationHeight(start);
+    if (start == end)
+        AnimationFinished();
+    else mAnimation->start();
+}
+
+void CollapsibleWidget::AnimationValueChanged(const QVariant& value)
+{
+    SetAnimationHeight(value.toInt());
+}
+
+void CollapsibleWidget::AnimationFinished()
+{
+    auto* page = mUI->collapsible_widget_stacked_widget;
+    page->setMaximumHeight(QWIDGETSIZE_MAX);
+    setMaximumHeight(mMaxHeight);
+    if (mCollapsed)
+        page->hide();
 }
 
 QString CollapsibleWidget::GetText() const
@@ -124,7 +232,7 @@ void CollapsibleWidget::SetFrameShadow(QFrame::Shadow shadow)
 
 void CollapsibleWidget::on_collapsible_widget_button_clicked()
 {
-    Collapse(!mCollapsed);
+    CollapseAnimated(!mCollapsed);
 
     emit StateChanged(mCollapsed);
 }
@@ -136,7 +244,7 @@ bool CollapsibleWidget::eventFilter(QObject* destination, QEvent* event)
     {
         if (event->type() == QEvent::MouseButtonPress)
         {
-            Collapse(!mCollapsed);
+            CollapseAnimated(!mCollapsed);
             return true;
         }
         return false;

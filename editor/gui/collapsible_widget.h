@@ -22,6 +22,7 @@
 #  include <QIcon>
 #  include <QWidget>
 #  include <QFrame>
+#  include <QVariantAnimation>
 #  include <QtUiPlugin/QDesignerExportWidget>
 #include "warnpop.h"
 
@@ -39,6 +40,7 @@ namespace gui
         Q_PROPERTY(QIcon icon READ GetIcon WRITE SetIcon DESIGNABLE true)
         Q_PROPERTY(bool iconVisible READ IsIconVisible WRITE SetIconVisible DESIGNABLE true)
         Q_PROPERTY(bool collapsed READ IsCollapsed WRITE Collapse DESIGNABLE true)
+        Q_PROPERTY(bool animated READ IsAnimated WRITE SetAnimated DESIGNABLE true)
         Q_PROPERTY(QString text READ GetText WRITE SetText DESIGNABLE true)
         Q_PROPERTY(QFrame::Shape frameShape READ GetFrameShape WRITE SetFrameShape DESIGNABLE true)
         Q_PROPERTY(QFrame::Shadow frameShadow READ GetFrameShadow WRITE SetFrameShadow DESIGNABLE true);
@@ -54,7 +56,17 @@ namespace gui
 
         bool IsCollapsed() const
         { return mCollapsed; }
+        // Collapse or expand the widget immediately without animation.
         void Collapse(bool value);
+        // Collapse or expand the widget. If the widget is animated (and visible)
+        // the content area is slid open/closed, otherwise this is the same
+        // as Collapse.
+        void CollapseAnimated(bool value);
+
+        bool IsAnimated() const
+        { return mAnimated; }
+        void SetAnimated(bool animated)
+        { mAnimated = animated; }
         QString GetText() const;
         void SetText(const QString& text);
 
@@ -81,10 +93,20 @@ namespace gui
 
     private slots:
         void on_collapsible_widget_button_clicked();
+        void AnimationValueChanged(const QVariant& value);
+        void AnimationFinished();
 
     private:
         std::unique_ptr<Ui::CollapsibleWidget> mUI;
     private:
+        void UpdateArrow();
+        void SetAnimationHeight(int height);
+        void EndAnimation();
+    private:
+        QVariantAnimation* mAnimation = nullptr;
+        // the maximum height of this widget when the animation was started.
+        int mMaxHeight = QWIDGETSIZE_MAX;
+        bool mAnimated = true;
         bool mCollapsed = false;
         bool mButtonFocus = false;
     };
