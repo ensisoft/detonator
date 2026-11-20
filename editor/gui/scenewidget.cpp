@@ -218,11 +218,100 @@ class SceneWidget::ScriptVarModel : public QAbstractTableModel
 public:
     explicit ScriptVarModel(SceneWidget::State& state) : mState(state)
     {}
+    Qt::ItemFlags flags(const QModelIndex& index) const override
+    {
+        if (index.column() == 0)
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsEditable;
+
+        const auto& var = mState.scene->GetScriptVar(index.row());
+        if (var.IsArray())
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+
+        const auto type = var.GetType();
+        if (type == game::ScriptVar::Type::Integer ||
+            type == game::ScriptVar::Type::String ||
+            type == game::ScriptVar::Type::Float ||
+            type == game::ScriptVar::Type::Boolean)
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsEditable;
+
+        return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+    }
+    bool setData(const QModelIndex& index, const QVariant& variant, int role) override
+    {
+        if (role != Qt::EditRole)
+            return false;
+
+        const auto row = index.row();
+        const auto col = index.column();
+
+        auto& var = mState.scene->GetScriptVar(row);
+
+        bool success = false;
+        if (col == 0)
+        {
+            const auto& name = variant.toString();
+            if (name.isEmpty())
+                return false;
+            var.SetName(app::ToUtf8(name));
+        }
+        else if (col == 1)
+        {
+            if (var.IsArray())
+                return false;
+            const auto type = var.GetType();
+            if (type == game::ScriptVar::Type::Integer)
+            {
+                const auto val = variant.toInt(&success);
+                if (!success)
+                    return false;
+                var.GetArray<int>()[0] = val;
+            }
+            else if (type == game::ScriptVar::Type::Float)
+            {
+                const auto val = variant.toFloat(&success);
+                if (!success)
+                    return false;
+                var.GetArray<float>()[0] = val;
+            }
+            else if (type == game::ScriptVar::Type::Boolean)
+            {
+                var.GetArray<bool>()[0] = variant.toBool();
+            }
+            else if (type == game::ScriptVar::Type::String)
+            {
+                const auto val = variant.toString();
+                if (val.isNull())
+                    return false;
+                var.GetArray<std::string>()[0] = app::ToUtf8(val);
+            }
+            else return false;
+        }
+        emit dataChanged(this->index(row, col), this->index(row, col));
+        return true;
+    }
+
     QVariant data(const QModelIndex& index, int role) const override
     {
         const auto& var = mState.scene->GetScriptVar(index.row());
         if (role == Qt::DecorationRole && index.column() == 0)
             return GetScriptVarIcon(var.GetType());
+        else if (role == Qt::EditRole)
+        {
+            // the item delegate picks the editor widget based on the type
+            // of the edit role data, so provide the raw values.
+            if (index.column() == 0)
+                return app::FromUtf8(var.GetName());
+            if (var.IsArray())
+                return {};
+            switch (var.GetType()) {
+                case game::ScriptVar::Type::Integer: return var.GetValue<int>();
+                case game::ScriptVar::Type::Float:   return static_cast<double>(var.GetValue<float>());
+                case game::ScriptVar::Type::Boolean: return var.GetValue<bool>();
+                case game::ScriptVar::Type::String:  return app::FromUtf8(var.GetValue<std::string>());
+                default: break;
+            }
+            return {};
+        }
         else if (role == Qt::DisplayRole)
         {
             switch (index.column()) {
@@ -290,19 +379,19 @@ private:
             case game::ScriptVar::Type::Boolean:
                 if (!var.IsArray())
                     return var.GetValue<bool>();
-                return QString("[0]=%1 ...").arg(var.GetArray<bool>()[0]);
+                return QString("%1 ...").arg(var.GetArray<bool>()[0]);
             case game::ScriptVar::Type::String:
                 if (!var.IsArray())
                     return app::FromUtf8(var.GetValue<std::string>());
-                return QString("[0]='%1' ...").arg(app::FromUtf8(var.GetArray<std::string>()[0]));
+                return QString("'%1' ...").arg(app::FromUtf8(var.GetArray<std::string>()[0]));
             case game::ScriptVar::Type::Float:
                 if (!var.IsArray())
                     return QString::number(var.GetValue<float>(), 'f', 2);
-                return QString("[0]=%1 ...").arg(QString::number(var.GetArray<float>()[0], 'f', 2));
+                return QString("%1 ...").arg(QString::number(var.GetArray<float>()[0], 'f', 2));
             case game::ScriptVar::Type::Integer:
                 if (!var.IsArray())
                     return var.GetValue<int>();
-                return QString("[0]=%1 ...").arg(var.GetArray<int>()[0]);
+                return QString("%1 ...").arg(var.GetArray<int>()[0]);
             case game::ScriptVar::Type::Color:
             {
                 if (!var.IsArray())
@@ -311,7 +400,7 @@ private:
                     return app::toString(base::ToHex(color));
                 }
                 const auto& color = var.GetArray<game::Color4f>()[0];
-                return app::toString("[0]=%1 ...", base::ToHex(color));
+                return app::toString("%1 ...", base::ToHex(color));
             }
 
             case game::ScriptVar::Type::Vec2: {
@@ -322,7 +411,7 @@ private:
                             .arg(QString::number(val.y, 'f', 2));
                 } else {
                     const auto& val = var.GetArray<glm::vec2>()[0];
-                    return QString("[0]=[%1,%2] ...")
+                    return QString("[%1,%2] ...")
                             .arg(QString::number(val.x, 'f', 2))
                             .arg(QString::number(val.y, 'f', 2));
                 }
@@ -336,7 +425,7 @@ private:
                             .arg(QString::number(val.z, 'f', 2));
                 } else {
                     const auto& val = var.GetArray<glm::vec3>()[0];
-                    return QString("[0]=[%1,%2,%3] ...")
+                    return QString("[%1,%2,%3] ...")
                             .arg(QString::number(val.x, 'f', 2))
                             .arg(QString::number(val.y, 'f', 2))
                             .arg(QString::number(val.z, 'f', 2));
@@ -352,7 +441,7 @@ private:
                             .arg(QString::number(val.w, 'f', 2));
                 } else {
                     const auto& val = var.GetArray<glm::vec4>()[0];
-                    return QString("[0]=[%1,%2,%3,%4] ...")
+                    return QString("[%1,%2,%3,%4] ...")
                             .arg(QString::number(val.x, 'f', 2))
                             .arg(QString::number(val.y, 'f', 2))
                             .arg(QString::number(val.z, 'f', 2))
@@ -363,7 +452,7 @@ private:
                 if (!var.IsArray()) {
                     return "Nil";
                 } else {
-                    return "[0]=Nil ...";
+                    return "Nil ...";
                 }
                 break;
             case game::ScriptVar::Type::EntityReference:
@@ -375,8 +464,8 @@ private:
                 } else {
                     const auto& val = var.GetArray<game::ScriptVar::EntityReference>()[0];
                     if (const auto* node = mState.scene->FindPlacementById(val.id))
-                        return QString("[0]=%1 ...").arg(app::FromUtf8(node->GetName()));
-                    return "[0]=Nil ...";
+                        return QString("%1 ...").arg(app::FromUtf8(node->GetName()));
+                    return "Nil ...";
                 }
                 break;
             case game::ScriptVar::Type::MaterialReference:
@@ -388,8 +477,8 @@ private:
                 } else {
                     const auto& val = var.GetArray<game::ScriptVar::MaterialReference>()[0];
                     if (const auto& material = mState.workspace->FindMaterialClassById(val.id))
-                        return toString("[0]=%1 ...", material->GetName());
-                    return "[0]=Nil ...";
+                        return toString("%1 ...", material->GetName());
+                    return "Nil ...";
                 }
                 break;
         }
@@ -578,6 +667,7 @@ SceneWidget::SceneWidget(app::Workspace* workspace) : mUndoStack(3)
 
     mUI.setupUi(this);
     mUI.scriptVarList->setModel(mScriptVarModel.get());
+    mUI.scriptVarList->setItemDelegate(new ScriptVarItemDelegate(mUI.scriptVarList));
     QHeaderView* verticalHeader = mUI.scriptVarList->verticalHeader();
     verticalHeader->setSectionResizeMode(QHeaderView::Fixed);
     verticalHeader->setDefaultSectionSize(16);
@@ -1985,6 +2075,13 @@ void SceneWidget::on_scriptVarList_customContextMenuRequested(QPoint)
     menu.addAction(mUI.actionScriptVarEdit);
     menu.addAction(mUI.actionScriptVarDel);
     menu.exec(QCursor::pos());
+}
+
+void SceneWidget::on_scriptVarList_doubleClicked(const QModelIndex&)
+{
+    // double click is not one of the edit triggers (see the UI designer),
+    // instead it opens the edit dialog.
+    on_btnEditScriptVar_clicked();
 }
 
 void SceneWidget::PlaceAnyEntity()

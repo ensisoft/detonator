@@ -22,6 +22,7 @@
 #  include "ui_dlgscriptvar.h"
 #  include <QDialog>
 #  include <QIcon>
+#  include <QStyledItemDelegate>
 #include "warnpop.h"
 
 #include "game/scriptvar.h"
@@ -31,6 +32,16 @@ namespace gui
 {
     // Get the icon that represents the script variable type.
     QIcon GetScriptVarIcon(game::ScriptVar::Type type);
+
+    // Item delegate for editing script variable values in table views.
+    // The default editor widgets for int and double have a tiny value range
+    // (0-99 for int and 0-99.99 for double), so this widens those.
+    class ScriptVarItemDelegate : public QStyledItemDelegate
+    {
+    public:
+        using QStyledItemDelegate::QStyledItemDelegate;
+        QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+    };
 
     // Dialog for editing a scripting variable, i.e. it's
     // type, data and other properties.

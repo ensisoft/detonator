@@ -202,6 +202,7 @@ namespace gui
         void on_btnNodeMinus90_clicked();
         void on_tree_customContextMenuRequested(QPoint);
         void on_scriptVarList_customContextMenuRequested(QPoint);
+        void on_scriptVarList_doubleClicked(const QModelIndex&);
 
         void PlaceAnyEntity();
         void PlaceNewEntity();

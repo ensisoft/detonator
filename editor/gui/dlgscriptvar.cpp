@@ -16,6 +16,11 @@
 
 #include "config.h"
 
+#include "warnpush.h"
+#  include <QSpinBox>
+#  include <QDoubleSpinBox>
+#include "warnpop.h"
+
 #include <limits>
 
 #include "editor/gui/dlgscriptvar.h"
@@ -76,6 +81,19 @@ QIcon GetScriptVarIcon(game::ScriptVar::Type type)
     }
     BUG("Missing script var icon.");
     return QIcon();
+}
+
+QWidget* ScriptVarItemDelegate::createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const
+{
+    auto* editor = QStyledItemDelegate::createEditor(parent, option, index);
+    if (auto* spin = qobject_cast<QSpinBox*>(editor))
+        spin->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
+    else if (auto* spin = qobject_cast<QDoubleSpinBox*>(editor))
+    {
+        spin->setDecimals(3);
+        spin->setRange(-1.0e9, 1.0e9);
+    }
+    return editor;
 }
 
 DlgScriptVar::DlgScriptVar(const std::vector<ResourceListItem>& nodes,

@@ -27,9 +27,6 @@
 #  include <QFileDialog>
 #  include <QInputDialog>
 #  include <QTextStream>
-#  include <QStyledItemDelegate>
-#  include <QSpinBox>
-#  include <QDoubleSpinBox>
 #  include <base64/base64.h>
 #  include <glm/glm.hpp>
 #  include <glm/gtx/matrix_decompose.hpp>
@@ -354,26 +351,6 @@ public:
     }
 private:
     EntityWidget::State& mState;
-};
-
-// The default editor widgets for int and double have a tiny value range
-// (0-99 for int and 0-99.99 for double), so widen those.
-class ScriptVarItemDelegate : public QStyledItemDelegate
-{
-public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-    QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const override
-    {
-        auto* editor = QStyledItemDelegate::createEditor(parent, option, index);
-        if (auto* spin = qobject_cast<QSpinBox*>(editor))
-            spin->setRange(std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
-        else if (auto* spin = qobject_cast<QDoubleSpinBox*>(editor))
-        {
-            spin->setDecimals(3);
-            spin->setRange(-1.0e9, 1.0e9);
-        }
-        return editor;
-    }
 };
 
 class EntityWidget::ScriptVarModel : public QAbstractTableModel
