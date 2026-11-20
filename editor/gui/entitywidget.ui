@@ -1762,177 +1762,37 @@
                 <property name="bottomMargin">
                  <number>0</number>
                 </property>
-                <item row="1" column="1">
-                 <widget class="QDoubleSpinBox" name="nodeSizeX">
+                <item row="0" column="0">
+                 <widget class="QLabel" name="labelNodePosition">
                   <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                   <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
                     <horstretch>0</horstretch>
                     <verstretch>0</verstretch>
                    </sizepolicy>
                   </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>140</width>
-                    <height>0</height>
-                   </size>
-                  </property>
-                  <property name="toolTip">
-                   <string>Set the node's width in game units</string>
-                  </property>
-                  <property name="styleSheet">
-                   <string notr="true">color: rgb(100, 200, 100)</string>
-                  </property>
-                  <property name="minimum">
-                   <double>0.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>10000.000000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
+                  <property name="text">
+                   <string>Position</string>
                   </property>
                  </widget>
                 </item>
-                <item row="0" column="1">
-                 <widget class="QDoubleSpinBox" name="nodeTranslateX">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>145</width>
-                    <height>0</height>
-                   </size>
+                <item row="0" column="1" colspan="3">
+                 <widget class="gui::Vector2" name="nodeTranslate">
+                  <property name="focusPolicy">
+                   <enum>Qt::WheelFocus</enum>
                   </property>
                   <property name="toolTip">
-                   <string>Set the node's X position relative to its parent</string>
+                   <string>Set the node's position relative to its parent</string>
                   </property>
-                  <property name="styleSheet">
-                   <string notr="true">color: rgb(100, 200, 100)</string>
-                  </property>
-                  <property name="minimum">
+                  <property name="min" stdset="0">
                    <double>-10000.000000000000000</double>
                   </property>
-                  <property name="maximum">
+                  <property name="max" stdset="0">
                    <double>10000.000000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                 </widget>
-                </item>
-                <item row="1" column="3">
-                 <widget class="QDoubleSpinBox" name="nodeSizeY">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>140</width>
-                    <height>0</height>
-                   </size>
-                  </property>
-                  <property name="toolTip">
-                   <string>Set the node's height in game units</string>
-                  </property>
-                  <property name="styleSheet">
-                   <string notr="true">color: rgb(200,100, 100)</string>
-                  </property>
-                  <property name="minimum">
-                   <double>0.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>10000.000000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="0">
-                 <widget class="QLabel" name="label_25">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="text">
-                   <string>X Scale</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="1">
-                 <widget class="QDoubleSpinBox" name="nodeScaleX">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>140</width>
-                    <height>0</height>
-                   </size>
-                  </property>
-                  <property name="toolTip">
-                   <string>Apply a scaling factor on the node and its ascendants</string>
-                  </property>
-                  <property name="styleSheet">
-                   <string notr="true">color: rgb(100, 200, 100)</string>
-                  </property>
-                  <property name="minimum">
-                   <double>0.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>10000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>1.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="2">
-                 <widget class="QLabel" name="label_29">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="text">
-                   <string>Y Scale</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="1" column="2">
-                 <widget class="QLabel" name="label_2">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="text">
-                   <string>Y Size</string>
                   </property>
                  </widget>
                 </item>
                 <item row="1" column="0">
-                 <widget class="QLabel" name="label_24">
+                 <widget class="QLabel" name="labelNodeSize">
                   <property name="sizePolicy">
                    <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
                     <horstretch>0</horstretch>
@@ -1940,12 +1800,28 @@
                    </sizepolicy>
                   </property>
                   <property name="text">
-                   <string>X Size</string>
+                   <string>Size</string>
                   </property>
                  </widget>
                 </item>
-                <item row="0" column="0">
-                 <widget class="QLabel" name="label_23">
+                <item row="1" column="1" colspan="3">
+                 <widget class="gui::Vector2" name="nodeSize">
+                  <property name="focusPolicy">
+                   <enum>Qt::WheelFocus</enum>
+                  </property>
+                  <property name="toolTip">
+                   <string>Set the node's size in game units</string>
+                  </property>
+                  <property name="min" stdset="0">
+                   <double>0.000000000000000</double>
+                  </property>
+                  <property name="max" stdset="0">
+                   <double>10000.000000000000000</double>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="0">
+                 <widget class="QLabel" name="labelNodeScale">
                   <property name="sizePolicy">
                    <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
                     <horstretch>0</horstretch>
@@ -1953,88 +1829,23 @@
                    </sizepolicy>
                   </property>
                   <property name="text">
-                   <string>X Pos</string>
+                   <string>Scale</string>
                   </property>
                  </widget>
                 </item>
-                <item row="0" column="2">
-                 <widget class="QLabel" name="label_26">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="text">
-                   <string>Y Pos</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="3">
-                 <widget class="QDoubleSpinBox" name="nodeScaleY">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>140</width>
-                    <height>0</height>
-                   </size>
+                <item row="2" column="1" colspan="3">
+                 <widget class="gui::Vector2" name="nodeScale">
+                  <property name="focusPolicy">
+                   <enum>Qt::WheelFocus</enum>
                   </property>
                   <property name="toolTip">
                    <string>Apply a scaling factor on the node and its ascendants</string>
                   </property>
-                  <property name="styleSheet">
-                   <string notr="true">color: rgb(200,100, 100)</string>
-                  </property>
-                  <property name="minimum">
+                  <property name="min" stdset="0">
                    <double>0.000000000000000</double>
                   </property>
-                  <property name="maximum">
+                  <property name="max" stdset="0">
                    <double>10000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>1.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-                <item row="0" column="3">
-                 <widget class="QDoubleSpinBox" name="nodeTranslateY">
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
-                  <property name="minimumSize">
-                   <size>
-                    <width>145</width>
-                    <height>0</height>
-                   </size>
-                  </property>
-                  <property name="toolTip">
-                   <string>Set the node's Y position relative to its parent</string>
-                  </property>
-                  <property name="styleSheet">
-                   <string notr="true">color: rgb(200,100, 100)</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-10000.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>10000.000000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
                   </property>
                  </widget>
                 </item>
@@ -2066,9 +1877,6 @@
                       <width>138</width>
                       <height>0</height>
                      </size>
-                    </property>
-                    <property name="styleSheet">
-                     <string notr="true">color: rgb(100, 100, 250);</string>
                     </property>
                     <property name="wrapping">
                      <bool>true</bool>
@@ -2184,101 +1992,26 @@
                 </widget>
                </item>
                <item row="8" column="1">
-                <layout class="QHBoxLayout" name="horizontalLayout_16">
-                 <item>
-                  <widget class="QDoubleSpinBox" name="dsXRotation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 200, 100)</string>
-                   </property>
-                   <property name="wrapping">
-                    <bool>true</bool>
-                   </property>
-                   <property name="prefix">
-                    <string/>
-                   </property>
-                   <property name="suffix">
-                    <string> °</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-180.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>180.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="dsYRotation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(200,100, 100)</string>
-                   </property>
-                   <property name="wrapping">
-                    <bool>true</bool>
-                   </property>
-                   <property name="prefix">
-                    <string/>
-                   </property>
-                   <property name="suffix">
-                    <string> °</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-180.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>180.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="dsZRotation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 100, 250);</string>
-                   </property>
-                   <property name="wrapping">
-                    <bool>true</bool>
-                   </property>
-                   <property name="prefix">
-                    <string/>
-                   </property>
-                   <property name="suffix">
-                    <string> °</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-180.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>180.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
+                <widget class="gui::Vector3" name="dsRotation">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
+                 </property>
+                 <property name="toolTip">
+                  <string>Set the drawable 3D rotation (Euler angles X, Y, Z)</string>
+                 </property>
+                 <property name="min" stdset="0">
+                  <double>-180.000000000000000</double>
+                 </property>
+                 <property name="max" stdset="0">
+                  <double>180.000000000000000</double>
+                 </property>
+                 <property name="suffix">
+                  <string> °</string>
+                 </property>
+                 <property name="wrapping">
+                  <bool>true</bool>
+                 </property>
+                </widget>
                </item>
                <item row="6" column="1">
                 <widget class="QDoubleSpinBox" name="dsTimeScale">
@@ -2446,83 +2179,20 @@
                 </widget>
                </item>
                <item row="9" column="1">
-                <layout class="QHBoxLayout" name="horizontalLayout_17">
-                 <item>
-                  <widget class="QDoubleSpinBox" name="dsXOffset">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="toolTip">
-                    <string>Set the node's width in game units</string>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 200, 100)</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-1000.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>1000.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="dsYOffset">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="toolTip">
-                    <string>Set the node's width in game units</string>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(200,100, 100)</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-1000.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>1000.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="dsZOffset">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="toolTip">
-                    <string>Set the node's width in game units</string>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 100, 250);</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-1000.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>1000.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
+                <widget class="gui::Vector3" name="dsTranslation">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
+                 </property>
+                 <property name="toolTip">
+                  <string>Set the drawable 3D translation relative to the node</string>
+                 </property>
+                 <property name="min" stdset="0">
+                  <double>-1000.000000000000000</double>
+                 </property>
+                 <property name="max" stdset="0">
+                  <double>1000.000000000000000</double>
+                 </property>
+                </widget>
                </item>
                <item row="22" column="1">
                 <widget class="QCheckBox" name="dsFlipVertically">
@@ -3089,83 +2759,20 @@
                 </widget>
                </item>
                <item row="11" column="1">
-                <layout class="QHBoxLayout" name="horizontalLayout_22">
-                 <item>
-                  <widget class="QDoubleSpinBox" name="tiXTranslation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="toolTip">
-                    <string>Set the node's width in game units</string>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 200, 100)</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-1000.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>1000.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="tiYTranslation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="toolTip">
-                    <string>Set the node's width in game units</string>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(200,100, 100)</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-1000.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>1000.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="tiZTranslation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="toolTip">
-                    <string>Set the node's width in game units</string>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 100, 250);</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-1000.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>1000.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
+                <widget class="gui::Vector3" name="tiTranslation">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
+                 </property>
+                 <property name="toolTip">
+                  <string>Set the text 3D translation relative to the node</string>
+                 </property>
+                 <property name="min" stdset="0">
+                  <double>-1000.000000000000000</double>
+                 </property>
+                 <property name="max" stdset="0">
+                  <double>1000.000000000000000</double>
+                 </property>
+                </widget>
                </item>
                <item row="1" column="0">
                 <widget class="QLabel" name="label_42">
@@ -3426,101 +3033,26 @@
                 </widget>
                </item>
                <item row="10" column="1">
-                <layout class="QHBoxLayout" name="horizontalLayout_21">
-                 <item>
-                  <widget class="QDoubleSpinBox" name="tiXRotation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 200, 100)</string>
-                   </property>
-                   <property name="wrapping">
-                    <bool>true</bool>
-                   </property>
-                   <property name="prefix">
-                    <string/>
-                   </property>
-                   <property name="suffix">
-                    <string> °</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-180.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>180.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="tiYRotation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(200,100, 100)</string>
-                   </property>
-                   <property name="wrapping">
-                    <bool>true</bool>
-                   </property>
-                   <property name="prefix">
-                    <string/>
-                   </property>
-                   <property name="suffix">
-                    <string> °</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-180.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>180.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="tiZRotation">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 100, 250);</string>
-                   </property>
-                   <property name="wrapping">
-                    <bool>true</bool>
-                   </property>
-                   <property name="prefix">
-                    <string/>
-                   </property>
-                   <property name="suffix">
-                    <string> °</string>
-                   </property>
-                   <property name="minimum">
-                    <double>-180.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>180.000000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
+                <widget class="gui::Vector3" name="tiRotation">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
+                 </property>
+                 <property name="toolTip">
+                  <string>Set the text 3D rotation (Euler angles X, Y, Z)</string>
+                 </property>
+                 <property name="min" stdset="0">
+                  <double>-180.000000000000000</double>
+                 </property>
+                 <property name="max" stdset="0">
+                  <double>180.000000000000000</double>
+                 </property>
+                 <property name="suffix">
+                  <string> °</string>
+                 </property>
+                 <property name="wrapping">
+                  <bool>true</bool>
+                 </property>
+                </widget>
                </item>
                <item row="6" column="0">
                 <widget class="QLabel" name="label_47">
@@ -4488,76 +4020,20 @@
                 </widget>
                </item>
                <item row="0" column="1">
-                <layout class="QHBoxLayout" name="horizontalLayout_5">
-                 <property name="leftMargin">
-                  <number>4</number>
+                <widget class="gui::Vector2" name="mnSortPoint">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
                  </property>
-                 <property name="topMargin">
-                  <number>4</number>
+                 <property name="toolTip">
+                  <string>Set the sort point relative to the node's size (0.0 to 1.0 spans the node box)</string>
                  </property>
-                 <property name="rightMargin">
-                  <number>4</number>
+                 <property name="min" stdset="0">
+                  <double>-100.000000000000000</double>
                  </property>
-                 <property name="bottomMargin">
-                  <number>4</number>
+                 <property name="max" stdset="0">
+                  <double>100.000000000000000</double>
                  </property>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="mnHCenter">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="prefix">
-                    <string>x = </string>
-                   </property>
-                   <property name="minimum">
-                    <double>-100.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>100.000000000000000</double>
-                   </property>
-                   <property name="singleStep">
-                    <double>0.100000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                   <property name="value">
-                    <double>0.500000000000000</double>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <widget class="QDoubleSpinBox" name="mnVCenter">
-                   <property name="sizePolicy">
-                    <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                     <horstretch>0</horstretch>
-                     <verstretch>0</verstretch>
-                    </sizepolicy>
-                   </property>
-                   <property name="prefix">
-                    <string>y = </string>
-                   </property>
-                   <property name="minimum">
-                    <double>-100.000000000000000</double>
-                   </property>
-                   <property name="maximum">
-                    <double>100.000000000000000</double>
-                   </property>
-                   <property name="singleStep">
-                    <double>0.100000000000000</double>
-                   </property>
-                   <property name="stepType">
-                    <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                   </property>
-                   <property name="value">
-                    <double>1.000000000000000</double>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
+                </widget>
                </item>
                <item row="1" column="1">
                 <widget class="QSpinBox" name="nodeMapLayer">
@@ -4725,59 +4201,41 @@
                <property name="bottomMargin">
                 <number>0</number>
                </property>
-               <item row="2" column="2">
-                <widget class="QDoubleSpinBox" name="tfAccelY">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
+               <item row="1" column="1" colspan="2">
+                <widget class="gui::Vector2" name="tfVelocity">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
                  </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(200,100, 100)</string>
+                 <property name="toolTip">
+                  <string>Linear velocity in game units per second</string>
                  </property>
-                 <property name="prefix">
-                  <string/>
-                 </property>
-                 <property name="suffix">
-                  <string> u/s²</string>
-                 </property>
-                 <property name="minimum">
+                 <property name="min" stdset="0">
                   <double>-1000.000000000000000</double>
                  </property>
-                 <property name="maximum">
+                 <property name="max" stdset="0">
                   <double>1000.000000000000000</double>
-                 </property>
-                 <property name="stepType">
-                  <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="1">
-                <widget class="QDoubleSpinBox" name="tfVelocityX">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 200, 100)</string>
-                 </property>
-                 <property name="prefix">
-                  <string/>
                  </property>
                  <property name="suffix">
                   <string> u/s</string>
                  </property>
-                 <property name="minimum">
+                </widget>
+               </item>
+               <item row="2" column="1" colspan="2">
+                <widget class="gui::Vector2" name="tfAccel">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
+                 </property>
+                 <property name="toolTip">
+                  <string>Linear acceleration in game units per second squared</string>
+                 </property>
+                 <property name="min" stdset="0">
                   <double>-1000.000000000000000</double>
                  </property>
-                 <property name="maximum">
+                 <property name="max" stdset="0">
                   <double>1000.000000000000000</double>
                  </property>
-                 <property name="stepType">
-                  <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
+                 <property name="suffix">
+                  <string> u/s²</string>
                  </property>
                 </widget>
                </item>
@@ -4801,9 +4259,6 @@
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 100, 250);</string>
                  </property>
                  <property name="suffix">
                   <string> rad/s²</string>
@@ -4840,9 +4295,6 @@
                    <verstretch>0</verstretch>
                   </sizepolicy>
                  </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 100, 250);</string>
-                 </property>
                  <property name="suffix">
                   <string> rad/s</string>
                  </property>
@@ -4870,66 +4322,10 @@
                  </property>
                 </widget>
                </item>
-               <item row="2" column="1">
-                <widget class="QDoubleSpinBox" name="tfAccelX">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 200, 100)</string>
-                 </property>
-                 <property name="prefix">
-                  <string/>
-                 </property>
-                 <property name="suffix">
-                  <string> u/s²</string>
-                 </property>
-                 <property name="minimum">
-                  <double>-1000.000000000000000</double>
-                 </property>
-                 <property name="maximum">
-                  <double>1000.000000000000000</double>
-                 </property>
-                 <property name="stepType">
-                  <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                 </property>
-                </widget>
-               </item>
                <item row="5" column="1">
                 <widget class="QCheckBox" name="tfEnabled">
                  <property name="text">
                   <string>Enabled</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="2">
-                <widget class="QDoubleSpinBox" name="tfVelocityY">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(200,100, 100)</string>
-                 </property>
-                 <property name="prefix">
-                  <string/>
-                 </property>
-                 <property name="suffix">
-                  <string> u/s</string>
-                 </property>
-                 <property name="minimum">
-                  <double>-1000.000000000000000</double>
-                 </property>
-                 <property name="maximum">
-                  <double>1000.000000000000000</double>
-                 </property>
-                 <property name="stepType">
-                  <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
                  </property>
                 </widget>
                </item>
@@ -6305,6 +5701,11 @@
    <container>1</container>
   </customwidget>
   <customwidget>
+   <class>gui::Vector2</class>
+   <extends>QWidget</extends>
+   <header>vector2.h</header>
+  </customwidget>
+  <customwidget>
    <class>gui::Vector3</class>
    <extends>QWidget</extends>
    <header>vector3.h</header>
@@ -6369,12 +5770,9 @@
   <tabstop>nodeComment</tabstop>
   <tabstop>nodeIndex</tabstop>
   <tabstop>nodeTransformGroup</tabstop>
-  <tabstop>nodeTranslateX</tabstop>
-  <tabstop>nodeTranslateY</tabstop>
-  <tabstop>nodeSizeX</tabstop>
-  <tabstop>nodeSizeY</tabstop>
-  <tabstop>nodeScaleX</tabstop>
-  <tabstop>nodeScaleY</tabstop>
+  <tabstop>nodeTranslate</tabstop>
+  <tabstop>nodeSize</tabstop>
+  <tabstop>nodeScale</tabstop>
   <tabstop>nodeRotation</tabstop>
   <tabstop>nodePlus90</tabstop>
   <tabstop>nodeMinus90</tabstop>
@@ -6392,12 +5790,8 @@
   <tabstop>dsCoordinateSpace</tabstop>
   <tabstop>dsTimeScale</tabstop>
   <tabstop>dsLayer</tabstop>
-  <tabstop>dsXRotation</tabstop>
-  <tabstop>dsYRotation</tabstop>
-  <tabstop>dsZRotation</tabstop>
-  <tabstop>dsXOffset</tabstop>
-  <tabstop>dsYOffset</tabstop>
-  <tabstop>dsZOffset</tabstop>
+  <tabstop>dsRotation</tabstop>
+  <tabstop>dsTranslation</tabstop>
   <tabstop>dsDepth</tabstop>
   <tabstop>dsLights3D</tabstop>
   <tabstop>dsFog3D</tabstop>
@@ -6426,12 +5820,8 @@
   <tabstop>btnResetTextRasterWidth</tabstop>
   <tabstop>tiRasterHeight</tabstop>
   <tabstop>btnResetTextRasterHeight</tabstop>
-  <tabstop>tiXRotation</tabstop>
-  <tabstop>tiYRotation</tabstop>
-  <tabstop>tiZRotation</tabstop>
-  <tabstop>tiXTranslation</tabstop>
-  <tabstop>tiYTranslation</tabstop>
-  <tabstop>tiZTranslation</tabstop>
+  <tabstop>tiRotation</tabstop>
+  <tabstop>tiTranslation</tabstop>
   <tabstop>tiText</tabstop>
   <tabstop>tiVisible</tabstop>
   <tabstop>tiUnderline</tabstop>
@@ -6484,8 +5874,7 @@
   <tabstop>ltEnabled</tabstop>
   <tabstop>btnDelLight</tabstop>
   <tabstop>tilemapNode</tabstop>
-  <tabstop>mnHCenter</tabstop>
-  <tabstop>mnVCenter</tabstop>
+  <tabstop>mnSortPoint</tabstop>
   <tabstop>nodeMapLayer</tabstop>
   <tabstop>nodeTileOcclusion</tabstop>
   <tabstop>btnDelTilemapNode</tabstop>
@@ -6495,10 +5884,8 @@
   <tabstop>btnDelSpatialNode</tabstop>
   <tabstop>linearMover</tabstop>
   <tabstop>tfIntegrator</tabstop>
-  <tabstop>tfVelocityX</tabstop>
-  <tabstop>tfVelocityY</tabstop>
-  <tabstop>tfAccelX</tabstop>
-  <tabstop>tfAccelY</tabstop>
+  <tabstop>tfVelocity</tabstop>
+  <tabstop>tfAccel</tabstop>
   <tabstop>tfVelocityA</tabstop>
   <tabstop>tfAccelA</tabstop>
   <tabstop>tfEnabled</tabstop>

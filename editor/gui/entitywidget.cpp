@@ -19,6 +19,7 @@
 #include "config.h"
 
 #include "warnpush.h"
+#  include <QApplication>
 #  include <QPoint>
 #  include <QMouseEvent>
 #  include <QMessageBox>
@@ -3949,27 +3950,15 @@ void EntityWidget::on_nodeIndex_valueChanged(int)
     }
 }
 
-void EntityWidget::on_nodeSizeX_valueChanged(double value)
+void EntityWidget::on_nodeSize_ValueChanged(const Vector2*)
 {
     UpdateCurrentNodeProperties();
 }
-void EntityWidget::on_nodeSizeY_valueChanged(double value)
+void EntityWidget::on_nodeTranslate_ValueChanged(const Vector2*)
 {
     UpdateCurrentNodeProperties();
 }
-void EntityWidget::on_nodeTranslateX_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_nodeTranslateY_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_nodeScaleX_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_nodeScaleY_valueChanged(double value)
+void EntityWidget::on_nodeScale_ValueChanged(const Vector2*)
 {
     UpdateCurrentNodeProperties();
 }
@@ -4109,28 +4098,12 @@ void EntityWidget::on_dsDepth_valueChanged(double value)
     UpdateCurrentNodeProperties();
 }
 
-void EntityWidget::on_dsXRotation_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_dsYRotation_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_dsZRotation_valueChanged(double value)
+void EntityWidget::on_dsRotation_ValueChanged(const Vector3*)
 {
     UpdateCurrentNodeProperties();
 }
 
-void EntityWidget::on_dsXOffset_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_dsYOffset_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_dsZOffset_valueChanged(double value)
+void EntityWidget::on_dsTranslation_ValueChanged(const Vector3*)
 {
     UpdateCurrentNodeProperties();
 }
@@ -4284,27 +4257,11 @@ void EntityWidget::on_tiCoordinateSpace_currentIndexChanged(int)
     UpdateCurrentNodeProperties();
 }
 
-void EntityWidget::on_tiXRotation_valueChanged(double value)
+void EntityWidget::on_tiRotation_ValueChanged(const Vector3*)
 {
     UpdateCurrentNodeProperties();
 }
-void EntityWidget::on_tiYRotation_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_tiZRotation_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_tiXTranslation_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_tiYTranslation_valueChanged(double value)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_tiZTranslation_valueChanged(double value)
+void EntityWidget::on_tiTranslation_ValueChanged(const Vector3*)
 {
     UpdateCurrentNodeProperties();
 }
@@ -4459,11 +4416,7 @@ void EntityWidget::on_btnResetTextRasterHeight_clicked()
     UpdateCurrentNodeProperties();
 }
 
-void EntityWidget::on_mnVCenter_valueChanged(double)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_mnHCenter_valueChanged(double)
+void EntityWidget::on_mnSortPoint_ValueChanged(const Vector2*)
 {
     UpdateCurrentNodeProperties();
 }
@@ -4483,11 +4436,7 @@ void EntityWidget::on_tfIntegrator_currentIndexChanged(int)
     UpdateCurrentNodeProperties();
 }
 
-void EntityWidget::on_tfVelocityX_valueChanged(double)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_tfVelocityY_valueChanged(double)
+void EntityWidget::on_tfVelocity_ValueChanged(const Vector2*)
 {
     UpdateCurrentNodeProperties();
 }
@@ -4495,11 +4444,7 @@ void EntityWidget::on_tfVelocityA_valueChanged(double)
 {
     UpdateCurrentNodeProperties();
 }
-void EntityWidget::on_tfAccelX_valueChanged(double)
-{
-    UpdateCurrentNodeProperties();
-}
-void EntityWidget::on_tfAccelY_valueChanged(double)
+void EntityWidget::on_tfAccel_ValueChanged(const Vector2*)
 {
     UpdateCurrentNodeProperties();
 }
@@ -5652,7 +5597,9 @@ void EntityWidget::PaintScene(gfx::Painter& painter, double /*secs*/)
     {
         if (const auto* map = node->GetMapNode())
         {
-            const auto has_focus = mUI.mnVCenter->hasFocus() || mUI.mnHCenter->hasFocus();
+            // the focus is in one of the spinboxes inside the vector widget
+            const auto* focus_widget = QApplication::focusWidget();
+            const auto has_focus = focus_widget && mUI.mnSortPoint->isAncestorOf(focus_widget);
             if (has_focus)
             {
                 const auto& center = map->GetSortPoint();
@@ -6254,12 +6201,9 @@ void EntityWidget::DisplayCurrentNodeProperties()
     SetValue(mUI.nodeTag, QString(""));
     SetValue(mUI.nodeComment, QString(""));
     SetValue(mUI.nodeIndex, 0);
-    SetValue(mUI.nodeTranslateX, 0.0f);
-    SetValue(mUI.nodeTranslateY, 0.0f);
-    SetValue(mUI.nodeSizeX, 0.0f);
-    SetValue(mUI.nodeSizeY, 0.0f);
-    SetValue(mUI.nodeScaleX, 1.0f);
-    SetValue(mUI.nodeScaleY, 1.0f);
+    SetValue(mUI.nodeTranslate, glm::vec2(0.0f, 0.0f));
+    SetValue(mUI.nodeSize, glm::vec2(0.0f, 0.0f));
+    SetValue(mUI.nodeScale, glm::vec2(1.0f, 1.0f));
     SetValue(mUI.nodeRotation, 0.0f);
     SetValue(mUI.dsMaterial, -1);
     SetValue(mUI.dsDrawable, -1);
@@ -6268,12 +6212,8 @@ void EntityWidget::DisplayCurrentNodeProperties()
     SetValue(mUI.dsCoordinateSpace, -1);
     SetValue(mUI.dsTimeScale, 1.0f);
     SetValue(mUI.dsDepth, 0.0f);
-    SetValue(mUI.dsXRotation, 0.0f);
-    SetValue(mUI.dsYRotation, 0.0f);
-    SetValue(mUI.dsZRotation, 0.0f);
-    SetValue(mUI.dsXOffset, 0.0f);
-    SetValue(mUI.dsYOffset, 0.0f);
-    SetValue(mUI.dsZOffset, 0.0f);
+    SetValue(mUI.dsRotation, glm::vec3(0.0f, 0.0f, 0.0f));
+    SetValue(mUI.dsTranslation, glm::vec3(0.0f, 0.0f, 0.0f));
     SetValue(mUI.rbShape, -1);
     SetValue(mUI.rbFriction, 0.0f);
     SetValue(mUI.rbRestitution, 0.0f);
@@ -6296,12 +6236,8 @@ void EntityWidget::DisplayCurrentNodeProperties()
     SetValue(mUI.tiRasterHeight, 0);
     SetValue(mUI.tiCoordinateSpace, -1);
     SetValue(mUI.tiText, QString(""));
-    SetValue(mUI.tiXRotation, 0.0f);
-    SetValue(mUI.tiYRotation, 0.0f);
-    SetValue(mUI.tiZRotation, 0.0f);
-    SetValue(mUI.tiXTranslation, 0.0f);
-    SetValue(mUI.tiYTranslation, 0.0f);
-    SetValue(mUI.tiZTranslation, 0.0f);
+    SetValue(mUI.tiRotation, glm::vec3(0.0f, 0.0f, 0.0f));
+    SetValue(mUI.tiTranslation, glm::vec3(0.0f, 0.0f, 0.0f));
     SetValue(mUI.tiVisible, true);
     SetValue(mUI.tiUnderline, false);
     SetValue(mUI.tiBlink, false);
@@ -6319,8 +6255,7 @@ void EntityWidget::DisplayCurrentNodeProperties()
     SetValue(mUI.fxBounciness, mUI.fxBounciness->minimum());
     SetValue(mUI.fxDensity, mUI.fxDensity->minimum());
     SetValue(mUI.fxIsSensor, false);
-    SetValue(mUI.mnHCenter, 0.5f);
-    SetValue(mUI.mnVCenter, 1.0f);
+    SetValue(mUI.mnSortPoint, glm::vec2(0.5f, 1.0f));
     SetValue(mUI.nodeMapLayer, 0);
     SetValue(mUI.nodeTileOcclusion, game::TileOcclusion::None);
     SetValue(mUI.splineCoordSpace, game::SplineMoverClass::PathCoordinateSpace::Parent);
@@ -6332,11 +6267,9 @@ void EntityWidget::DisplayCurrentNodeProperties()
     SetValue(mUI.splineFlagEnabled, false);
 
     SetValue(mUI.tfIntegrator, game::LinearMoverClass::Integrator::Euler);
-    SetValue(mUI.tfVelocityX, 0.0f);
-    SetValue(mUI.tfVelocityY, 0.0f);
+    SetValue(mUI.tfVelocity, glm::vec2(0.0f, 0.0f));
     SetValue(mUI.tfVelocityA, 0.0f);
-    SetValue(mUI.tfAccelX, 0.0f);
-    SetValue(mUI.tfAccelY, 0.0f);
+    SetValue(mUI.tfAccel, glm::vec2(0.0f, 0.0f));
     SetValue(mUI.tfAccelA, 0.0f);
     SetValue(mUI.tfEnabled, false);
     SetValue(mUI.tfRotate, false);
@@ -6375,19 +6308,13 @@ void EntityWidget::DisplayCurrentNodeProperties()
         SetEnabled(mUI.nodeScrollAreaWidgetContents, true);
         SetEnabled(mUI.btnAddNodeItem, true);
 
-        const auto& translate = node->GetTranslation();
-        const auto& size = node->GetSize();
-        const auto& scale = node->GetScale();
         SetValue(mUI.nodeID, node->GetId());
         SetValue(mUI.nodeName, node->GetName());
         SetValue(mUI.nodeTag, node->GetTag());
         SetValue(mUI.nodeIndex, mState.entity->FindNodeIndex(node));
-        SetValue(mUI.nodeTranslateX, translate.x);
-        SetValue(mUI.nodeTranslateY, translate.y);
-        SetValue(mUI.nodeSizeX, size.x);
-        SetValue(mUI.nodeSizeY, size.y);
-        SetValue(mUI.nodeScaleX, scale.x);
-        SetValue(mUI.nodeScaleY, scale.y);
+        SetValue(mUI.nodeTranslate, node->GetTranslation());
+        SetValue(mUI.nodeSize, node->GetSize());
+        SetValue(mUI.nodeScale, node->GetScale());
         SetValue(mUI.nodeRotation, qRadiansToDegrees(node->GetRotation()));
         if (const auto* ptr = base::SafeFind(mComments, node->GetId()))
             SetValue(mUI.nodeComment, *ptr);
@@ -6462,14 +6389,10 @@ void EntityWidget::DisplayCurrentNodeProperties()
 
             const auto& rotator = item->GetRenderRotation();
             const auto [x, y, z] = rotator.GetEulerAngles();
-            SetValue(mUI.dsXRotation, x.ToDegrees());
-            SetValue(mUI.dsYRotation, y.ToDegrees());
-            SetValue(mUI.dsZRotation, z.ToDegrees());
+            SetValue(mUI.dsRotation, glm::vec3(x.ToDegrees(), y.ToDegrees(), z.ToDegrees()));
 
             const auto& translation = item->GetRenderTranslation();
-            SetValue(mUI.dsXOffset, translation.x);
-            SetValue(mUI.dsYOffset, translation.y);
-            SetValue(mUI.dsZOffset, translation.z);
+            SetValue(mUI.dsTranslation, translation);
             SetValue(mUI.dsDepth, item->GetDepth());
 
             const auto& material = mState.workspace->GetResourceById(GetItemId(mUI.dsMaterial));
@@ -6534,14 +6457,9 @@ void EntityWidget::DisplayCurrentNodeProperties()
 
             const auto& rotator = text->GetRenderRotation();
             const auto [x, y, z] = rotator.GetEulerAngles();
-            SetValue(mUI.tiXRotation, x.ToDegrees());
-            SetValue(mUI.tiYRotation, y.ToDegrees());
-            SetValue(mUI.tiZRotation, z.ToDegrees());
+            SetValue(mUI.tiRotation, glm::vec3(x.ToDegrees(), y.ToDegrees(), z.ToDegrees()));
 
-            const auto& translation = text->GetRenderTranslation();
-            SetValue(mUI.tiXTranslation, translation.x);
-            SetValue(mUI.tiYTranslation, translation.y);
-            SetValue(mUI.tiZTranslation, translation.z);
+            SetValue(mUI.tiTranslation, text->GetRenderTranslation());
         }
         if (const auto* sp = node->GetSpatialNode())
         {
@@ -6582,9 +6500,7 @@ void EntityWidget::DisplayCurrentNodeProperties()
             SetEnabled(mUI.actionAddTilemapNode, false);
             SetVisible(mUI.tilemapNode, true);
 
-            const auto& center = map->GetSortPoint();
-            SetValue(mUI.mnVCenter, center.y);
-            SetValue(mUI.mnHCenter, center.x);
+            SetValue(mUI.mnSortPoint, map->GetSortPoint());
             SetValue(mUI.nodeMapLayer, map->GetMapLayer());
             SetValue(mUI.nodeTileOcclusion, map->GetTileOcclusion());
         }
@@ -6593,14 +6509,10 @@ void EntityWidget::DisplayCurrentNodeProperties()
             SetEnabled(mUI.actionAddLinearMover, false);
             SetVisible(mUI.linearMover, true);
 
-            const auto& accel = mover->GetLinearAcceleration();
-            const auto& velo  = mover->GetLinearVelocity();
             SetValue(mUI.tfIntegrator, mover->GetIntegrator());
-            SetValue(mUI.tfVelocityX, velo.x);
-            SetValue(mUI.tfVelocityY, velo.y);
+            SetValue(mUI.tfVelocity, mover->GetLinearVelocity());
             SetValue(mUI.tfVelocityA, mover->GetAngularVelocity());
-            SetValue(mUI.tfAccelX, accel.x);
-            SetValue(mUI.tfAccelY, accel.y);
+            SetValue(mUI.tfAccel, mover->GetLinearAcceleration());
             SetValue(mUI.tfAccelA, mover->GetAngularAcceleration());
             SetValue(mUI.tfEnabled, mover->IsEnabled());
             SetValue(mUI.tfRotate, mover->RotateToDirection());
@@ -6691,8 +6603,7 @@ void EntityWidget::TranslateCurrentNode(float dx, float dy)
         pos.x += dx;
         pos.y += dy;
         node->SetTranslation(pos);
-        SetValue(mUI.nodeTranslateX, pos.x);
-        SetValue(mUI.nodeTranslateY, pos.y);
+        SetValue(mUI.nodeTranslate, pos);
         RealizeEntityChange(mState.entity);
     }
 }
@@ -6705,16 +6616,9 @@ void EntityWidget::UpdateCurrentNodeProperties()
 
     if (!node->TestFlag(game::EntityNodeClass::Flags::LockedInEditor))
     {
-        glm::vec2 size, scale, translation;
-        size.x = GetValue(mUI.nodeSizeX);
-        size.y = GetValue(mUI.nodeSizeY);
-        scale.x = GetValue(mUI.nodeScaleX);
-        scale.y = GetValue(mUI.nodeScaleY);
-        translation.x = GetValue(mUI.nodeTranslateX);
-        translation.y = GetValue(mUI.nodeTranslateY);
-        node->SetSize(size);
-        node->SetScale(scale);
-        node->SetTranslation(translation);
+        node->SetSize(GetValue(mUI.nodeSize));
+        node->SetScale(GetValue(mUI.nodeScale));
+        node->SetTranslation(GetValue(mUI.nodeTranslate));
         node->SetRotation(qDegreesToRadians((float)GetValue(mUI.nodeRotation)));
     }
 
@@ -6728,16 +6632,14 @@ void EntityWidget::UpdateCurrentNodeProperties()
         item->SetCoordinateSpace(GetValue(mUI.dsCoordinateSpace));
         item->SetDepth(GetValue(mUI.dsDepth));
 
+        const glm::vec3 render_rotation = GetValue(mUI.dsRotation);
         game::Rotator rotator = base::Rotator::FromEulerXYZ(
-                base::FDegrees((float)GetValue(mUI.dsXRotation)),
-                base::FDegrees((float)GetValue(mUI.dsYRotation)),
-                base::FDegrees((float)GetValue(mUI.dsZRotation)));
+                base::FDegrees(render_rotation.x),
+                base::FDegrees(render_rotation.y),
+                base::FDegrees(render_rotation.z));
         item->SetRenderRotation(rotator);
 
-        glm::vec3 render_translation;
-        render_translation.x = GetValue(mUI.dsXOffset);
-        render_translation.y = GetValue(mUI.dsYOffset);
-        render_translation.z = GetValue(mUI.dsZOffset);
+        const glm::vec3 render_translation = GetValue(mUI.dsTranslation);
         item->SetRenderTranslation(render_translation);
 
         item->SetFlag(game::DrawableItemClass::Flags::VisibleInGame, GetValue(mUI.dsVisible));
@@ -6778,17 +6680,14 @@ void EntityWidget::UpdateCurrentNodeProperties()
 
     if (auto* text = node->GetTextItem())
     {
+        const glm::vec3 render_rotation = GetValue(mUI.tiRotation);
         game::Rotator rotator = base::Rotator::FromEulerXYZ(
-                base::FDegrees((float)GetValue(mUI.tiXRotation)),
-                base::FDegrees((float)GetValue(mUI.tiYRotation)),
-                base::FDegrees((float)GetValue(mUI.tiZRotation)));
+                base::FDegrees(render_rotation.x),
+                base::FDegrees(render_rotation.y),
+                base::FDegrees(render_rotation.z));
         text->SetRenderRotation(rotator);
 
-        glm::vec3 render_translation = {0.0f, 0.0f, 0.0f};
-        render_translation.x = GetValue(mUI.tiXTranslation);
-        render_translation.y = GetValue(mUI.tiYTranslation);
-        render_translation.z = GetValue(mUI.tiZTranslation);
-        text->SetRenderTranslation(render_translation);
+        text->SetRenderTranslation(GetValue(mUI.tiTranslation));
 
         text->SetFontName(GetValue(mUI.tiFontName));
         text->SetFontSize(GetValue(mUI.tiFontSize));
@@ -6842,9 +6741,7 @@ void EntityWidget::UpdateCurrentNodeProperties()
 
     if (auto* map = node->GetMapNode())
     {
-        glm::vec2 center;
-        center.x = GetValue(mUI.mnHCenter);
-        center.y = GetValue(mUI.mnVCenter);
+        const glm::vec2 center = GetValue(mUI.mnSortPoint);
         map->SetMapSortPoint(center);
         map->SetMapLayer(GetValue(mUI.nodeMapLayer));
         map->SetTileOcclusion(GetValue(mUI.nodeTileOcclusion));
@@ -6852,15 +6749,9 @@ void EntityWidget::UpdateCurrentNodeProperties()
 
     if (auto* mover = node->GetLinearMover())
     {
-        glm::vec2 velocity;
-        glm::vec2 acceleration;
-        velocity.x = GetValue(mUI.tfVelocityX);
-        velocity.y = GetValue(mUI.tfVelocityY);
-        acceleration.x = GetValue(mUI.tfAccelX);
-        acceleration.y = GetValue(mUI.tfAccelY);
         mover->SetIntegrator(GetValue(mUI.tfIntegrator));
-        mover->SetLinearAcceleration(acceleration);
-        mover->SetLinearVelocity(velocity);
+        mover->SetLinearAcceleration(GetValue(mUI.tfAccel));
+        mover->SetLinearVelocity(GetValue(mUI.tfVelocity));
         mover->SetAngularVelocity(GetValue(mUI.tfVelocityA));
         mover->SetAngularAcceleration(GetValue(mUI.tfAccelA));
         mover->SetFlag(game::LinearMoverClass::Flags::Enabled, GetValue(mUI.tfEnabled));
