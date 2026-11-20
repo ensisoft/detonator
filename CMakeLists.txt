@@ -798,9 +798,15 @@ if (BUILD_QT_STUFF)
         editor/gui/uniform.h
         editor/gui/uniform.ui
         editor/gui/uniform.cpp
+        editor/gui/vector2.h
+        editor/gui/vector2.ui
+        editor/gui/vector2.cpp
         editor/gui/vector3.h
         editor/gui/vector3.ui
         editor/gui/vector3.cpp
+        editor/gui/vector4.h
+        editor/gui/vector4.ui
+        editor/gui/vector4.cpp
         editor/gui/palettematerial.h
         editor/gui/palettematerial.ui
         editor/gui/palettematerial.cpp

@@ -62,7 +62,9 @@
 #include "editor/gui/uniform.h"
 #include "editor/gui/spinboxwidget.h"
 #include "editor/gui/doubleslider.h"
+#include "editor/gui/vector2.h"
 #include "editor/gui/vector3.h"
+#include "editor/gui/vector4.h"
 
 // general dumping ground for utility type of functionality
 // related to the GUI and GUI types.
@@ -417,7 +419,19 @@ EnumT EnumFromCombo(const QComboBox* combo)
     return val.value();
 }
 
+inline void SetValue(gui::Vector2* vec, const glm::vec2& value)
+{
+    QSignalBlocker s(vec);
+    vec->SetValue(value);
+}
+
 inline void SetValue(gui::Vector3* vec, const glm::vec3& value)
+{
+    QSignalBlocker s(vec);
+    vec->SetValue(value);
+}
+
+inline void SetValue(gui::Vector4* vec, const glm::vec4& value)
 {
     QSignalBlocker s(vec);
     vec->SetValue(value);
@@ -1405,6 +1419,13 @@ struct DoubleSliderValueGetter
     const gui::DoubleSlider* slider = nullptr;
 };
 
+struct Vec2ValueGetter
+{
+    operator glm::vec2() const
+    { return vector->GetValue(); }
+    const gui::Vector2* vector = nullptr;
+};
+
 struct Vec3ValueGetter
 {
     operator glm::vec3() const
@@ -1412,8 +1433,21 @@ struct Vec3ValueGetter
     const gui::Vector3* vector = nullptr;
 };
 
+struct Vec4ValueGetter
+{
+    operator glm::vec4() const
+    { return vector->GetValue(); }
+    const gui::Vector4* vector = nullptr;
+};
+
+inline Vec2ValueGetter GetValue(const gui::Vector2* vector)
+{ return Vec2ValueGetter { vector }; }
+
 inline Vec3ValueGetter GetValue(const gui::Vector3* vector)
 { return Vec3ValueGetter { vector }; }
+
+inline Vec4ValueGetter GetValue(const gui::Vector4* vector)
+{ return Vec4ValueGetter { vector }; }
     inline FontComboValueGetter GetValue(QFontComboBox* cmb)
 { return FontComboValueGetter { cmb }; }
 inline DoubleSliderValueGetter GetValue(const gui::DoubleSlider* slider)
