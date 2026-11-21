@@ -68,6 +68,11 @@ namespace gui
         {
             mMenuIcon = icon;
         }
+        void CloseMenu()
+        {
+            mCurrentItem = 0xff;
+            mCurrentMenu = 0xff;
+        }
 
         void SetText(QString text)
         {

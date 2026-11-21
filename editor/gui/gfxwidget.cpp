@@ -604,6 +604,7 @@ void GfxWindow::keyPressEvent(QKeyEvent* key)
     {
         if (key->key() == Qt::Key_Escape)
         {
+            mContextMenu->CloseMenu();
             mContextMenuLoop.exit();
         }
         return;
