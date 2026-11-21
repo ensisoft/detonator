@@ -49,6 +49,8 @@ namespace gui
     class Uniform;
     class Sampler;
     class DlgTextEdit;
+    class Vector2;
+    class Vector2i;
 
     class MaterialWidget : public MainWidget
     {
@@ -118,12 +120,9 @@ namespace gui
         void on_specularExponent_valueChanged(double);
         void on_particleBaseRotation_valueChanged(double);
         void on_particleRotationMode_currentIndexChanged(int);
-        void on_tileWidth_valueChanged(int);
-        void on_tileHeight_valueChanged(int);
-        void on_tileLeftOffset_valueChanged(int);
-        void on_tileTopOffset_valueChanged(int);
-        void on_tileLeftPadding_valueChanged(int);
-        void on_tileTopPadding_valueChanged(int);
+        void on_tileSize_ValueChanged(const Vector2i*);
+        void on_tileOffset_ValueChanged(const Vector2i*);
+        void on_tilePadding_ValueChanged(const Vector2i*);
         void on_activeMap_currentIndexChanged(int);
         void on_alphaCutoff_valueChanged(bool, double);
         void on_baseColor_colorChanged(QColor color);
@@ -147,12 +146,10 @@ namespace gui
         void on_gradientOffsetX_valueChanged(int value);
         void on_gradientOffsetY_valueChanged(int value);
         void on_gradientGamma_valueChanged(double);
-        void on_textureScaleX_valueChanged(double);
-        void on_textureScaleY_valueChanged(double);
+        void on_textureScale_ValueChanged(const Vector2*);
         void on_textureRotation_valueChanged(double);
-        void on_textureVelocityX_valueChanged(double);
-        void on_textureVelocityY_valueChanged(double);
-        void on_textureVelocityZ_valueChanged(double);
+        void on_textureVelocity_ValueChanged(const Vector2*);
+        void on_textureAngularVelocity_valueChanged(double);
         void on_textureMinFilter_currentIndexChanged(int);
         void on_textureMagFilter_currentIndexChanged(int);
         void on_textureWrapX_currentIndexChanged(int);

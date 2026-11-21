@@ -1390,28 +1390,15 @@ void MaterialWidget::on_particleRotationMode_currentIndexChanged(int)
     SetMaterialProperties();
 }
 
-void MaterialWidget::on_tileWidth_valueChanged(int)
+void MaterialWidget::on_tileSize_ValueChanged(const Vector2i*)
 {
     SetMaterialProperties();
 }
-void MaterialWidget::on_tileHeight_valueChanged(int)
+void MaterialWidget::on_tileOffset_ValueChanged(const Vector2i*)
 {
     SetMaterialProperties();
 }
-
-void MaterialWidget::on_tileLeftOffset_valueChanged(int)
-{
-    SetMaterialProperties();
-}
-void MaterialWidget::on_tileTopOffset_valueChanged(int)
-{
-    SetMaterialProperties();
-}
-void MaterialWidget::on_tileLeftPadding_valueChanged(int)
-{
-    SetMaterialProperties();
-}
-void MaterialWidget::on_tileTopPadding_valueChanged(int)
+void MaterialWidget::on_tilePadding_ValueChanged(const Vector2i*)
 {
     SetMaterialProperties();
 }
@@ -1524,11 +1511,7 @@ void MaterialWidget::on_gradientGamma_valueChanged(double)
     SetMaterialProperties();
 }
 
-void MaterialWidget::on_textureScaleX_valueChanged(double)
-{
-    SetMaterialProperties();
-}
-void MaterialWidget::on_textureScaleY_valueChanged(double)
+void MaterialWidget::on_textureScale_ValueChanged(const Vector2*)
 {
     SetMaterialProperties();
 }
@@ -1536,15 +1519,11 @@ void MaterialWidget::on_textureRotation_valueChanged(double)
 {
     SetMaterialProperties();
 }
-void MaterialWidget::on_textureVelocityX_valueChanged(double)
+void MaterialWidget::on_textureVelocity_ValueChanged(const Vector2*)
 {
     SetMaterialProperties();
 }
-void MaterialWidget::on_textureVelocityY_valueChanged(double)
-{
-    SetMaterialProperties();
-}
-void MaterialWidget::on_textureVelocityZ_valueChanged(double)
+void MaterialWidget::on_textureAngularVelocity_valueChanged(double)
 {
     SetMaterialProperties();
 }
@@ -2477,20 +2456,10 @@ void MaterialWidget::SetMaterialProperties()
         // since we can also then easily represent the values in
         // the user interface even without texture plus using them
         // is easier.
-
-        glm::vec2 tile_size = {0.0f, 0.0f};
-        tile_size.x = GetValue(mUI.tileWidth);
-        tile_size.y = GetValue(mUI.tileHeight);
-
-        glm::vec2 tile_offset = {0.0, 0.0f};
-        tile_offset.x = GetValue(mUI.tileLeftOffset);
-        tile_offset.y = GetValue(mUI.tileTopOffset);
-
-        glm::vec2 tile_padding = {0.0f, 0.0f};
-        tile_padding.x = GetValue(mUI.tileLeftPadding);
-        tile_padding.y = GetValue(mUI.tileTopPadding);
-
         gfx::TilemapMaterialClass tilemap(*mMaterial);
+        const glm::ivec2 tile_size = GetValue(mUI.tileSize);
+        const glm::ivec2 tile_offset = GetValue(mUI.tileOffset);
+        const glm::ivec2 tile_padding = GetValue(mUI.tilePadding);
         tilemap.SetTileSize(tile_size);
         tilemap.SetTileOffset(tile_offset);
         tilemap.SetTilePadding(tile_padding);
@@ -2551,17 +2520,12 @@ void MaterialWidget::SetMaterialProperties()
         mMaterial->SetUniform<gfx::kAlphaCutoff>(cutoff.value());
     else mMaterial->DeleteUniform<gfx::kAlphaCutoff>();
 
-    glm::vec2 texture_scale;
-    texture_scale.x = GetValue(mUI.textureScaleX);
-    texture_scale.y = GetValue(mUI.textureScaleY);
-    mMaterial->SetUniform<gfx::kTextureScale>(texture_scale);
+    mMaterial->SetUniform<gfx::kTextureScale>(GetValue(mUI.textureScale));
 
     mMaterial->SetUniform<gfx::kTextureRotation>(qDegreesToRadians((float)GetValue(mUI.textureRotation)));
 
-    glm::vec2 linear_texture_velocity;
-    linear_texture_velocity.x = GetValue(mUI.textureVelocityX);
-    linear_texture_velocity.y = GetValue(mUI.textureVelocityY);
-    const float angular_texture_velocity = qDegreesToRadians((float)GetValue(mUI.textureVelocityZ));
+    const glm::vec2 linear_texture_velocity = GetValue(mUI.textureVelocity);
+    const float angular_texture_velocity = qDegreesToRadians((float)GetValue(mUI.textureAngularVelocity));
     mMaterial->SetUniform<gfx::kTextureVelocity>(glm::vec3 { linear_texture_velocity, angular_texture_velocity});
 
     mMaterial->SetUniform<gfx::kGradientColor0>(GetValue(mUI.colorMap0));
@@ -2657,14 +2621,11 @@ void MaterialWidget::ShowMaterialProperties()
     SetVisible(mUI.alphaCutoff,        false);
     SetVisible(mUI.lblAlphaCutoff,     false);
     SetVisible(mUI.lblTileSize,        false);
-    SetVisible(mUI.tileWidth,          false);
-    SetVisible(mUI.tileHeight,         false);
+    SetVisible(mUI.tileSize,           false);
     SetVisible(mUI.lblTileOffset,      false);
-    SetVisible(mUI.tileLeftOffset,     false);
-    SetVisible(mUI.tileTopOffset,      false);
+    SetVisible(mUI.tileOffset,         false);
     SetVisible(mUI.lblTilePadding,     false);
-    SetVisible(mUI.tileLeftPadding,    false);
-    SetVisible(mUI.tileTopPadding,     false);
+    SetVisible(mUI.tilePadding,        false);
 
     SetVisible(mUI.lblParticleStartColor,   false);
     SetVisible(mUI.lblParticleMidColor,     false);
@@ -2722,12 +2683,9 @@ void MaterialWidget::ShowMaterialProperties()
     // tilemap
     {
         const gfx::TilemapMaterialClass tilemap(*mMaterial);
-        SetValue(mUI.tileWidth,            tilemap.GetTileSize().x);
-        SetValue(mUI.tileHeight,           tilemap.GetTileSize().y);
-        SetValue(mUI.tileLeftOffset,       tilemap.GetTileOffset().x);
-        SetValue(mUI.tileTopOffset,        tilemap.GetTileOffset().y);
-        SetValue(mUI.tileLeftPadding,      tilemap.GetTilePadding().x);
-        SetValue(mUI.tileTopPadding,       tilemap.GetTilePadding().y);
+        SetValue(mUI.tileSize,             glm::ivec2(tilemap.GetTileSize()));
+        SetValue(mUI.tileOffset,           glm::ivec2(tilemap.GetTileOffset()));
+        SetValue(mUI.tilePadding,          glm::ivec2(tilemap.GetTilePadding()));
     }
 
     // particle
@@ -2768,12 +2726,10 @@ void MaterialWidget::ShowMaterialProperties()
     const auto texture_velocity = mMaterial->GetUniformValue<gfx::kTextureVelocity>();
     const auto texture_scale    = mMaterial->GetUniformValue<gfx::kTextureScale>();
     const auto texture_rotation = mMaterial->GetUniformValue<gfx::kTextureRotation>();
-    SetValue(mUI.textureScaleX,        texture_scale.x);
-    SetValue(mUI.textureScaleY,        texture_scale.y);
+    SetValue(mUI.textureScale,         texture_scale);
     SetValue(mUI.textureRotation,      qRadiansToDegrees(texture_rotation));
-    SetValue(mUI.textureVelocityX,     texture_velocity.x);
-    SetValue(mUI.textureVelocityY,     texture_velocity.y);
-    SetValue(mUI.textureVelocityZ,     qRadiansToDegrees(texture_velocity.z));
+    SetValue(mUI.textureVelocity,      glm::vec2 { texture_velocity.x, texture_velocity.y });
+    SetValue(mUI.textureAngularVelocity, qRadiansToDegrees(texture_velocity.z));
     SetValue(mUI.textureMinFilter,     mMaterial->GetTextureMinFilter());
     SetValue(mUI.textureMagFilter,     mMaterial->GetTextureMagFilter());
     SetValue(mUI.textureWrapX,         mMaterial->GetTextureWrapX());
@@ -2873,14 +2829,11 @@ void MaterialWidget::ShowMaterialProperties()
             SetVisible(mUI.lblAlphaCutoff,      true);
             SetVisible(mUI.alphaCutoff,         true);
             SetVisible(mUI.lblTileSize,         true);
-            SetVisible(mUI.tileWidth,           true);
-            SetVisible(mUI.tileHeight,          true);
+            SetVisible(mUI.tileSize,            true);
             SetVisible(mUI.lblTileOffset,       true);
-            SetVisible(mUI.tileLeftOffset,      true);
-            SetVisible(mUI.tileTopOffset,       true);
+            SetVisible(mUI.tileOffset,          true);
             SetVisible(mUI.lblTilePadding,      true);
-            SetVisible(mUI.tileLeftPadding,     true);
-            SetVisible(mUI.tileTopPadding,      true);
+            SetVisible(mUI.tilePadding,         true);
             SetVisible(mUI.lblActiveTextureMap, true);
             SetVisible(mUI.activeMap,           true);
             SetVisible(mUI.textureFilters,      true);

@@ -377,10 +377,16 @@
                    </property>
                   </widget>
                  </item>
-                 <item row="5" column="1">
-                  <widget class="QSpinBox" name="tileLeftPadding">
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 200, 100)</string>
+                 <item row="5" column="1" colspan="2">
+                  <widget class="gui::Vector2i" name="tilePadding">
+                   <property name="focusPolicy">
+                    <enum>Qt::WheelFocus</enum>
+                   </property>
+                   <property name="min" stdset="0">
+                    <number>0</number>
+                   </property>
+                   <property name="max" stdset="0">
+                    <number>1024</number>
                    </property>
                    <property name="suffix">
                     <string> px</string>
@@ -398,19 +404,6 @@
                   <widget class="QLabel" name="lblParticleMidColor">
                    <property name="text">
                     <string>Mid color</string>
-                   </property>
-                  </widget>
-                 </item>
-                 <item row="5" column="2">
-                  <widget class="QSpinBox" name="tileTopPadding">
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(200,100, 100)</string>
-                   </property>
-                   <property name="suffix">
-                    <string> px</string>
-                   </property>
-                   <property name="maximum">
-                    <number>1024</number>
                    </property>
                   </widget>
                  </item>
@@ -495,34 +488,20 @@
                   </widget>
                  </item>
                  <item row="3" column="1" colspan="2">
-                  <layout class="QHBoxLayout" name="horizontalLayout_5">
-                   <item>
-                    <widget class="QSpinBox" name="tileWidth">
-                     <property name="styleSheet">
-                      <string notr="true">color: rgb(100, 200, 100)</string>
-                     </property>
-                     <property name="suffix">
-                      <string> px</string>
-                     </property>
-                     <property name="maximum">
-                      <number>1024</number>
-                     </property>
-                    </widget>
-                   </item>
-                   <item>
-                    <widget class="QSpinBox" name="tileHeight">
-                     <property name="styleSheet">
-                      <string notr="true">color: rgb(200,100, 100)</string>
-                     </property>
-                     <property name="suffix">
-                      <string> px</string>
-                     </property>
-                     <property name="maximum">
-                      <number>1024</number>
-                     </property>
-                    </widget>
-                   </item>
-                  </layout>
+                  <widget class="gui::Vector2i" name="tileSize">
+                   <property name="focusPolicy">
+                    <enum>Qt::WheelFocus</enum>
+                   </property>
+                   <property name="min" stdset="0">
+                    <number>0</number>
+                   </property>
+                   <property name="max" stdset="0">
+                    <number>1024</number>
+                   </property>
+                   <property name="suffix">
+                    <string> px</string>
+                   </property>
+                  </widget>
                  </item>
                  <item row="11" column="0">
                   <widget class="QLabel" name="lblParticleRotationMode">
@@ -570,16 +549,19 @@
                    </property>
                   </widget>
                  </item>
-                 <item row="4" column="1">
-                  <widget class="QSpinBox" name="tileLeftOffset">
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(100, 200, 100)</string>
+                 <item row="4" column="1" colspan="2">
+                  <widget class="gui::Vector2i" name="tileOffset">
+                   <property name="focusPolicy">
+                    <enum>Qt::WheelFocus</enum>
+                   </property>
+                   <property name="min" stdset="0">
+                    <number>0</number>
+                   </property>
+                   <property name="max" stdset="0">
+                    <number>1024</number>
                    </property>
                    <property name="suffix">
                     <string> px</string>
-                   </property>
-                   <property name="maximum">
-                    <number>1024</number>
                    </property>
                   </widget>
                  </item>
@@ -594,19 +576,6 @@
                   <widget class="QLabel" name="lblActiveTextureMap">
                    <property name="text">
                     <string>Active texture map</string>
-                   </property>
-                  </widget>
-                 </item>
-                 <item row="4" column="2">
-                  <widget class="QSpinBox" name="tileTopOffset">
-                   <property name="styleSheet">
-                    <string notr="true">color: rgb(200,100, 100)</string>
-                   </property>
-                   <property name="suffix">
-                    <string> px</string>
-                   </property>
-                   <property name="maximum">
-                    <number>1024</number>
                    </property>
                   </widget>
                  </item>
@@ -1076,173 +1045,32 @@
               <layout class="QGridLayout" name="gridLayout_5">
                <item row="0" column="0">
                 <widget class="QLabel" name="label_28">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
                  <property name="text">
-                  <string>X Scale</string>
+                  <string>Scale</string>
                  </property>
                 </widget>
                </item>
-               <item row="0" column="1">
-                <widget class="QDoubleSpinBox" name="textureScaleX">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 200, 100)</string>
-                 </property>
-                 <property name="suffix">
-                  <string/>
-                 </property>
-                 <property name="minimum">
-                  <double>-99.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.100000000000000</double>
-                 </property>
-                 <property name="value">
-                  <double>1.000000000000000</double>
-                 </property>
-                </widget>
-               </item>
-               <item row="0" column="2">
-                <widget class="QLabel" name="label_5">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="text">
-                  <string>X velocity</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="0" column="3">
-                <widget class="QDoubleSpinBox" name="textureVelocityX">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 200, 100)</string>
-                 </property>
-                 <property name="suffix">
-                  <string> u/s</string>
-                 </property>
-                 <property name="minimum">
-                  <double>-99.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.100000000000000</double>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="0">
-                <widget class="QLabel" name="label_29">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="text">
-                  <string>Y Scale</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="1">
-                <widget class="QDoubleSpinBox" name="textureScaleY">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(200,100, 100)</string>
-                 </property>
-                 <property name="suffix">
-                  <string/>
-                 </property>
-                 <property name="minimum">
-                  <double>-99.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.100000000000000</double>
-                 </property>
-                 <property name="value">
-                  <double>1.000000000000000</double>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="2">
-                <widget class="QLabel" name="label_6">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="text">
-                  <string>Y velocity</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="3">
-                <widget class="QDoubleSpinBox" name="textureVelocityY">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(200,100, 100)</string>
-                 </property>
-                 <property name="suffix">
-                  <string> u/s</string>
-                 </property>
-                 <property name="minimum">
-                  <double>-99.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.100000000000000</double>
-                 </property>
-                </widget>
-               </item>
-               <item row="2" column="0">
+               <item row="3" column="0">
                 <widget class="QLabel" name="label_2">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
                  <property name="text">
                   <string>Rotation</string>
                  </property>
                 </widget>
                </item>
-               <item row="2" column="1">
+               <item row="1" column="0">
+                <widget class="QLabel" name="label_5">
+                 <property name="text">
+                  <string>Scroll</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="1">
                 <widget class="QDoubleSpinBox" name="textureRotation">
                  <property name="sizePolicy">
                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 100, 250);</string>
                  </property>
                  <property name="wrapping">
                   <bool>true</bool>
@@ -1261,16 +1089,52 @@
                  </property>
                 </widget>
                </item>
-               <item row="2" column="3">
-                <widget class="QDoubleSpinBox" name="textureVelocityZ">
+               <item row="1" column="1">
+                <widget class="gui::Vector2" name="textureVelocity">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
+                 </property>
+                 <property name="toolTip">
+                  <string>Texture scrolling velocity along the X and Y axes</string>
+                 </property>
+                 <property name="min" stdset="0">
+                  <double>-99.000000000000000</double>
+                 </property>
+                 <property name="max" stdset="0">
+                  <double>99.000000000000000</double>
+                 </property>
+                 <property name="suffix">
+                  <string> u/s</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="0" column="1">
+                <widget class="gui::Vector2" name="textureScale">
+                 <property name="focusPolicy">
+                  <enum>Qt::WheelFocus</enum>
+                 </property>
+                 <property name="min" stdset="0">
+                  <double>-99.000000000000000</double>
+                 </property>
+                 <property name="max" stdset="0">
+                  <double>99.000000000000000</double>
+                 </property>
+                </widget>
+               </item>
+               <item row="4" column="0">
+                <widget class="QLabel" name="label_11">
+                 <property name="text">
+                  <string>Spin</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="4" column="1">
+                <widget class="QDoubleSpinBox" name="textureAngularVelocity">
                  <property name="sizePolicy">
                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
-                 </property>
-                 <property name="styleSheet">
-                  <string notr="true">color: rgb(100, 100, 250);</string>
                  </property>
                  <property name="suffix">
                   <string> °/s</string>
@@ -1286,19 +1150,6 @@
                  </property>
                  <property name="stepType">
                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                 </property>
-                </widget>
-               </item>
-               <item row="2" column="2">
-                <widget class="QLabel" name="label_11">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="text">
-                  <string>Z velocity</string>
                  </property>
                 </widget>
                </item>
@@ -1338,7 +1189,7 @@
                <item row="1" column="0">
                 <widget class="QLabel" name="label_31">
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Preferred">
+                  <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -1422,6 +1273,12 @@
                </item>
                <item row="1" column="0">
                 <widget class="QLabel" name="labelyy">
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
                  <property name="text">
                   <string>Y Wrap</string>
                  </property>
@@ -2563,6 +2420,16 @@
    <header>spinboxwidget.h</header>
   </customwidget>
   <customwidget>
+   <class>gui::Vector2</class>
+   <extends>QWidget</extends>
+   <header>vector2.h</header>
+  </customwidget>
+  <customwidget>
+   <class>gui::Vector2i</class>
+   <extends>QWidget</extends>
+   <header>vector2.h</header>
+  </customwidget>
+  <customwidget>
    <class>gui::GfxWidget</class>
    <extends>QWidget</extends>
    <header>gfxwidget.h</header>
@@ -2599,12 +2466,9 @@
   <tabstop>builtInProperties</tabstop>
   <tabstop>alphaCutoff</tabstop>
   <tabstop>baseColor</tabstop>
-  <tabstop>tileWidth</tabstop>
-  <tabstop>tileHeight</tabstop>
-  <tabstop>tileLeftOffset</tabstop>
-  <tabstop>tileTopOffset</tabstop>
-  <tabstop>tileLeftPadding</tabstop>
-  <tabstop>tileTopPadding</tabstop>
+  <tabstop>tileSize</tabstop>
+  <tabstop>tileOffset</tabstop>
+  <tabstop>tilePadding</tabstop>
   <tabstop>particleAction</tabstop>
   <tabstop>activeMap</tabstop>
   <tabstop>particleStartColor</tabstop>
@@ -2621,12 +2485,10 @@
   <tabstop>gradientMap</tabstop>
   <tabstop>customUniformsGroup</tabstop>
   <tabstop>textureCoords</tabstop>
-  <tabstop>textureScaleX</tabstop>
-  <tabstop>textureVelocityX</tabstop>
-  <tabstop>textureScaleY</tabstop>
-  <tabstop>textureVelocityY</tabstop>
+  <tabstop>textureScale</tabstop>
+  <tabstop>textureVelocity</tabstop>
   <tabstop>textureRotation</tabstop>
-  <tabstop>textureVelocityZ</tabstop>
+  <tabstop>textureAngularVelocity</tabstop>
   <tabstop>textureFilters</tabstop>
   <tabstop>textureMinFilter</tabstop>
   <tabstop>textureMagFilter</tabstop>
@@ -2679,7 +2541,6 @@
  </tabstops>
  <resources>
   <include location="../resource/resource.qrc"/>
-  <include location="coding/detonator/editor/resource/resource.qrc"/>
  </resources>
  <connections/>
  <slots>
