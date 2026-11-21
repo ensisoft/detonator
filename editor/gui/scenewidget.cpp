@@ -57,6 +57,7 @@
 #include "editor/gui/treemodel.h"
 #include "editor/gui/nerd.h"
 #include "editor/gui/tool.h"
+#include "editor/gui/gfxmenu.h"
 #include "editor/gui/scenewidget.h"
 #include "editor/gui/scriptwidget.h"
 #include "editor/gui/tilemapwidget.h"
@@ -691,17 +692,18 @@ SceneWidget::SceneWidget(app::Workspace* workspace) : mUndoStack(3)
     mEntities->menuAction()->setIcon(QIcon("level:entity.png"));
     mEntities->menuAction()->setText("Place Entity");
 
+    // enabled when there is something to paste, see OnClipboardChanged
+    SetEnabled(mUI.actionNodePaste, false);
+
+    mHamburger = new QMenu(this);
+    mHamburger->setIcon(QIcon("icons:hamburger.png"));
+    mHamburger->addAction(mUI.actionSnapGrid);
+    mHamburger->addAction(mUI.actionShowViewport);
+    mHamburger->addAction(mUI.actionShowOrigin);
+    mHamburger->addAction(mUI.actionShowGrid);
+    mHamburger->addAction(mUI.actionShowMap);
+    mHamburger->addAction(mUI.actionShowFog);
     connect(mUI.btnHamburger, &QPushButton::clicked, this, [this]() {
-        if (mHamburger == nullptr)
-        {
-            mHamburger = new QMenu(this);
-            mHamburger->addAction(mUI.actionSnapGrid);
-            mHamburger->addAction(mUI.actionShowViewport);
-            mHamburger->addAction(mUI.actionShowOrigin);
-            mHamburger->addAction(mUI.actionShowGrid);
-            mHamburger->addAction(mUI.actionShowMap);
-            mHamburger->addAction(mUI.actionShowFog);
-        }
         QPoint point;
         point.setX(0);
         point.setY(mUI.btnHamburger->width());
@@ -1006,6 +1008,26 @@ void SceneWidget::Copy(Clipboard& clipboard) const
         NOTE("Copied JSON to application clipboard.");
     }
 }
+void SceneWidget::OnClipboardChanged(const Clipboard& clipboard)
+{
+    SetEnabled(mUI.actionNodePaste, CanTakeAction(Actions::CanPaste, &clipboard));
+}
+
+void SceneWidget::on_actionNodeCut_triggered()
+{
+    if (GetCurrentNode())
+        emit RequestAction("cut");
+}
+void SceneWidget::on_actionNodeCopy_triggered()
+{
+    if (GetCurrentNode())
+        emit RequestAction("copy");
+}
+void SceneWidget::on_actionNodePaste_triggered()
+{
+    emit RequestAction("paste");
+}
+
 void SceneWidget::Paste(const Clipboard& clipboard)
 {
     if (clipboard.IsEmpty())
@@ -1830,6 +1852,10 @@ void SceneWidget::on_btnResetMap_clicked()
 
 void SceneWidget::on_btnNewScriptVar_clicked()
 {
+    NewScriptVar(game::ScriptVar::Type::String);
+}
+void SceneWidget::NewScriptVar(game::ScriptVar::Type type)
+{
     std::vector<ResourceListItem> entities;
     std::vector<ResourceListItem> nodes;
     for (size_t i=0; i<mState.scene->GetNumNodes(); ++i)
@@ -1841,7 +1867,7 @@ void SceneWidget::on_btnNewScriptVar_clicked()
         entities.push_back(std::move(item));
     }
 
-    game::ScriptVar var("My_Var", std::string(""));
+    game::ScriptVar var = CreateScriptVar("My_Var", type);
     var.SetPrivate(true);
     DlgScriptVar dlg(nodes, entities, mState.workspace->ListAllMaterials(),
                      this, var);
@@ -2527,10 +2553,112 @@ void SceneWidget::MouseRelease(QMouseEvent* event)
 
     if (mCurrentTool->MouseRelease(mickey))
     {
+        // right click without moving the camera opens the context menu.
+        using CameraTool = PerspectiveCorrectCameraTool<State>;
+        bool open_context_menu = false;
+        if (const auto* camera_tool = dynamic_cast<const CameraTool*>(mCurrentTool.get()))
+        {
+            if (!camera_tool->DidApplyFunction() && event->button() == Qt::RightButton)
+                open_context_menu = true;
+        }
         mCurrentTool.reset();
         UncheckPlacementActions();
         DisplayCurrentNodeProperties();
+        if (open_context_menu)
+            OpenContextMenu(event->pos());
     }
+}
+
+void SceneWidget::OpenContextMenu(const QPoint& point)
+{
+    if (const auto* node = GetCurrentNode())
+    {
+        const auto& tree = mState.scene->GetRenderTree();
+        SetEnabled(mUI.actionNodeBreakLink, tree.GetParent(node) != nullptr);
+        SetEnabled(mUI.actionNodeMoveUpLayer, true);
+        SetEnabled(mUI.actionNodeMoveDownLayer, true);
+        SetEnabled(mUI.actionNodeDuplicate, true);
+        SetEnabled(mUI.actionNodeEdit, true);
+        SetEnabled(mUI.actionEditEntityClass, true);
+        SetEnabled(mUI.actionEntityVarRef, true);
+        SetEnabled(mUI.actionNodeCut, true);
+        SetEnabled(mUI.actionNodeCopy, true);
+        SetEnabled(mUI.actionNodeDelete, true);
+
+        GfxMenu menu;
+        menu.AddAction(mUI.actionNodeMoveUpLayer);
+        menu.AddAction(mUI.actionNodeMoveDownLayer);
+        menu.AddAction(mUI.actionEntityVarRef);
+        menu.AddAction(mUI.actionNodeBreakLink);
+        menu.AddSeparator();
+        menu.AddAction(mUI.actionNodeEdit);
+        menu.AddAction(mUI.actionEditEntityClass);
+        menu.AddSeparator();
+        menu.AddAction(mUI.actionNodeDuplicate);
+        menu.AddSeparator();
+        menu.AddAction(mUI.actionNodeCut);
+        menu.AddAction(mUI.actionNodeCopy);
+        menu.AddSeparator();
+        menu.AddAction(mUI.actionNodeDelete);
+        mUI.widget->OpenContextMenu(point, std::move(menu));
+        return;
+    }
+
+    GfxMenu menu_placement;
+    menu_placement.SetText(mEntities->menuAction()->text());
+    menu_placement.SetIcon(mEntities->menuAction()->icon());
+    menu_placement.SetEnabled(mEntities->isEnabled());
+    // "Any Entity" and a separator come first followed by the (possibly long)
+    // list of entities which is shown as a scrollable list.
+    QList<QAction*> entity_actions;
+    bool in_list = false;
+    for (auto* action : mEntities->actions())
+    {
+        if (!in_list && action->isSeparator())
+        {
+            menu_placement.AddSeparator();
+            in_list = true;
+        }
+        else if (in_list)
+            entity_actions.push_back(action);
+        else menu_placement.AddAction(action);
+    }
+    if (!entity_actions.isEmpty())
+        menu_placement.AddScrollableActionList(entity_actions, 10);
+
+    GfxMenu menu_variable;
+    menu_variable.SetText("Script variable");
+    menu_variable.SetIcon(QIcon("icons32:script.png"));
+    for (const auto type : magic_enum::enum_values<game::ScriptVar::Type>())
+    {
+        menu_variable.AddAction(GetScriptVarTypeName(type), GetScriptVarIcon(type), [this, type]() {
+            NewScriptVar(type);
+        });
+    }
+
+    GfxMenu view_menu;
+    view_menu.SetText("View");
+    view_menu.SetIcon(mHamburger->icon());
+    view_menu.AddActions(mHamburger->actions());
+
+    GfxMenu grid_menu;
+    grid_menu.SetIcon(QIcon("icons32:guidegrid.png"));
+    grid_menu.SetText("Grid");
+    grid_menu.AddAction("10x10",   [this]() { SetValue(mUI.cmbGrid, GridDensity::Grid10x10); });
+    grid_menu.AddAction("20x20",   [this]() { SetValue(mUI.cmbGrid, GridDensity::Grid20x20); });
+    grid_menu.AddAction("50x50",   [this]() { SetValue(mUI.cmbGrid, GridDensity::Grid50x50); });
+    grid_menu.AddAction("100x100", [this]() { SetValue(mUI.cmbGrid, GridDensity::Grid100x100); });
+
+    GfxMenu menu;
+    menu.AddSubMenu(std::move(menu_placement));
+    menu.AddSubMenu(std::move(menu_variable));
+    menu.AddSeparator();
+    menu.AddAction(mUI.actionNodePaste);
+    menu.AddSeparator();
+    menu.AddSubMenu(std::move(view_menu));
+    menu.AddSeparator();
+    menu.AddSubMenu(std::move(grid_menu));
+    mUI.widget->OpenContextMenu(point, std::move(menu));
 }
 
 void SceneWidget::MouseDoubleClick(QMouseEvent* mickey)

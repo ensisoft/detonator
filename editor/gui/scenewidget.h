@@ -31,6 +31,7 @@
 #include <string>
 
 #include "game/scene.h"
+#include "game/scriptvar.h"
 #include "game/fwd.h"
 #include "uikit/fwd.h"
 #include "engine/renderer.h"
@@ -102,6 +103,7 @@ namespace gui
         void Cut(Clipboard& clipboard) override;
         void Copy(Clipboard& clipboard) const override;
         void Paste(const Clipboard& clipboard) override;
+        void OnClipboardChanged(const Clipboard& clipboard) override;
         void Undo() override;
         void Save() override;
         void ZoomIn() override;
@@ -179,6 +181,9 @@ namespace gui
         void on_btnEditMap_clicked();
         void on_btnAddMap_clicked();
         void on_btnResetMap_clicked();
+        void on_actionNodeCut_triggered();
+        void on_actionNodeCopy_triggered();
+        void on_actionNodePaste_triggered();
         void on_btnNewScriptVar_clicked();
         void on_btnEditScriptVar_clicked();
         void on_btnDeleteScriptVar_clicked();
@@ -205,6 +210,8 @@ namespace gui
 
         void PlaceAnyEntity();
         void PlaceNewEntity();
+        void NewScriptVar(game::ScriptVar::Type type);
+        void OpenContextMenu(const QPoint& point);
         void TreeCurrentNodeChangedEvent();
         void TreeDragEvent(TreeWidget::TreeItem* item, TreeWidget::TreeItem* target);
         void TreeClickEvent(TreeWidget::TreeItem* item, unsigned icon_index);
