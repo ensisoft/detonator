@@ -5285,7 +5285,7 @@ void EntityWidget::on_widget_customContextMenuRequested(QPoint point)
         GfxMenu menu_custom;
         menu_custom.SetText(mCustomShapes->title());
         menu_custom.SetIcon(mCustomShapes->icon());
-        menu_custom.AddActions(mCustomShapes->actions());
+        menu_custom.AddScrollableActionList(mCustomShapes->actions(), 10);
 
         GfxMenu menu_particles;
         menu_particles.SetText(mParticleSystems->title());
