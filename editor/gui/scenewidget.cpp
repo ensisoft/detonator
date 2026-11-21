@@ -778,6 +778,7 @@ SceneWidget::SceneWidget(app::Workspace* workspace, const app::Resource& resourc
     GetUserProperty(resource, "camera_offset_x", &mState.camera_offset_x);
     GetUserProperty(resource, "camera_offset_y", &mState.camera_offset_y);
     GetUserProperty(resource, "variables_group", mUI.sceneVariablesGroup);
+    GetUserProperty(resource, "base_group", mUI.sceneBaseGroup);
     GetUserProperty(resource, "bounds_group", mUI.sceneBoundsGroup);
     GetUserProperty(resource, "index_group", mUI.sceneIndexGroup);
     GetUserProperty(resource, "renderer_group", mUI.rendererGroup);
@@ -819,6 +820,18 @@ void SceneWidget::InitializeSettings(const UISettings& settings)
     SetValue(mUI.zoom,               settings.zoom);
     SetValue(mUI.actionShowMap,      true);
     SetValue(mUI.actionShowFog,      true);
+
+    // try to make the default splitter partitions sane.
+    // looks like this garbage needs to be done *after* the
+    // widget has been shown (of course) so using a timer
+    // hack for a hack
+    QTimer::singleShot(0, this, [this]() {
+        QList<int> sizes;
+        sizes << mUI.left->sizeHint().width() + 150;
+        sizes << mUI.center->sizeHint().width();
+        sizes << mUI.rightSplitter->sizeHint().width() + 0;
+        mUI.mainSplitter->setSizes(sizes);
+    });
 }
 
 void SceneWidget::AddActions(QToolBar& bar)
@@ -874,6 +887,7 @@ bool SceneWidget::SaveState(Settings& settings) const
     settings.SaveWidget("Scene", mUI.zoom);
     settings.SaveWidget("Scene", mUI.widget);
     settings.SaveWidget("Scene", mUI.sceneVariablesGroup);
+    settings.SaveWidget("Scene", mUI.sceneBaseGroup);
     settings.SaveWidget("Scene", mUI.sceneBoundsGroup);
     settings.SaveWidget("Scene", mUI.sceneIndexGroup);
     settings.SaveWidget("Scene", mUI.rendererGroup);
@@ -906,6 +920,7 @@ bool SceneWidget::LoadState(const Settings& settings)
     settings.LoadWidget("Scene", mUI.zoom);
     settings.LoadWidget("Scene", mUI.widget);
     settings.LoadWidget("Scene", mUI.sceneVariablesGroup);
+    settings.LoadWidget("Scene", mUI.sceneBaseGroup);
     settings.LoadWidget("Scene", mUI.sceneBoundsGroup);
     settings.LoadWidget("Scene", mUI.sceneIndexGroup);
     settings.LoadWidget("Scene", mUI.rendererGroup);
@@ -1533,6 +1548,7 @@ void SceneWidget::on_actionSave_triggered()
     SetUserProperty(resource, "top_boundary", mUI.spinTopBoundary);
     SetUserProperty(resource, "bottom_boundary", mUI.spinBottomBoundary);
     SetUserProperty(resource, "variables_group", mUI.sceneVariablesGroup);
+    SetUserProperty(resource, "base_group", mUI.sceneBaseGroup);
     SetUserProperty(resource, "bounds_group", mUI.sceneBoundsGroup);
     SetUserProperty(resource, "index_group", mUI.sceneIndexGroup);
     SetUserProperty(resource, "renderer_group", mUI.rendererGroup);
