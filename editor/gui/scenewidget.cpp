@@ -1971,19 +1971,11 @@ void SceneWidget::on_nodeIsVisible_stateChanged(int)
         node->SetFlag(game::EntityPlacement::Flags::VisibleInGame, GetValue(mUI.nodeIsVisible));
     }
 }
-void SceneWidget::on_nodeTranslateX_valueChanged(double value)
+void SceneWidget::on_nodeTranslate_ValueChanged(const Vector2*)
 {
     ApplyNodeTransform();
 }
-void SceneWidget::on_nodeTranslateY_valueChanged(double value)
-{
-    ApplyNodeTransform();
-}
-void SceneWidget::on_nodeScaleX_valueChanged(double value)
-{
-    ApplyNodeTransform();
-}
-void SceneWidget::on_nodeScaleY_valueChanged(double value)
+void SceneWidget::on_nodeScale_ValueChanged(const Vector2*)
 {
     ApplyNodeTransform();
 }
@@ -2607,10 +2599,8 @@ void SceneWidget::DisplayCurrentNodeProperties()
     SetValue(mUI.nodeID, QString(""));
     SetValue(mUI.nodeName, QString(""));
     SetValue(mUI.nodeIsVisible, true);
-    SetValue(mUI.nodeTranslateX, 0.0f);
-    SetValue(mUI.nodeTranslateY, 0.0f);
-    SetValue(mUI.nodeScaleX, 1.0f);
-    SetValue(mUI.nodeScaleY, 1.0f);
+    SetValue(mUI.nodeTranslate, glm::vec2(0.0f, 0.0f));
+    SetValue(mUI.nodeScale, glm::vec2(1.0f, 1.0f));
     SetValue(mUI.nodeRotation, 0.0f);
     SetValue(mUI.nodeEntity, -1);
     SetValue(mUI.nodeRenderLayer, 0);
@@ -2633,10 +2623,8 @@ void SceneWidget::DisplayCurrentNodeProperties()
         SetValue(mUI.nodeEntity, ListItemId(node->GetEntityId()));
         SetValue(mUI.nodeRenderLayer, node->GetRenderLayer());
         SetValue(mUI.nodeIsVisible, node->TestFlag(game::EntityPlacement::Flags::VisibleInGame));
-        SetValue(mUI.nodeTranslateX, translate.x);
-        SetValue(mUI.nodeTranslateY, translate.y);
-        SetValue(mUI.nodeScaleX, scale.x);
-        SetValue(mUI.nodeScaleY, scale.y);
+        SetValue(mUI.nodeTranslate, translate);
+        SetValue(mUI.nodeScale, scale);
         SetValue(mUI.nodeRotation, qRadiansToDegrees(node->GetRotation()));
 
         int link_index = -1;
@@ -2834,8 +2822,7 @@ void SceneWidget::TranslateCurrentNode(float dx, float dy)
         pos.x += dx;
         pos.y += dy;
         node->SetTranslation(pos);
-        SetValue(mUI.nodeTranslateX, pos.x);
-        SetValue(mUI.nodeTranslateY, pos.y);
+        SetValue(mUI.nodeTranslate, pos);
     }
 }
 
@@ -2856,15 +2843,8 @@ void SceneWidget::ApplyNodeTransform()
             return;
         }
 
-        glm::vec2 translate;
-        translate.x = GetValue(mUI.nodeTranslateX);
-        translate.y = GetValue(mUI.nodeTranslateY);
-        node->SetTranslation(translate);
-
-        glm::vec2 scale;
-        scale.x = GetValue(mUI.nodeScaleX);
-        scale.y = GetValue(mUI.nodeScaleY);
-        node->SetScale(scale);
+        node->SetTranslation(GetValue(mUI.nodeTranslate));
+        node->SetScale(GetValue(mUI.nodeScale));
 
         const double rotation = GetValue(mUI.nodeRotation);
         node->SetRotation(qDegreesToRadians(rotation));

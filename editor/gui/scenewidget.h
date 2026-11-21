@@ -51,6 +51,7 @@ namespace app {
 namespace gui
 {
     class TreeWidget;
+    class Vector2;
     class MouseTool;
     class PlayWindow;
 
@@ -191,10 +192,8 @@ namespace gui
         void on_nodeRenderLayer_valueChanged(int layer);
         void on_nodeLink_currentIndexChanged(const QString& text);
         void on_nodeIsVisible_stateChanged(int);
-        void on_nodeTranslateX_valueChanged(double value);
-        void on_nodeTranslateY_valueChanged(double value);
-        void on_nodeScaleX_valueChanged(double value);
-        void on_nodeScaleY_valueChanged(double value);
+        void on_nodeTranslate_ValueChanged(const Vector2*);
+        void on_nodeScale_ValueChanged(const Vector2*);
         void on_nodeRotation_valueChanged(double value);
         void on_btnEditEntity_clicked();
         void on_btnEntityParams_clicked();
