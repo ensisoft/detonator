@@ -122,10 +122,12 @@ namespace game
     using SplineCatmullRomFunction = boost::math::catmull_rom<SplinePoint, 4>;
     using SplinePolyLineFunction = base::PolyLine<SplinePoint>;
 
-    SplinePoint EvaluateSpline(const SplineCatmullRomFunction& spline, float t);
+    float MapSplineSamplePoint(const SplineCatmullRomFunction& spline, bool has_ghost_points, float t);
+
+    SplinePoint EvaluateSpline(const SplineCatmullRomFunction& spline, bool has_ghost_points, float t);
     SplinePoint EvaluateSpline(const SplinePolyLineFunction& spline, float dt);
-    double CalcSplineArcLength(const SplineCatmullRomFunction& spline, float threshold = 1e-4);
-    double CalcSplineArcLength(const SplineCatmullRomFunction& spline, float t0, float t1, float threshold = 1e-4);
+    double CalcSplineArcLength(const SplineCatmullRomFunction& spline, bool has_ghost_points, float threshold = 1e-4);
+    double CalcSplineArcLength(const SplineCatmullRomFunction& spline, bool has_ghost_points, float t0, float t1, float threshold = 1e-4);
 
     class CatmullRomSpline
     {
@@ -145,31 +147,21 @@ namespace game
         auto GetError() const noexcept
         { return mCatmullRom.get_error(); }
 
-        auto Evaluate(const float t) const
-        {
-            const auto max = mCatmullRom.max_parameter();
-            const auto& sample = mCatmullRom.evaluate(t * max);
-            return sample;
-        }
-        auto Tangent(const float t) const
-        {
-            const auto max = mCatmullRom.max_parameter();
-            const auto& sample = mCatmullRom.prime(t * max);
-            return sample;
-        }
+        SplinePoint Evaluate(float t) const;
+
+        SplinePoint Tangent(float t) const;
 
         auto GetArcLength() const noexcept
         {
-            return CalcSplineArcLength(mCatmullRom, 0.0f, 1.0f);
+            return mPathLength;
         }
 
         auto& GetFunction() const noexcept
         {
             return mCatmullRom;
         }
-
     private:
-        const SplineCatmullRomFunction mCatmullRom;
+        SplineCatmullRomFunction mCatmullRom;
         double mPathLength = 0.0f;
         struct DisplacementMapping {
             double d = 0.0f; // displacement along the  spline path

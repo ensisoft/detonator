@@ -60,7 +60,9 @@ namespace boost{ namespace math{
             typedef typename Point::value_type value_type;
         public:
 
-            catmull_rom() = default;
+            catmull_rom()
+                : m_error("invalid point count")
+            {}
 
             catmull_rom(RandomAccessContainer&& points, bool closed = false, value_type alpha = (value_type) 1/ (value_type) 2);
 
@@ -96,6 +98,10 @@ namespace boost{ namespace math{
             Point evaluate(const value_type s) const
             {
                 return (*this)(s);
+            }
+            auto point_count() const noexcept
+            {
+                return m_pnts.size() - 3; // see the resize in ctor.
             }
 
         private:

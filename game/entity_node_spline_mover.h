@@ -149,7 +149,8 @@ namespace game
 
         SplinePoint Evaluate(const CurveClass& curve, const CatmullRomFunction& catmull_rom, float t) const
         {
-            auto sample = EvaluateSpline(catmull_rom, t);
+            constexpr auto HasGhostPoints = true;
+            auto sample = EvaluateSpline(catmull_rom, HasGhostPoints, t);
             if (mPathCoordinateSpace == PathCoordinateSpace::Parent)
                 return sample;
 

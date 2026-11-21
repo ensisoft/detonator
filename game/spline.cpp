@@ -59,12 +59,36 @@ SplinePoint ComputePointTangent(const SplinePoint& p0, const SplinePoint& p1, fl
 }
 
 CatmullRomSpline::CatmullRomSpline(std::vector<SplinePoint> points)
-    : mCatmullRom(std::move(points))
 {
+    if (points.size() < 4)
+        return;
+
+    // the spline treats the control points as a closed loop when computing
+    // the curve at the first and last segment, i.e. the point before the
+    // first point is the last point and the point after the last point is
+    // the first point. this distorts the curve at both ends and can make the
+    // curve turn back on itself (zero tangent) at the first/last point.
+    // to avoid this add ghost points before the first point and after the
+    // last point by mirroring the neighbouring point through the end point
+    // and only evaluate the spline between the real first and last points.
+    const auto MakeGhostPoint = [](const SplinePoint& end_point, const SplinePoint& neighbour) {
+        const auto end_point_position = end_point.GetPosition().ToVec2();
+        const auto other_point_position = neighbour.GetPosition().ToVec2();
+        const auto ghost_point_position = 10.0f * end_point_position - other_point_position;
+
+        SplinePoint ghost = end_point;
+        ghost.SetPosition(ghost_point_position);
+        return ghost;
+    };
+
+    const auto point_count = points.size();
+    points.insert(points.begin(), MakeGhostPoint(points[0], points[1]));
+    points.insert(points.end(), MakeGhostPoint(points[point_count-1], points[point_count-2]));
+
+    mCatmullRom = SplineCatmullRomFunction(std::move(points));
     if (!mCatmullRom.is_valid())
         return;
 
-    const auto max_parameter = mCatmullRom.max_parameter();
     // todo: maybe use a more elaborate mechanism to refine the sampling based on the
     // "size" of the spline
     constexpr auto max_samples = 50;
@@ -72,9 +96,8 @@ CatmullRomSpline::CatmullRomSpline(std::vector<SplinePoint> points)
     std::vector<SplinePoint> samples;
     for (size_t i=0; i<max_samples; ++i)
     {
-        const auto t = static_cast<float>(i) /
-                static_cast<float>(max_samples-1);
-        samples.push_back(mCatmullRom.evaluate(t * max_parameter));
+        const auto t = static_cast<float>(i) / static_cast<float>(max_samples-1);
+        samples.push_back(EvaluateSpline(mCatmullRom, true, t));
     }
 
     std::vector<DisplacementMapping> mappings;
@@ -88,16 +111,25 @@ CatmullRomSpline::CatmullRomSpline(std::vector<SplinePoint> points)
         const auto d = glm::length(s1.GetPosition().ToVec2() - s0.GetPosition().ToVec2());
         displacement += d;
 
-        const auto t = static_cast<float>(i) /
-                static_cast<float>(max_samples - 1);
+        const auto t = static_cast<float>(i) / static_cast<float>(max_samples - 1);
 
         DisplacementMapping m;
         m.d = displacement;
         m.t = t;
         mappings.push_back(m);
     }
-    mPathLength = CalcSplineArcLength(mCatmullRom, 0.0f, 1.0f);
+    mPathLength = CalcSplineArcLength(mCatmullRom, true, 0.0f, 1.0f);
     mDisplacementMappings = std::move(mappings);
+}
+
+SplinePoint CatmullRomSpline::Evaluate(const float t) const
+{
+    return mCatmullRom.evaluate(MapSplineSamplePoint(mCatmullRom, true, t));
+}
+
+SplinePoint CatmullRomSpline::Tangent(const float t) const
+{
+    return mCatmullRom.prime(MapSplineSamplePoint(mCatmullRom, true, t));
 }
 
 float CatmullRomSpline::Reparametrize(float displacement) const noexcept
@@ -125,22 +157,37 @@ float CatmullRomSpline::Reparametrize(float displacement) const noexcept
         }
     }
     if (displacement < 0.0f)
-        return 0.0;
+        return 0.0f;
     if (displacement >= table.back().d)
-        return 1.0;
+        return 1.0f;
 
     return 0.0;
 }
 
-SplinePoint EvaluateSpline(const SplineCatmullRomFunction& spline_func, float t)
+float MapSplineSamplePoint(const SplineCatmullRomFunction& spline_func, bool has_ghost_points, float t)
 {
-    t = math::clamp(0.0f, 1.0f, t);
+    if (has_ghost_points)
+    {
+        const auto point_count = spline_func.point_count();
+        const auto min_param = spline_func.parameter_at_point(1);
+        const auto max_parameter = spline_func.parameter_at_point(point_count - 2);
+
+        const auto parameter_range = max_parameter - min_param;
+        const auto parameter_val = min_param + t *parameter_range;
+        const auto sample_point = math::clamp(min_param, max_parameter, parameter_val);
+        return sample_point;
+    }
+
     const auto max = spline_func.max_parameter();
-    const auto& val = spline_func.evaluate(t * max);
-    return val;
+    return math::clamp(0.0f, 1.0f, t) * max;
 }
 
-double CalcSplineArcLength(const SplineCatmullRomFunction& spline, float t0, float t1, float threshold)
+SplinePoint EvaluateSpline(const SplineCatmullRomFunction& spline_func, bool has_ghost_points, float t)
+{
+    return spline_func.evaluate(MapSplineSamplePoint(spline_func, has_ghost_points, t));
+}
+
+double CalcSplineArcLength(const SplineCatmullRomFunction& spline, bool has_ghost_points, float t0, float t1, float threshold)
 {
     // basic idea take the linear length between two points and compare to
     // poly-line length (with midpoint in the middle of t0 and t1) and
@@ -149,9 +196,9 @@ double CalcSplineArcLength(const SplineCatmullRomFunction& spline, float t0, flo
 
     const auto mid = 0.5f * (t0 + t1);
 
-    const auto p0 = EvaluateSpline(spline, t0).GetPosition().ToVec2();
-    const auto p1 = EvaluateSpline(spline, mid).GetPosition().ToVec2();
-    const auto p2 = EvaluateSpline(spline, t1).GetPosition().ToVec2();
+    const auto p0 = EvaluateSpline(spline, has_ghost_points, t0).GetPosition().ToVec2();
+    const auto p1 = EvaluateSpline(spline, has_ghost_points, mid).GetPosition().ToVec2();
+    const auto p2 = EvaluateSpline(spline, has_ghost_points, t1).GetPosition().ToVec2();
 
     const auto chord = glm::length(p0 - p2);
     const auto poly  = glm::length(p0 - p1) + glm::length(p1 - p2);
@@ -164,14 +211,13 @@ double CalcSplineArcLength(const SplineCatmullRomFunction& spline, float t0, flo
         return chord;
 
     // recurse and subdivide
-    return CalcSplineArcLength(spline, t0, mid) +
-           CalcSplineArcLength(spline, mid, t1);
-
+    return CalcSplineArcLength(spline, has_ghost_points, t0, mid) +
+           CalcSplineArcLength(spline, has_ghost_points, mid, t1);
 }
 
-double CalcSplineArcLength(const SplineCatmullRomFunction& spline, float threshold)
+double CalcSplineArcLength(const SplineCatmullRomFunction& spline, bool has_ghost_points, float threshold)
 {
-    return CalcSplineArcLength(spline, 0.0f, 1.0f, threshold);
+    return CalcSplineArcLength(spline, has_ghost_points, 0.0f, 1.0f, threshold);
 }
 
 } // namespace
