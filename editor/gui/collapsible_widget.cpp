@@ -245,6 +245,8 @@ bool CollapsibleWidget::eventFilter(QObject* destination, QEvent* event)
         if (event->type() == QEvent::MouseButtonPress)
         {
             CollapseAnimated(!mCollapsed);
+
+            emit StateChanged(mCollapsed);
             return true;
         }
         return false;
