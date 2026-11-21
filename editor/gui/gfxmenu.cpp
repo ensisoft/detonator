@@ -79,6 +79,15 @@ void GfxMenu::AddSubMenu(GfxMenu menu)
 
 void GfxMenu::MouseMove(const QMouseEvent* mickey)
 {
+    for (auto& item : mMenuItems)
+    {
+        if (auto* list = std::get_if<ScrollableActionList>(&item))
+        {
+            list->hover_row  = -1;
+            list->scroll_dir = 0;
+        }
+    }
+
     if (mCurrentMenu < mMenuItems.size())
     {
         if (auto* ptr = std::get_if<Submenu>(&mMenuItems[mCurrentMenu]))
@@ -133,6 +142,26 @@ void GfxMenu::MouseMove(const QMouseEvent* mickey)
             }
             start += mSeparatorHeight;
         }
+        else if (auto* list = std::get_if<ScrollableActionList>(&mMenuItems[i]))
+        {
+            const unsigned rows = list->GetVisibleCount();
+            const unsigned height = rows * mMenuItemHeight;
+            if (rows && y >= start && y <= start + height)
+            {
+                const unsigned row = std::min(rows - 1, (unsigned)(y - start) / mMenuItemHeight);
+                const unsigned offset = (y - start) - row * mMenuItemHeight;
+                list->hover_row = row;
+                mCurrentItem = i;
+                QueueSubmenuUpdate(0xff, MenuEvent::CloseMenu);
+                // top half of the first row and bottom half of the last row
+                // scroll the list when there's more to show.
+                if (row == 0 && offset < mMenuItemHeight / 2 && list->first > 0)
+                    list->scroll_dir = -1;
+                else if (row == rows - 1 && offset >= mMenuItemHeight / 2 && list->first + rows < list->actions.size())
+                    list->scroll_dir = 1;
+            }
+            start += height;
+        }
         else if (const auto* ptr = std::get_if<Submenu>(&item))
         {
             if (y >= start && y <= start + mMenuItemHeight)
@@ -155,6 +184,35 @@ void GfxMenu::MouseRelease(const QMouseEvent* mickey)
 }
 void GfxMenu::MouseWheel(const QWheelEvent* wheel)
 {
+    // an open submenu gets the wheel when the mouse is over it.
+    if (mCurrentMenu < mMenuItems.size())
+    {
+        if (auto* ptr = std::get_if<Submenu>(&mMenuItems[mCurrentMenu]))
+        {
+            auto& menu = ptr->menu;
+            QRect menu_rect;
+            menu_rect.moveTopLeft(menu->mMenuPosition);
+            menu_rect.setWidth(menu->mMenuWidth);
+            menu_rect.setHeight(menu->mMenuHeight);
+            if (menu->mEnabled && menu_rect.contains(wheel->position().toPoint()))
+            {
+                menu->MouseWheel(wheel);
+                return;
+            }
+        }
+    }
+    if (mCurrentItem >= mMenuItems.size())
+        return;
+    if (auto* list = std::get_if<ScrollableActionList>(&mMenuItems[mCurrentItem]))
+    {
+        const auto rows = list->GetVisibleCount();
+        const auto max_first = list->actions.size() - rows;
+        const auto delta = wheel->angleDelta().y();
+        if (delta > 0 && list->first > 0)
+            list->first--;
+        else if (delta < 0 && list->first < max_first)
+            list->first++;
+    }
 }
 
 void GfxMenu::KeyPress(const QKeyEvent* key)
@@ -169,6 +227,11 @@ QAction* GfxMenu::GetResult() const
             return action->action;
         else if (const auto* submenu = std::get_if<Submenu>(&mMenuItems[mCurrentItem]))
             return submenu->menu->GetResult();
+        else if (const auto* list = std::get_if<ScrollableActionList>(&mMenuItems[mCurrentItem]))
+        {
+            if (const auto* action = list->GetHoveredAction())
+                return action->action;
+        }
     }
     return nullptr;
 }
@@ -187,6 +250,13 @@ bool GfxMenu::ShouldExitMenu() const
     else if (const auto* submenu = std::get_if<Submenu>(&mMenuItems[mCurrentItem]))
     {
         const auto* action = submenu->menu->GetResult();
+        if (action && action->isEnabled() && !action->isCheckable())
+            return true;
+    }
+    else if (const auto* list = std::get_if<ScrollableActionList>(&mMenuItems[mCurrentItem]))
+    {
+        const auto* item = list->GetHoveredAction();
+        const auto* action = item ? item->action : nullptr;
         if (action && action->isEnabled() && !action->isCheckable())
             return true;
     }
@@ -221,6 +291,15 @@ void GfxMenu::Initialize(const QRect& rect)
             if (text.length() > longest_text.length())
                 longest_text = text;
         }
+        else if (const auto* ptr = std::get_if<ScrollableActionList>(&item))
+        {
+            for (const auto& a : ptr->actions)
+            {
+                const auto& text = a.action->text();
+                if (text.length() > longest_text.length())
+                    longest_text = text;
+            }
+        }
     }
 
     // todo: actual font metrics
@@ -244,6 +323,20 @@ void GfxMenu::Initialize(const QRect& rect)
         else if (auto* ptr = std::get_if<Separator>(&item))
         {
             mMenuHeight += mSeparatorHeight;
+        }
+        else if (auto* ptr = std::get_if<ScrollableActionList>(&item))
+        {
+            for (auto& a : ptr->actions)
+            {
+                const auto& icon = a.action->icon();
+                const auto enabled = a.action->isEnabled();
+                a.icon = CreateIcon(icon, enabled);
+                a.bitmap_gpu_id = base::RandomString(10);
+                a.bitmap_gpu_name = app::ToUtf8((a.action->objectName()));
+                if (a.bitmap_gpu_name.empty())
+                    a.bitmap_gpu_name = "Menu Icon";
+            }
+            mMenuHeight += ptr->GetVisibleCount() * mMenuItemHeight;
         }
         else if (auto* ptr = std::get_if<Submenu>(&item))
         {
@@ -282,6 +375,41 @@ void GfxMenu::Initialize(const QRect& rect)
 
 void GfxMenu::Update(float dt)
 {
+    // slowly scroll the lists that have the mouse at their edge.
+    const float rows_per_second = 6.0f;
+    for (auto& item : mMenuItems)
+    {
+        auto* list = std::get_if<ScrollableActionList>(&item);
+        if (!list || list->scroll_dir == 0)
+        {
+            if (list)
+                list->scroll_accum = 0.0f;
+            continue;
+        }
+        list->scroll_accum += dt * rows_per_second;
+        const auto max_first = list->actions.size() - list->GetVisibleCount();
+        while (list->scroll_accum >= 1.0f)
+        {
+            list->scroll_accum -= 1.0f;
+            if (list->scroll_dir < 0 && list->first > 0)
+                list->first--;
+            else if (list->scroll_dir > 0 && list->first < max_first)
+                list->first++;
+        }
+        // stop at the ends
+        if (list->first == 0 && list->scroll_dir < 0)
+            list->scroll_dir = 0;
+        else if (list->first >= max_first && list->scroll_dir > 0)
+            list->scroll_dir = 0;
+    }
+
+    // the submenus need to update too (for scrolling).
+    if (mCurrentMenu < mMenuItems.size())
+    {
+        if (auto* ptr = std::get_if<Submenu>(&mMenuItems[mCurrentMenu]))
+            ptr->menu->Update(dt);
+    }
+
     if (mMenuEventQueue.empty())
         return;
 
@@ -291,6 +419,37 @@ void GfxMenu::Update(float dt)
     {
         mCurrentMenu = first.index;
         mMenuEventQueue.pop_front();
+    }
+}
+
+void GfxMenu::RenderAction(gfx::Painter& painter, const Action& action_item, const gfx::FPoint& item_point) const
+{
+    const auto* ptr = &action_item;
+    const auto* action = ptr->action;
+    const auto checked = action->isChecked();
+    const auto enabled = action->isEnabled() && mEnabled;
+    const auto& text = app::ToUtf8(action->text());
+
+    gfx::FRect item_box;
+    item_box.Move(item_point);
+    item_box.Resize(mMenuWidth, mMenuItemHeight);
+    const auto& text_area = item_box.SubRect(mIconAreaWidth, 0.0f);
+    const auto& icon_area = item_box.SubRect(0.0f, 0.0f, mIconAreaWidth, mMenuItemHeight);
+    const auto icon_rect = base::CenterRectOnRect(icon_area, gfx::FRect(0.0f, 0.0f, 16.0f, 16.0f));
+
+    gfx::DrawTextRect(painter, text, "app://fonts/OpenSans-Regular.ttf", mFontSize, text_area,
+        enabled ? CreateColor(QPalette::Text, QPalette::Active) : CreateColor(QPalette::Text, QPalette::Disabled),
+        gfx::TextAlign::AlignLeft | gfx::TextAlign::AlignVCenter);
+
+    if (action->isCheckable())
+    {
+        gfx::FillRect(painter, icon_rect, CreateColor(QPalette::AlternateBase));
+        if (action->isChecked())
+            gfx::DrawImage(painter, icon_rect, res::CheckIcon, CreateColor(QPalette::Text), gfx::BlendMode::Alpha);
+    }
+    else if (ptr->icon)
+    {
+        gfx::DrawBitmap(painter, icon_rect, ptr->icon, ptr->bitmap_gpu_id, ptr->bitmap_gpu_name);
     }
 }
 
@@ -326,7 +485,7 @@ void GfxMenu::Render(gfx::Painter& painter) const
     for (size_t i=0; i<mMenuItems.size(); ++i)
     {
         const auto& item = mMenuItems[i];
-        if (i == mCurrentItem)
+        if (i == mCurrentItem && !std::holds_alternative<ScrollableActionList>(item))
         {
             gfx::FRect item_box;
             item_box.Move(item_point);
@@ -337,34 +496,39 @@ void GfxMenu::Render(gfx::Painter& painter) const
 
         if (const auto* ptr = std::get_if<Action>(&item))
         {
-            const auto* action = ptr->action;
-            const auto checked = action->isChecked();
-            const auto enabled = action->isEnabled() && mEnabled;
-            const auto& text = app::ToUtf8(action->text());
-
-            gfx::FRect item_box;
-            item_box.Move(item_point);
-            item_box.Resize(mMenuWidth, mMenuItemHeight);
-            const auto& text_area = item_box.SubRect(mIconAreaWidth, 0.0f);
-            const auto& icon_area = item_box.SubRect(0.0f, 0.0f, mIconAreaWidth, mMenuItemHeight);
-            const auto icon_rect = base::CenterRectOnRect(icon_area, gfx::FRect(0.0f, 0.0f, 16.0f, 16.0f));
-
-            gfx::DrawTextRect(painter, text, "app://fonts/OpenSans-Regular.ttf", mFontSize, text_area,
-                enabled ? CreateColor(QPalette::Text, QPalette::Active) : CreateColor(QPalette::Text, QPalette::Disabled),
-                gfx::TextAlign::AlignLeft | gfx::TextAlign::AlignVCenter);
-
-            if (action->isCheckable())
-            {
-                gfx::FillRect(painter, icon_rect, CreateColor(QPalette::AlternateBase));
-                if (action->isChecked())
-                    gfx::DrawImage(painter, icon_rect, res::CheckIcon, CreateColor(QPalette::Text), gfx::BlendMode::Alpha);
-            }
-            else if (ptr->icon)
-            {
-                gfx::DrawBitmap(painter, icon_rect, ptr->icon, ptr->bitmap_gpu_id, ptr->bitmap_gpu_name);
-            }
+            RenderAction(painter, *ptr, item_point);
 
             item_point.Translate(0.0f, mMenuItemHeight);
+        }
+        else if (const auto* list = std::get_if<ScrollableActionList>(&item))
+        {
+            const auto rows = list->GetVisibleCount();
+            for (size_t row=0; row<rows; ++row)
+            {
+                if (i == mCurrentItem && (int)row == list->hover_row)
+                {
+                    gfx::FRect item_box;
+                    item_box.Move(item_point);
+                    item_box.Resize(mMenuWidth, mMenuItemHeight);
+                    gfx::FillRect(painter, item_box, CreateColor(QPalette::AlternateBase));
+                    gfx::DrawRectOutline(painter, item_box, CreateColor(QPalette::Highlight));
+                }
+                RenderAction(painter, list->actions[list->first + row], item_point);
+
+                // show that there's more to scroll
+                const bool more_above = row == 0 && list->first > 0;
+                const bool more_below = row + 1 == rows && list->first + rows < list->actions.size();
+                if (more_above || more_below)
+                {
+                    gfx::FRect button_rect;
+                    button_rect.Resize(15.0f, mMenuItemHeight);
+                    button_rect.Move(item_point);
+                    button_rect.Translate(mMenuWidth-25.0f, 0.0f);
+                    gfx::DrawButtonIcon(painter, button_rect, CreateColor(QPalette::Text, QPalette::Active),
+                                        more_above ? gfx::ButtonIcon::ArrowUp : gfx::ButtonIcon::ArrowDown);
+                }
+                item_point.Translate(0.0f, mMenuItemHeight);
+            }
         }
         else if (const auto* ptr = std::get_if<Separator>(&item))
         {

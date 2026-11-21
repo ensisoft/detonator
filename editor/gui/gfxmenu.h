@@ -31,6 +31,7 @@ class QMouseEvent;
 class QWheelEvent;
 class QAction;
 
+#include <algorithm>
 #include <variant>
 #include <vector>
 #include <functional>
@@ -125,6 +126,23 @@ namespace gui
             return action.get();
         }
 
+        // Add a list of actions that is displayed as a scrollable block that
+        // shows at most max_visible actions at a time. Moving the mouse to
+        // the top/bottom edge of the block scrolls the list slowly. The
+        // mouse wheel also scrolls the list.
+        void AddScrollableActionList(const QList<QAction*>& actions, std::size_t max_visible = 10)
+        {
+            ScrollableActionList list;
+            list.max_visible = max_visible;
+            for (auto* action : actions)
+            {
+                Action a;
+                a.action = action;
+                list.actions.push_back(std::move(a));
+            }
+            mMenuItems.push_back(std::move(list));
+        }
+
         void AddSeparator()
         {
             mMenuItems.push_back(Separator{});
@@ -176,7 +194,29 @@ namespace gui
             std::string bitmap_gpu_name;
             std::shared_ptr<QAction> owning;
         };
-        using MenuItem = std::variant<Action,Separator, Submenu>;
+        struct ScrollableActionList {
+            std::vector<Action> actions;
+            // max number of actions visible at a time.
+            std::size_t max_visible = 10;
+            // index of the first visible action.
+            std::size_t first = 0;
+            // visible row under the mouse or -1
+            int hover_row = -1;
+            // current scroll direction, -1 up, +1 down, 0 none.
+            int scroll_dir = 0;
+            float scroll_accum = 0.0f;
+
+            std::size_t GetVisibleCount() const
+            { return std::min(max_visible, actions.size()); }
+            const Action* GetHoveredAction() const
+            {
+                if (hover_row < 0)
+                    return nullptr;
+                const auto index = first + static_cast<std::size_t>(hover_row);
+                return index < actions.size() ? &actions[index] : nullptr;
+            }
+        };
+        using MenuItem = std::variant<Action, Separator, Submenu, ScrollableActionList>;
 
         unsigned mFontSize = 0;
         unsigned mIconAreaWidth = 0;
@@ -203,6 +243,7 @@ namespace gui
             QPalette::ColorGroup group = QPalette::ColorGroup::Active) const;
         gfx::Color4f CreateColor(QPalette::ColorRole role,
             QPalette::ColorGroup group = QPalette::ColorGroup::Active) const;
+        void RenderAction(gfx::Painter& painter, const Action& action, const gfx::FPoint& point) const;
         QPalette mPalette;
     };
 
