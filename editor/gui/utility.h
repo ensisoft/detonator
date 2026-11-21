@@ -409,6 +409,29 @@ void PopulateFromEnum(QComboBox* combo, bool clear = true, bool sort = false)
 }
 
 template<typename EnumT>
+void UpdateEnumText(QComboBox* combo, EnumT value, const app::AnyString& text)
+{
+    // must have been populated by a call to PopulateFromEnum
+    ASSERT(combo->property("__is_enum__").toBool());
+
+    QSignalBlocker s(combo);
+
+    // look for the item that has the value that matches the enum
+    // value and update the text of that item.
+    const auto enum_value = magic_enum::enum_integer(value);
+    for (int i=0; i<combo->count(); ++i)
+    {
+        const auto item_value = combo->itemData(i).toUInt();
+        if (item_value == enum_value)
+        {
+            combo->setItemText(i, text);
+            return;
+        }
+    }
+    BUG("Bug on updating enum text on combo. No such enum value in combo.");
+}
+
+template<typename EnumT>
 EnumT EnumFromCombo(const QComboBox* combo)
 {
     ASSERT(combo->property("__is_enum__").toBool());

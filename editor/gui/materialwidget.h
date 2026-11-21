@@ -81,6 +81,7 @@ namespace gui
         bool GetStats(Stats* stats) const override;
         void SetState(State state) override;
         bool OnEscape() override;
+        void OnUpdateProjectSettings(const app::ProjectSettings& settings) override;
     private slots:
         void on_widgetColor_colorChanged(QColor color);
         void on_actionPlay_triggered();

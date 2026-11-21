@@ -58,6 +58,7 @@
 #include "editor/app/utility.h"
 #include "editor/app/workspace.h"
 #include "editor/app/resource-uri.h"
+#include "editor/app/project_settings.h"
 #include "editor/gui/main.h"
 #include "editor/gui/gfxmenu.h"
 #include "editor/gui/settings.h"
@@ -186,6 +187,8 @@ MaterialWidget::MaterialWidget(app::Workspace* workspace)
     PopulateFromEnum<gfx::MaterialClass::ParticleRotation>(mUI.particleRotationMode);
     PopulateFromEnum<gfx::MaterialClass::GradientType>(mUI.cmbGradientType);
     PopulateFromEnum<PreviewScene>(mUI.cmbScene);
+
+    OnUpdateProjectSettings(mWorkspace->GetProjectSettings());
 
     // leave this out for now. particle UI can take care
     // PopulateShaderList(mUI.shaderFile);
@@ -539,6 +542,19 @@ bool MaterialWidget::OnEscape()
         mDefaultsPossible = false;
     }
     return true;
+}
+
+void MaterialWidget::OnUpdateProjectSettings(const app::ProjectSettings& settings)
+{
+    // find the "default" values in the texture filtering combos and
+    // add the current default value there.
+    const auto default_min_filter = TranslateEnum(settings.default_min_filter);
+    const auto default_mag_filter = TranslateEnum(settings.default_mag_filter);
+
+    UpdateEnumText(mUI.textureMinFilter, gfx::MaterialClass::MinTextureFilter::Default,
+        app::toString("Project Default (%1)", default_min_filter));
+    UpdateEnumText(mUI.textureMagFilter, gfx::MaterialClass::MagTextureFilter::Default,
+        app::toString("Project Default (%1)", default_mag_filter));
 }
 
 bool MaterialWidget::GetStats(Stats* stats) const
