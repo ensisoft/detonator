@@ -26,6 +26,7 @@
 
 namespace app {
     class Workspace;
+    struct ProjectSettings;
 } // namespace
 
 class FramelessWindow;
@@ -108,6 +109,8 @@ namespace gui
         void UpdateProgressBar(const app::AnyString& message, int value);
 
         void NotifyClipboardChange() const;
+
+        void NotifyProjectSettingsChange(const app::ProjectSettings& settings);
 
         // Take the mainwidget inside this child window.
         // The ownership is transferred to the caller!

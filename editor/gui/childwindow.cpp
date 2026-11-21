@@ -104,6 +104,14 @@ void ChildWindow::NotifyClipboardChange() const
     mWidget->OnClipboardChanged(*mClipboard);
 }
 
+void ChildWindow::NotifyProjectSettingsChange(const app::ProjectSettings& settings)
+{
+    if (!mWidget || !mClosed)
+        return;
+
+    mWidget->OnUpdateProjectSettings(settings);
+}
+
 bool ChildWindow::LaunchScript(const QString& id)
 {
     if (!mWidget || mClosed)

@@ -31,6 +31,7 @@
 namespace app {
     class Resource;
     class Workspace;
+    struct ProjectSettings;
 } // namespace
 
 namespace gui
@@ -48,7 +49,7 @@ namespace gui
         Q_OBJECT
 
     public:
-        virtual ~MainWidget() = default;
+        ~MainWidget() override = default;
 
         // Different actions that the widget may or may not support
         // in its current state.
@@ -251,6 +252,9 @@ namespace gui
         {}
 
         virtual void OnUpdateResource(const app::Resource* resource)
+        {}
+
+        virtual void OnUpdateProjectSettings(const app::ProjectSettings& settings)
         {}
 
         struct Stats {

@@ -2503,6 +2503,17 @@ void MainWindow::on_actionProjectSettings_triggered()
     mWorkspace->SetProjectSettings(settings);
     mResourceCache->UpdateSettings(settings);
 
+    for (int i=0; i<GetCount(mUI.mainTab); ++i)
+    {
+        auto* widget = qobject_cast<MainWidget*>(mUI.mainTab->widget(i));
+        widget->OnUpdateProjectSettings(settings);
+    }
+
+    for (auto* child : mChildWindows)
+    {
+        child->NotifyProjectSettingsChange(settings);
+    }
+
     GfxWindow::SetDefaultFilter(settings.default_min_filter);
     GfxWindow::SetDefaultFilter(settings.default_mag_filter);
 }
