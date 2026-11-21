@@ -865,7 +865,7 @@ public:
                 coordinate_reference_node = mNode;
             else BUG("Bug on spline path mode.");
 
-            glm::vec2 offset;
+            glm::vec2 offset = {0.0f, 0.0f};
             if (path_mode == game::SplineMoverClass::PathCoordinateSpace::Local)
             {
                 offset = mMover->GetPoint(*mCurve, 0).GetPosition().ToVec2();
