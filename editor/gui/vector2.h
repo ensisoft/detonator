@@ -29,6 +29,7 @@
 
 namespace Ui {
     class Vector2;
+    class Vector2i;
 }
 
 namespace gui
@@ -94,6 +95,70 @@ namespace gui
 
     private:
         Ui::Vector2* mUI = nullptr;
+        bool mLabelsVisible = true;
+    };
+
+    class DESIGNER_PLUGIN_EXPORT Vector2i : public QWidget
+    {
+        Q_OBJECT
+        Q_PROPERTY(int min    READ minimum WRITE setMinimum DESIGNABLE true)
+        Q_PROPERTY(int max    READ maximum WRITE setMaximum DESIGNABLE true)
+        Q_PROPERTY(int x      READ x       WRITE setX       DESIGNABLE true)
+        Q_PROPERTY(int y      READ y       WRITE setY       DESIGNABLE true)
+        Q_PROPERTY(bool    labels READ getShowLabels WRITE setShowLabels DESIGNABLE true)
+        Q_PROPERTY(QString suffix READ getSuffix     WRITE setSuffix     DESIGNABLE true)
+        Q_PROPERTY(bool    wrapping READ getWrapping WRITE setWrapping DESIGNABLE true)
+
+    public:
+        Vector2i(QWidget* parent);
+       ~Vector2i();
+
+        int x() const
+        { return GetX(); }
+        int y() const
+        { return GetY(); }
+
+        void setX(int x)
+        { SetX(x); }
+        void setY(int y)
+        { SetY(y); }
+
+        void SetX(int x);
+        void SetY(int y);
+
+        int GetX() const;
+        int GetY() const;
+
+        glm::ivec2 GetVec2() const;
+        glm::ivec2 GetValue() const;
+        void SetVec2(const glm::ivec2& value);
+        void SetValue(const glm::ivec2& value);
+
+        int minimum() const;
+        int maximum() const;
+        void setMinimum(int min);
+        void setMaximum(int max);
+
+        QSize sizeHint() const override;
+        QSize minimumSizeHint() const override;
+
+        bool getShowLabels() const;
+        void setShowLabels(bool val);
+
+        QString getSuffix() const;
+        void setSuffix(QString suffix);
+
+        bool getWrapping() const;
+        void setWrapping(bool wrapping);
+
+    signals:
+        void ValueChanged(const Vector2i* vector);
+    private slots:
+        void on_X_valueChanged(int);
+        void on_Y_valueChanged(int);
+
+    private:
+        Ui::Vector2i* mUI = nullptr;
         bool mLabelsVisible = true;
     };
 } // namespace

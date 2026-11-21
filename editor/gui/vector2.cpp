@@ -19,6 +19,7 @@
 
 #include "warnpush.h"
 #  include "ui_vector2.h"
+#  include "ui_vector2i.h"
 #include "warnpop.h"
 
 #include "editor/gui/utility.h"
@@ -142,6 +143,125 @@ void Vector2::on_X_valueChanged(double)
     emit ValueChanged(this);
 }
 void Vector2::on_Y_valueChanged(double)
+{
+    emit ValueChanged(this);
+}
+
+Vector2i::Vector2i(QWidget* parent) : QWidget(parent)
+{
+    mUI = new Ui::Vector2i();
+    mUI->setupUi(this);
+}
+
+Vector2i::~Vector2i() = default;
+
+void Vector2i::SetX(int x)
+{
+    gui::SetValue(mUI->X, x);
+}
+void Vector2i::SetY(int y)
+{
+    gui::SetValue(mUI->Y, y);
+}
+
+int Vector2i::GetX() const
+{
+    return gui::GetValue(mUI->X);
+}
+int Vector2i::GetY() const
+{
+    return gui::GetValue(mUI->Y);
+}
+
+glm::ivec2 Vector2i::GetVec2() const
+{
+    const int x = GetX();
+    const int y = GetY();
+    return glm::ivec2 { x, y };
+}
+
+glm::ivec2 Vector2i::GetValue() const
+{
+    return GetVec2();
+}
+
+void Vector2i::SetVec2(const glm::ivec2& value)
+{
+    gui::SetValue(mUI->X, value.x);
+    gui::SetValue(mUI->Y, value.y);
+}
+void Vector2i::SetValue(const glm::ivec2& value)
+{
+    gui::SetValue(mUI->X, value.x);
+    gui::SetValue(mUI->Y, value.y);
+}
+
+int Vector2i::minimum() const
+{
+    return mUI->X->minimum();
+}
+int Vector2i::maximum() const
+{
+    return mUI->X->maximum();
+}
+
+void Vector2i::setMinimum(int min)
+{
+    mUI->X->setMinimum(min);
+    mUI->Y->setMinimum(min);
+}
+void Vector2i::setMaximum(int max)
+{
+    mUI->X->setMaximum(max);
+    mUI->Y->setMaximum(max);
+}
+
+QSize Vector2i::sizeHint() const
+{
+    return mUI->horizontalLayout->sizeHint();
+}
+
+QSize Vector2i::minimumSizeHint() const
+{
+    return mUI->horizontalLayout->minimumSize();
+}
+
+bool Vector2i::getShowLabels() const
+{
+    return mLabelsVisible;
+}
+void Vector2i::setShowLabels(bool val)
+{
+    mLabelsVisible = val;
+    mUI->label->setVisible(mLabelsVisible);
+    mUI->label_2->setVisible(mLabelsVisible);
+}
+
+QString Vector2i::getSuffix() const
+{
+    return mUI->X->suffix();
+}
+void Vector2i::setSuffix(QString suffix)
+{
+    mUI->X->setSuffix(suffix);
+    mUI->Y->setSuffix(suffix);
+}
+
+bool Vector2i::getWrapping() const
+{
+    return mUI->X->wrapping();
+}
+void Vector2i::setWrapping(bool wrapping)
+{
+    mUI->X->setWrapping(wrapping);
+    mUI->Y->setWrapping(wrapping);
+}
+
+void Vector2i::on_X_valueChanged(int)
+{
+    emit ValueChanged(this);
+}
+void Vector2i::on_Y_valueChanged(int)
 {
     emit ValueChanged(this);
 }

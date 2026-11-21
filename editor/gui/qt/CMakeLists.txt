@@ -83,12 +83,15 @@ add_library(DetonatorQtDesignerPlugin SHARED
     ../vector2.cpp
     ../vector2.h
     ../vector2.ui
+    ../vector2i.ui
     ../vector3.cpp
     ../vector3.h
     ../vector3.ui
+    ../vector3i.ui
     ../vector4.cpp
     ../vector4.h
     ../vector4.ui
+    ../vector4i.ui
     ../svg/svgview.cpp
     ../doubleslider.cpp
     ../spinboxwidget.cpp

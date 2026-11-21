@@ -29,6 +29,7 @@
 
 namespace Ui {
     class Vector4;
+    class Vector4i;
 }
 
 namespace gui
@@ -110,6 +111,86 @@ namespace gui
 
     private:
         Ui::Vector4* mUI = nullptr;
+        bool mLabelsVisible = true;
+    };
+
+    class DESIGNER_PLUGIN_EXPORT Vector4i : public QWidget
+    {
+        Q_OBJECT
+        Q_PROPERTY(int min    READ minimum WRITE setMinimum DESIGNABLE true)
+        Q_PROPERTY(int max    READ maximum WRITE setMaximum DESIGNABLE true)
+        Q_PROPERTY(int x      READ x       WRITE setX       DESIGNABLE true)
+        Q_PROPERTY(int y      READ y       WRITE setY       DESIGNABLE true)
+        Q_PROPERTY(int z      READ z       WRITE setZ       DESIGNABLE true)
+        Q_PROPERTY(int w      READ w       WRITE setW       DESIGNABLE true)
+        Q_PROPERTY(bool    labels READ getShowLabels WRITE setShowLabels DESIGNABLE true)
+        Q_PROPERTY(QString suffix READ getSuffix     WRITE setSuffix     DESIGNABLE true)
+        Q_PROPERTY(bool    wrapping READ getWrapping WRITE setWrapping DESIGNABLE true)
+
+    public:
+        Vector4i(QWidget* parent);
+       ~Vector4i();
+
+        int x() const
+        { return GetX(); }
+        int y() const
+        { return GetY(); }
+        int z() const
+        { return GetZ(); }
+        int w() const
+        { return GetW(); }
+
+        void setX(int x)
+        { SetX(x); }
+        void setY(int y)
+        { SetY(y); }
+        void setZ(int z)
+        { SetZ(z); }
+        void setW(int w)
+        { SetW(w); }
+
+        void SetX(int x);
+        void SetY(int y);
+        void SetZ(int z);
+        void SetW(int w);
+
+        int GetX() const;
+        int GetY() const;
+        int GetZ() const;
+        int GetW() const;
+
+        glm::ivec4 GetVec4() const;
+        glm::ivec4 GetValue() const;
+        void SetVec4(const glm::ivec4& value);
+        void SetValue(const glm::ivec4& value);
+
+        int minimum() const;
+        int maximum() const;
+        void setMinimum(int min);
+        void setMaximum(int max);
+
+        QSize sizeHint() const override;
+        QSize minimumSizeHint() const override;
+
+        bool getShowLabels() const;
+        void setShowLabels(bool val);
+
+        QString getSuffix() const;
+        void setSuffix(QString suffix);
+
+        bool getWrapping() const;
+        void setWrapping(bool wrapping);
+
+    signals:
+        void ValueChanged(const Vector4i* vector);
+    private slots:
+        void on_X_valueChanged(int);
+        void on_Y_valueChanged(int);
+        void on_Z_valueChanged(int);
+        void on_W_valueChanged(int);
+
+    private:
+        Ui::Vector4i* mUI = nullptr;
         bool mLabelsVisible = true;
     };
 } // namespace

@@ -800,12 +800,15 @@ if (BUILD_QT_STUFF)
         editor/gui/uniform.cpp
         editor/gui/vector2.h
         editor/gui/vector2.ui
+        editor/gui/vector2i.ui
         editor/gui/vector2.cpp
         editor/gui/vector3.h
         editor/gui/vector3.ui
+        editor/gui/vector3i.ui
         editor/gui/vector3.cpp
         editor/gui/vector4.h
         editor/gui/vector4.ui
+        editor/gui/vector4i.ui
         editor/gui/vector4.cpp
         editor/gui/palettematerial.h
         editor/gui/palettematerial.ui

@@ -18,6 +18,7 @@
 
 #include "warnpush.h"
 #  include "ui_vector3.h"
+#  include "ui_vector3i.h"
 #include "warnpop.h"
 
 #include "editor/gui/utility.h"
@@ -161,6 +162,146 @@ void Vector3::on_Y_valueChanged(double)
     emit ValueChanged(this);
 }
 void Vector3::on_Z_valueChanged(double)
+{
+    emit ValueChanged(this);
+}
+
+
+Vector3i::Vector3i(QWidget* parent) : QWidget(parent)
+{
+    mUI = new Ui::Vector3i();
+    mUI->setupUi(this);
+}
+
+Vector3i::~Vector3i() = default;
+
+void Vector3i::SetX(int x)
+{
+    gui::SetValue(mUI->X, x);
+}
+void Vector3i::SetY(int y)
+{
+    gui::SetValue(mUI->Y, y);
+}
+void Vector3i::SetZ(int z)
+{
+    gui::SetValue(mUI->Z, z);
+}
+
+int Vector3i::GetX() const
+{
+    return gui::GetValue(mUI->X);
+}
+int Vector3i::GetY() const
+{
+    return gui::GetValue(mUI->Y);
+}
+int Vector3i::GetZ() const
+{
+    return gui::GetValue(mUI->Z);
+}
+
+glm::ivec3 Vector3i::GetVec3() const
+{
+    const int x = GetX();
+    const int y = GetY();
+    const int z = GetZ();
+    return glm::ivec3 { x, y, z };
+}
+
+glm::ivec3 Vector3i::GetValue() const
+{
+    return GetVec3();
+}
+
+void Vector3i::SetVec3(const glm::ivec3& value)
+{
+    gui::SetValue(mUI->X, value.x);
+    gui::SetValue(mUI->Y, value.y);
+    gui::SetValue(mUI->Z, value.z);
+}
+void Vector3i::SetValue(const glm::ivec3& value)
+{
+    gui::SetValue(mUI->X, value.x);
+    gui::SetValue(mUI->Y, value.y);
+    gui::SetValue(mUI->Z, value.z);
+}
+
+int Vector3i::minimum() const
+{
+    return mUI->X->minimum();
+}
+int Vector3i::maximum() const
+{
+    return mUI->X->maximum();
+}
+
+void Vector3i::setMinimum(int min)
+{
+    mUI->X->setMinimum(min);
+    mUI->Y->setMinimum(min);
+    mUI->Z->setMinimum(min);
+}
+void Vector3i::setMaximum(int max)
+{
+    mUI->X->setMaximum(max);
+    mUI->Y->setMaximum(max);
+    mUI->Z->setMaximum(max);
+}
+
+QSize Vector3i::sizeHint() const
+{
+    return mUI->horizontalLayout->sizeHint();
+}
+
+QSize Vector3i::minimumSizeHint() const
+{
+    return mUI->horizontalLayout->minimumSize();
+}
+
+bool Vector3i::getShowLabels() const
+{
+    return mLabelsVisible;
+}
+void Vector3i::setShowLabels(bool val)
+{
+    mLabelsVisible = val;
+    mUI->label->setVisible(mLabelsVisible);
+    mUI->label_2->setVisible(mLabelsVisible);
+    mUI->label_3->setVisible(mLabelsVisible);
+}
+
+QString Vector3i::getSuffix() const
+{
+    return mUI->X->suffix();
+}
+void Vector3i::setSuffix(QString suffix)
+{
+    mUI->X->setSuffix(suffix);
+    mUI->Y->setSuffix(suffix);
+    mUI->Z->setSuffix(suffix);
+}
+
+bool Vector3i::getWrapping() const
+{
+    return mUI->X->wrapping();
+}
+void Vector3i::setWrapping(bool wrapping)
+{
+    mUI->X->setWrapping(wrapping);
+    mUI->Y->setWrapping(wrapping);
+    mUI->Z->setWrapping(wrapping);
+}
+
+void Vector3i::on_X_valueChanged(int)
+{
+    emit ValueChanged(this);
+}
+void Vector3i::on_Y_valueChanged(int)
+{
+    emit ValueChanged(this);
+}
+void Vector3i::on_Z_valueChanged(int)
 {
     emit ValueChanged(this);
 }

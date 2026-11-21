@@ -126,6 +126,32 @@ private:
 
 
 
+class Vector2iWidgetPlugin : public QObject, public QDesignerCustomWidgetInterface
+{
+Q_OBJECT
+    Q_INTERFACES(QDesignerCustomWidgetInterface)
+
+public:
+    Vector2iWidgetPlugin(QObject* parent = nullptr);
+
+    virtual bool isContainer() const override;
+    virtual bool isInitialized() const override;
+    virtual QIcon icon() const override;
+    virtual QString domXml() const override;
+    virtual QString group() const override;
+    virtual QString includeFile() const override;
+    virtual QString name() const override;
+    virtual QString toolTip() const override;
+    virtual QString whatsThis() const override;
+    virtual QWidget *createWidget(QWidget *parent) override;
+    virtual void initialize(QDesignerFormEditorInterface *core) override;
+
+private:
+    bool initialized = false;
+};
+
+
+
 class Vector3WidgetPlugin : public QObject, public QDesignerCustomWidgetInterface
 {
 Q_OBJECT
@@ -152,6 +178,32 @@ private:
 
 
 
+class Vector3iWidgetPlugin : public QObject, public QDesignerCustomWidgetInterface
+{
+Q_OBJECT
+    Q_INTERFACES(QDesignerCustomWidgetInterface)
+
+public:
+    Vector3iWidgetPlugin(QObject* parent = nullptr);
+
+    virtual bool isContainer() const override;
+    virtual bool isInitialized() const override;
+    virtual QIcon icon() const override;
+    virtual QString domXml() const override;
+    virtual QString group() const override;
+    virtual QString includeFile() const override;
+    virtual QString name() const override;
+    virtual QString toolTip() const override;
+    virtual QString whatsThis() const override;
+    virtual QWidget *createWidget(QWidget *parent) override;
+    virtual void initialize(QDesignerFormEditorInterface *core) override;
+
+private:
+    bool initialized = false;
+};
+
+
+
 class Vector4WidgetPlugin : public QObject, public QDesignerCustomWidgetInterface
 {
 Q_OBJECT
@@ -159,6 +211,32 @@ Q_OBJECT
 
 public:
     Vector4WidgetPlugin(QObject* parent = nullptr);
+
+    virtual bool isContainer() const override;
+    virtual bool isInitialized() const override;
+    virtual QIcon icon() const override;
+    virtual QString domXml() const override;
+    virtual QString group() const override;
+    virtual QString includeFile() const override;
+    virtual QString name() const override;
+    virtual QString toolTip() const override;
+    virtual QString whatsThis() const override;
+    virtual QWidget *createWidget(QWidget *parent) override;
+    virtual void initialize(QDesignerFormEditorInterface *core) override;
+
+private:
+    bool initialized = false;
+};
+
+
+
+class Vector4iWidgetPlugin : public QObject, public QDesignerCustomWidgetInterface
+{
+Q_OBJECT
+    Q_INTERFACES(QDesignerCustomWidgetInterface)
+
+public:
+    Vector4iWidgetPlugin(QObject* parent = nullptr);
 
     virtual bool isContainer() const override;
     virtual bool isInitialized() const override;

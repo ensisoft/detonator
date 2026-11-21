@@ -197,6 +197,67 @@ void Vector2WidgetPlugin::initialize(QDesignerFormEditorInterface *core)
 }
 
 
+Vector2iWidgetPlugin::Vector2iWidgetPlugin(QObject* parent)
+  :  QObject(parent)
+{}
+
+bool Vector2iWidgetPlugin::isContainer() const
+{
+    return false;
+}
+bool Vector2iWidgetPlugin::isInitialized() const
+{
+    return initialized;
+}
+QIcon Vector2iWidgetPlugin::icon() const
+{
+    return QIcon();
+}
+QString Vector2iWidgetPlugin::domXml() const
+{
+    return "<ui language=\"c++\">\n"
+           " <widget class=\"gui::Vector2i\" name=\"vec2\">\n"
+           "  <property name=\"geometry\">\n"
+           "   <rect>\n"
+           "    <x>0</x>\n"
+           "    <y>0</y>\n"
+           "    <width>200</width>\n"
+           "    <height>20</height>\n"
+           "   </rect>\n"
+           "  </property>\n"
+           " </widget>\n"
+           "</ui>\n";
+}
+QString Vector2iWidgetPlugin::group() const
+{
+    return "DETONATOR2D";
+}
+QString Vector2iWidgetPlugin::includeFile() const
+{
+    return "vector2.h";
+}
+QString Vector2iWidgetPlugin::name() const
+{
+    return "gui::Vector2i";
+}
+QString Vector2iWidgetPlugin::toolTip() const
+{
+    return "";
+}
+QString Vector2iWidgetPlugin::whatsThis() const
+{
+    return "";
+}
+QWidget* Vector2iWidgetPlugin::createWidget(QWidget *parent)
+{
+    return new gui::Vector2i(parent);
+}
+void Vector2iWidgetPlugin::initialize(QDesignerFormEditorInterface *core)
+{
+    initialized = true;
+}
+
+
 Vector3WidgetPlugin::Vector3WidgetPlugin(QObject* parent)
   :  QObject(parent)
 {}
@@ -258,6 +319,67 @@ void Vector3WidgetPlugin::initialize(QDesignerFormEditorInterface *core)
 }
 
 
+Vector3iWidgetPlugin::Vector3iWidgetPlugin(QObject* parent)
+  :  QObject(parent)
+{}
+
+bool Vector3iWidgetPlugin::isContainer() const
+{
+    return false;
+}
+bool Vector3iWidgetPlugin::isInitialized() const
+{
+    return initialized;
+}
+QIcon Vector3iWidgetPlugin::icon() const
+{
+    return QIcon();
+}
+QString Vector3iWidgetPlugin::domXml() const
+{
+    return "<ui language=\"c++\">\n"
+           " <widget class=\"gui::Vector3i\" name=\"vec3\">\n"
+           "  <property name=\"geometry\">\n"
+           "   <rect>\n"
+           "    <x>0</x>\n"
+           "    <y>0</y>\n"
+           "    <width>200</width>\n"
+           "    <height>20</height>\n"
+           "   </rect>\n"
+           "  </property>\n"
+           " </widget>\n"
+           "</ui>\n";
+}
+QString Vector3iWidgetPlugin::group() const
+{
+    return "DETONATOR2D";
+}
+QString Vector3iWidgetPlugin::includeFile() const
+{
+    return "vector3.h";
+}
+QString Vector3iWidgetPlugin::name() const
+{
+    return "gui::Vector3i";
+}
+QString Vector3iWidgetPlugin::toolTip() const
+{
+    return "";
+}
+QString Vector3iWidgetPlugin::whatsThis() const
+{
+    return "";
+}
+QWidget* Vector3iWidgetPlugin::createWidget(QWidget *parent)
+{
+    return new gui::Vector3i(parent);
+}
+void Vector3iWidgetPlugin::initialize(QDesignerFormEditorInterface *core)
+{
+    initialized = true;
+}
+
+
 Vector4WidgetPlugin::Vector4WidgetPlugin(QObject* parent)
   :  QObject(parent)
 {}
@@ -314,6 +436,67 @@ QWidget* Vector4WidgetPlugin::createWidget(QWidget *parent)
     return new gui::Vector4(parent);
 }
 void Vector4WidgetPlugin::initialize(QDesignerFormEditorInterface *core)
+{
+    initialized = true;
+}
+
+
+Vector4iWidgetPlugin::Vector4iWidgetPlugin(QObject* parent)
+  :  QObject(parent)
+{}
+
+bool Vector4iWidgetPlugin::isContainer() const
+{
+    return false;
+}
+bool Vector4iWidgetPlugin::isInitialized() const
+{
+    return initialized;
+}
+QIcon Vector4iWidgetPlugin::icon() const
+{
+    return QIcon();
+}
+QString Vector4iWidgetPlugin::domXml() const
+{
+    return "<ui language=\"c++\">\n"
+           " <widget class=\"gui::Vector4i\" name=\"vec4\">\n"
+           "  <property name=\"geometry\">\n"
+           "   <rect>\n"
+           "    <x>0</x>\n"
+           "    <y>0</y>\n"
+           "    <width>200</width>\n"
+           "    <height>20</height>\n"
+           "   </rect>\n"
+           "  </property>\n"
+           " </widget>\n"
+           "</ui>\n";
+}
+QString Vector4iWidgetPlugin::group() const
+{
+    return "DETONATOR2D";
+}
+QString Vector4iWidgetPlugin::includeFile() const
+{
+    return "vector4.h";
+}
+QString Vector4iWidgetPlugin::name() const
+{
+    return "gui::Vector4i";
+}
+QString Vector4iWidgetPlugin::toolTip() const
+{
+    return "";
+}
+QString Vector4iWidgetPlugin::whatsThis() const
+{
+    return "";
+}
+QWidget* Vector4iWidgetPlugin::createWidget(QWidget *parent)
+{
+    return new gui::Vector4i(parent);
+}
+void Vector4iWidgetPlugin::initialize(QDesignerFormEditorInterface *core)
 {
     initialized = true;
 }
@@ -915,8 +1098,11 @@ MyCustomWidgets::MyCustomWidgets(QObject* parent)
     widgets.append(new CurveWidgetPlugin(this));
     widgets.append(new TimeWidgetPlugin(this));
     widgets.append(new Vector2WidgetPlugin(this));
+    widgets.append(new Vector2iWidgetPlugin(this));
     widgets.append(new Vector3WidgetPlugin(this));
+    widgets.append(new Vector3iWidgetPlugin(this));
     widgets.append(new Vector4WidgetPlugin(this));
+    widgets.append(new Vector4iWidgetPlugin(this));
     widgets.append(new GfxWidgetPlugin(this));
 }
 

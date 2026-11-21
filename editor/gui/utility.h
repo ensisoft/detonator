@@ -437,6 +437,24 @@ inline void SetValue(gui::Vector4* vec, const glm::vec4& value)
     vec->SetValue(value);
 }
 
+inline void SetValue(gui::Vector2i* vec, const glm::ivec2& value)
+{
+    QSignalBlocker s(vec);
+    vec->SetValue(value);
+}
+
+inline void SetValue(gui::Vector3i* vec, const glm::ivec3& value)
+{
+    QSignalBlocker s(vec);
+    vec->SetValue(value);
+}
+
+inline void SetValue(gui::Vector4i* vec, const glm::ivec4& value)
+{
+    QSignalBlocker s(vec);
+    vec->SetValue(value);
+}
+
 inline void SetValue(gui::DoubleSpinBox* spin, double value)
 {
     QSignalBlocker s(spin);
@@ -1440,6 +1458,27 @@ struct Vec4ValueGetter
     const gui::Vector4* vector = nullptr;
 };
 
+struct IVec2ValueGetter
+{
+    operator glm::ivec2() const
+    { return vector->GetValue(); }
+    const gui::Vector2i* vector = nullptr;
+};
+
+struct IVec3ValueGetter
+{
+    operator glm::ivec3() const
+    { return vector->GetValue(); }
+    const gui::Vector3i* vector = nullptr;
+};
+
+struct IVec4ValueGetter
+{
+    operator glm::ivec4() const
+    { return vector->GetValue(); }
+    const gui::Vector4i* vector = nullptr;
+};
+
 inline Vec2ValueGetter GetValue(const gui::Vector2* vector)
 { return Vec2ValueGetter { vector }; }
 
@@ -1448,6 +1487,15 @@ inline Vec3ValueGetter GetValue(const gui::Vector3* vector)
 
 inline Vec4ValueGetter GetValue(const gui::Vector4* vector)
 { return Vec4ValueGetter { vector }; }
+
+inline IVec2ValueGetter GetValue(const gui::Vector2i* vector)
+{ return IVec2ValueGetter { vector }; }
+
+inline IVec3ValueGetter GetValue(const gui::Vector3i* vector)
+{ return IVec3ValueGetter { vector }; }
+
+inline IVec4ValueGetter GetValue(const gui::Vector4i* vector)
+{ return IVec4ValueGetter { vector }; }
     inline FontComboValueGetter GetValue(QFontComboBox* cmb)
 { return FontComboValueGetter { cmb }; }
 inline DoubleSliderValueGetter GetValue(const gui::DoubleSlider* slider)
