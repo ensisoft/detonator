@@ -1667,6 +1667,9 @@ void SceneWidget::on_actionNodeDuplicate_triggered()
         // update the translation for the parent of the new hierarchy
         // so that it's possible to tell it apart from the source of the copy.
         dupe->SetTranslation(node->GetTranslation() * 1.2f);
+        // unlock (in case it was locked) it's 100% the user wants
+        // to move the object immediately after duplication.
+        dupe->SetFlag(game::EntityPlacement::Flags::LockedInEditor, false);
 
         mState.view->Rebuild();
         mState.view->SelectItemById(dupe->GetId());
@@ -2585,7 +2588,30 @@ void SceneWidget::OpenContextMenu(const QPoint& point)
         SetEnabled(mUI.actionNodeCopy, true);
         SetEnabled(mUI.actionNodeDelete, true);
 
+        const auto locked = node->TestFlag(game::EntityPlacement::Flags::LockedInEditor);
+
         GfxMenu menu;
+        if (locked)
+        {
+            menu.AddAction("Unlock", [this]() {
+                if (auto* node = GetCurrentNode()) {
+                    node->SetFlag(game::EntityPlacement::Flags::LockedInEditor, false);
+                    mState.view->Rebuild();
+                    DisplayCurrentNodeProperties();
+                }
+            });
+        }
+        else
+        {
+            menu.AddAction("Lock", QIcon("icons:lock.png"), [this]() {
+                if (auto* node = GetCurrentNode()) {
+                    node->SetFlag(game::EntityPlacement::Flags::LockedInEditor, true);
+                    mState.view->Rebuild();
+                    DisplayCurrentNodeProperties();
+                }
+            });
+        }
+        menu.AddSeparator();
         menu.AddAction(mUI.actionNodeMoveUpLayer);
         menu.AddAction(mUI.actionNodeMoveDownLayer);
         menu.AddAction(mUI.actionEntityVarRef);
