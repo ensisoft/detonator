@@ -44,6 +44,7 @@
 #include "game/entity_class.h"
 #include "game/entity_node.h"
 #include "game/entity_node_linear_mover.h"
+#include "game/entity_node_spline_mover.h"
 #include "game/entity_node_rigid_body.h"
 #include "game/entity_node_rigid_body_joint.h"
 #include "game/entity_node_drawable_item.h"
@@ -892,6 +893,18 @@ void BindGameLib(sol::state& L)
     };
     linear_mover["SetLinearSpeed"] = &LinearMover::SetLinearSpeed;
 
+    auto spline_mover = table.new_usertype<SplineMover>("SplineMover");
+    spline_mover["Enable"]          = &SplineMover::Enable;
+    spline_mover["IsEnabled"]       = &SplineMover::IsEnabled;
+    spline_mover["GetSpeed"]        = &SplineMover::GetSpeed;
+    spline_mover["GetAcceleration"] = &SplineMover::GetAcceleration;
+    spline_mover["SetSpeed"]        = &SplineMover::SetSpeed;
+    spline_mover["SetAcceleration"] = &SplineMover::SetAcceleration;
+    spline_mover["GetCurrentDirection"]    = &SplineMover::GetCurrentDirection;
+    spline_mover["GetCurrentDisplacement"] = &SplineMover::GetCurrentDisplacement;
+    spline_mover["GetPathLength"]          = &SplineMover::GetPathLength;
+    spline_mover["IsComplete"]             = &SplineMover::IsComplete;
+
     auto entity_node = table.new_usertype<EntityNode>("EntityNode");
     entity_node["GetId"]          = &EntityNode::GetId;
     entity_node["GetName"]        = &EntityNode::GetName;
@@ -914,6 +927,7 @@ void BindGameLib(sol::state& L)
     entity_node["GetTextItem"]    = GetMutable(&EntityNode::GetTextItem);
     entity_node["GetSpatialNode"] = GetMutable(&EntityNode::GetSpatialNode);
     entity_node["GetLinearMover"] = GetMutable(&EntityNode::GetLinearMover);
+    entity_node["GetSplineMover"] = GetMutable(&EntityNode::GetSplineMover);
     entity_node["GetEntity"]      = GetMutable(&EntityNode::GetEntity);
     entity_node["SetName"]        = &EntityNode::SetName;
     entity_node["SetRotation"]    = &EntityNode::SetRotation;

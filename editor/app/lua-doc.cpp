@@ -1182,6 +1182,18 @@ void InitLuaDoc()
     DOC_METHOD_1("void", "SetLinearSpeed", "Set the new speed on the same direction as before. If the current velocity vector is a null vector nothing is done.",
         "float", "speed");
 
+    DOC_TABLE2("game.SplineMover", "Move a node along a spline curve.");
+    DOC_METHOD_0("bool", "IsEnabled", "Check whether the spline mover is enabled.");
+    DOC_METHOD_1("void", "Enable", "Enable or disable the spline mover.", "bool", "enable");
+    DOC_METHOD_0("float", "GetSpeed", "Get the current speed (u/s) of motion along the spline.");
+    DOC_METHOD_0("float", "GetAcceleration", "Get the current acceleration (u/s²) of motion along the spline.");
+    DOC_METHOD_1("void", "SetSpeed", "Set the current speed (u/s) of motion along the spline.", "float", "speed");
+    DOC_METHOD_1("void", "SetAcceleration", "Set the current acceleration (u/s²) of motion along the spline.", "float", "acceleration");
+    DOC_METHOD_0("float", "GetCurrentDirection", "Get the current direction of travel along the spline. 1.0 means towards the end and -1.0 towards the start.");
+    DOC_METHOD_0("float", "GetCurrentDisplacement", "Get the current displacement (u) i.e. the distance travelled along the spline from its start.");
+    DOC_METHOD_0("float", "GetPathLength", "Get the total length (u) of the spline path.");
+    DOC_METHOD_0("bool", "IsComplete", "Check whether the mover has completed the path. Only applies to the 'Once' iteration mode.");
+
     DOC_TABLE("game.Drawable");
     DOC_METHOD_1("void", "Command", "Send a command to the gfx drawable in the renderer.", "string", "cmd_name");
     DOC_METHOD_2("void", "Command", "Send a command to the gfx drawable in the renderer.", "string", "cmd_name", "int|float|string", "cmd_arg");
@@ -1495,6 +1507,7 @@ void InitLuaDoc()
     DOC_METHOD_0("game.Drawable", "GetDrawable", "Get the node's drawable item if any. Returns nil if node has no drawable item.");
     DOC_METHOD_0("game.SpatialNode", "GetSpatialNode", "Get the node's spatial node if any. Returns nil if node has no spatial node.");
     DOC_METHOD_0("game.LinearMover", "GetLinearMover", "Get the node's linear mover if any. Returns nil if node has no linear mover.");
+    DOC_METHOD_0("game.SplineMover", "GetSplineMover", "Get the node's spline mover if any. Returns nil if node has no spline mover.");
     DOC_METHOD_0("game.Entity", "GetEntity", "Get the entity that owns this entity node.");
     DOC_METHOD_1("void", "SetScale", "Set the node's scaling factor that applies to this node and its children.", "glm.vec2", "scale");
     DOC_METHOD_2("void", "SetScale", "Set the node's scaling factor that applies to this node and its children.", "float", "sx", "float", "sy");

@@ -456,13 +456,17 @@ QString CodeAssistant::DiscoverDynamicCompletions(const QString& word)
         return "game.EntityStateController";
     else if (word.endsWith("drawable"))
         return "game.Drawable";
+    else if (word.endsWith("mover") && word.contains("linear"))
+        return "game.LinearMover";
+    else if (word.endsWith("mover") && word.contains("spline"))
+        return "game.SplineMover";
     else if (word.endsWith("item"))
+    {
         if (word.contains("draw") || word.contains("skin"))
             return "game.Drawable";
         else if (word.contains("text"))
             return "game.TextItem";
-    else if (word.endsWith("mover") && word.contains("linear"))
-            return "game.LinearMover";
+    }
 
     return app::FindLuaDocTableMatch(word);
 }
