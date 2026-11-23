@@ -38,6 +38,7 @@ namespace app {
 namespace gui
 {
     class MouseTool;
+    class Vector2;
     class PlayWindow;
 
     class UIWidget : public MainWidget
@@ -104,10 +105,8 @@ namespace gui
         void on_chkRecvMouseEvents_stateChanged(int);
         void on_chkRecvKeyEvents_stateChanged(int);
         void on_widgetName_textChanged(const QString& text);
-        void on_widgetWidth_valueChanged(double value);
-        void on_widgetHeight_valueChanged(double value);
-        void on_widgetXPos_valueChanged(double value);
-        void on_widgetYPos_valueChanged(double value);
+        void on_widgetSize_ValueChanged(const Vector2*);
+        void on_widgetPosition_ValueChanged(const Vector2*);
         void on_toggleChecked_stateChanged(int);
         void on_rbText_textChanged();
         void on_rbPlacement_currentIndexChanged(int);

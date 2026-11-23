@@ -785,8 +785,8 @@ void UIWidget::InitializeContent()
     // hack for a hack
     QTimer::singleShot(0, this, [this]() {
         QList<int> sizes;
-        sizes << mUI.leftLayout->sizeHint().width();
-        sizes << mUI.center->sizeHint().width() - 100;
+        sizes << mUI.leftLayout->sizeHint().width() + 150;
+        sizes << mUI.center->sizeHint().width() - 250;
         sizes << mUI.rightSplitter->sizeHint().width() + 100;
         mUI.mainSplitter->setSizes(sizes);
     });
@@ -795,8 +795,7 @@ void UIWidget::InitializeContent()
 void UIWidget::SetViewerMode()
 {
     SetVisible(mUI.baseProperties,   false);
-    SetVisible(mUI.styleString,      false);
-    SetVisible(mUI.styleFile,        false);
+    SetVisible(mUI.styling,          false);
     SetVisible(mUI.keymapFile,       false);
     SetVisible(mUI.scriptProperties, false);
     SetVisible(mUI.transform,        false);
@@ -1302,10 +1301,9 @@ void UIWidget::Refresh()
         return;
 
     // don't take a snapshot when these are edited (continuously)
-    if (mUI.widgetWidth->hasFocus()  ||
-        mUI.widgetHeight->hasFocus() ||
-        mUI.widgetXPos->hasFocus()   ||
-        mUI.widgetYPos->hasFocus()   ||
+    const auto* focus = QApplication::focusWidget();
+    if (mUI.widgetSize->isAncestorOf(focus)     ||
+        mUI.widgetPosition->isAncestorOf(focus) ||
         mUI.shapeRotation->hasFocus() ||
         mUI.shapeCenterX->hasFocus() ||
         mUI.shapeCenterY->hasFocus())
@@ -1362,7 +1360,7 @@ void UIWidget::on_actionPlay_triggered()
     SetEnabled(mUI.actionPause,          true);
     SetEnabled(mUI.actionStop,           true);
     SetEnabled(mUI.actionClose,          true);
-    SetEnabled(mUI.scriptProperties,     false);
+    SetEnabled(mUI.pageScriptProperties,     false);
     SetEnabled(mUI.transform,            false);
     SetEnabled(mUI.widgetTree,           false);
     SetEnabled(mUI.widgetProperties,     false);
@@ -1392,7 +1390,7 @@ void UIWidget::on_actionStop_triggered()
     SetEnabled(mUI.actionPause,         false);
     SetEnabled(mUI.actionStop,          false);
     SetEnabled(mUI.actionClose,         false);
-    SetEnabled(mUI.scriptProperties,    true);
+    SetEnabled(mUI.pageScriptProperties,    true);
     SetEnabled(mUI.transform,           true);
     SetEnabled(mUI.widgetTree,          true);
     SetEnabled(mUI.widgetProperties,    true);
@@ -1598,19 +1596,11 @@ void UIWidget::on_widgetName_textChanged(const QString& text)
     mUI.tree->Update();
 }
 
-void UIWidget::on_widgetWidth_valueChanged(double value)
+void UIWidget::on_widgetSize_ValueChanged(const Vector2*)
 {
     UpdateCurrentWidgetProperties();
 }
-void UIWidget::on_widgetHeight_valueChanged(double value)
-{
-    UpdateCurrentWidgetProperties();
-}
-void UIWidget::on_widgetXPos_valueChanged(double value)
-{
-    UpdateCurrentWidgetProperties();
-}
-void UIWidget::on_widgetYPos_valueChanged(double value)
+void UIWidget::on_widgetPosition_ValueChanged(const Vector2*)
 {
     UpdateCurrentWidgetProperties();
 }
@@ -2293,6 +2283,8 @@ void UIWidget::TreeClickEvent(TreeWidget::TreeItem* item, unsigned icon_index)
             const bool locked = !widget->TestFlag(uik::Widget::Flags::LockedInEditor);
             widget->SetFlag(uik::Widget::Flags::LockedInEditor, locked);
             item->SetLockedIcon(locked ? QIcon("icons:lock.png") : QIcon());
+            SetEnabled(mUI.widgetSize, !locked);
+            SetEnabled(mUI.widgetPosition, !locked);
         }
         mUI.tree->Update();
     }
@@ -2903,8 +2895,10 @@ void UIWidget::UpdateCurrentWidgetProperties()
     if (auto* widget = GetCurrentWidget())
     {
         // width / size
-        widget->SetSize(GetValue(mUI.widgetWidth) , GetValue(mUI.widgetHeight));
-        widget->SetPosition(GetValue(mUI.widgetXPos) , GetValue(mUI.widgetYPos));
+        const glm::vec2 size = GetValue(mUI.widgetSize);
+        const glm::vec2 pos  = GetValue(mUI.widgetPosition);
+        widget->SetSize(size.x, size.y);
+        widget->SetPosition(pos.x, pos.y);
         widget->SetFlag(uik::Widget::Flags::VisibleInGame, GetValue(mUI.chkWidgetVisible));
         widget->SetFlag(uik::Widget::Flags::Enabled, GetValue(mUI.chkWidgetEnabled));
         widget->SetFlag(uik::Widget::Flags::ClipChildren, GetValue(mUI.chkWidgetClipChildren));
@@ -3021,8 +3015,7 @@ void UIWidget::TranslateCurrentWidget(float dx, float dy)
     {
         widget->Translate(dx, dy);
         const auto& pos = widget->GetPosition();
-        SetValue(mUI.widgetXPos, pos.GetX());
-        SetValue(mUI.widgetYPos, pos.GetY());
+        SetValue(mUI.widgetPosition, glm::vec2(pos.GetX(), pos.GetY()));
     }
 }
 
@@ -3033,10 +3026,8 @@ void UIWidget::DisplayCurrentWidgetProperties()
     SetValue(mUI.widgetType, QString(""));
     SetValue(mUI.widgetStyleString, QString(""));
     SetValue(mUI.widgetAnimationString, QString(""));
-    SetValue(mUI.widgetWidth, 0.0f);
-    SetValue(mUI.widgetHeight, 0.0f);
-    SetValue(mUI.widgetXPos, 0.0f);
-    SetValue(mUI.widgetYPos, 0.0f);
+    SetValue(mUI.widgetSize, glm::vec2(0.0f, 0.0f));
+    SetValue(mUI.widgetPosition, glm::vec2(0.0f, 0.0f));
     SetValue(mUI.chkWidgetEnabled, true);
     SetValue(mUI.chkWidgetVisible, true);
     SetValue(mUI.chkWidgetClipChildren, true);
@@ -3059,10 +3050,11 @@ void UIWidget::DisplayCurrentWidgetProperties()
         SetValue(mUI.widgetName , widget->GetName());
         SetValue(mUI.widgetStyleString, widget->GetStyleString(), "JSON");
         SetValue(mUI.widgetAnimationString, widget->GetAnimationString());
-        SetValue(mUI.widgetWidth , size.GetWidth());
-        SetValue(mUI.widgetHeight , size.GetHeight());
-        SetValue(mUI.widgetXPos , pos.GetX());
-        SetValue(mUI.widgetYPos , pos.GetY());
+        SetValue(mUI.widgetSize, glm::vec2(size.GetWidth(), size.GetHeight()));
+        SetValue(mUI.widgetPosition, glm::vec2(pos.GetX(), pos.GetY()));
+        const auto locked = widget->TestFlag(uik::Widget::Flags::LockedInEditor);
+        SetEnabled(mUI.widgetSize, !locked);
+        SetEnabled(mUI.widgetPosition, !locked);
         SetValue(mUI.chkWidgetEnabled, widget->TestFlag(uik::Widget::Flags::Enabled));
         SetValue(mUI.chkWidgetVisible, widget->TestFlag(uik::Widget::Flags::VisibleInGame));
         SetValue(mUI.chkWidgetClipChildren, widget->TestFlag(uik::Widget::Flags::ClipChildren));
@@ -3455,6 +3447,7 @@ void UIWidget::OpenContextMenu(const QPoint& position)
                     if (auto* widget = GetCurrentWidget()) {
                         widget->SetFlag(uik::Widget::Flags::LockedInEditor, false);
                         mUI.tree->Rebuild();
+                        DisplayCurrentWidgetProperties();
                     }
                 });
         }
@@ -3464,6 +3457,7 @@ void UIWidget::OpenContextMenu(const QPoint& position)
                     if (auto* widget = GetCurrentWidget()) {
                         widget->SetFlag(uik::Widget::Flags::LockedInEditor, true);
                         mUI.tree->Rebuild();
+                        DisplayCurrentWidgetProperties();
                     }
                 });
         }
