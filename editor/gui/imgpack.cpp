@@ -122,59 +122,63 @@ bool ReadImagePack(const QString& file, ImagePack* pack)
     }
     else
     {
-        const auto padding = pack->padding;
+        ImagePack::Tilemap map;
         unsigned image_width  = 0;
         unsigned image_height = 0;
-        unsigned tile_width  = 0;
-        unsigned tile_height = 0;
-        unsigned xoffset = 0;
-        unsigned yoffset = 0;
+        unsigned xspacing = 0;
+        unsigned yspacing = 0;
         bool error = true;
 
         if (!base::JsonReadSafe(json, "image_width", &image_width))
             ERROR("Missing image_width property. [file='%1']", file);
         else if (!base::JsonReadSafe(json, "image_height", &image_height))
             ERROR("Missing image_height property. [file='%1']", file);
-        else if (!base::JsonReadSafe(json, "tile_width", &tile_width))
+        else if (!base::JsonReadSafe(json, "tile_width", &map.tile_width))
             ERROR("Missing tile_width property. [file='%1']", file);
-        else if (!base::JsonReadSafe(json, "tile_height", &tile_height))
+        else if (!base::JsonReadSafe(json, "tile_height", &map.tile_height))
             ERROR("Missing tile_height property. [file='%1']", file);
-        else if (!base::JsonReadSafe(json, "xoffset", &xoffset))
+        else if (!base::JsonReadSafe(json, "xoffset", &map.xoffset))
             ERROR("Missing xoffset property.[file='%1']", file);
-        else if (!base::JsonReadSafe(json, "yoffset", &yoffset))
+        else if (!base::JsonReadSafe(json, "yoffset", &map.yoffset))
             ERROR("Missing yoffset property. [file='%1']", file);
         else error = false;
 
         if (error)
             return false;
 
-        const auto tile_box_width = tile_width + 2 * padding;
-        const auto tile_box_height = tile_height + 2 * padding;
+        const bool has_xspacing = base::JsonReadSafe(json, "xspacing", &xspacing);
+        const bool has_yspacing = base::JsonReadSafe(json, "yspacing", &yspacing);
+        if (has_xspacing || has_yspacing)
+        {
+            map.xspacing = xspacing;
+            map.yspacing = yspacing;
+        }
+        else
+        {
+            // legacy JSON, a symmetric padding around each tile and the
+            // offset pointing to the top left of the padded tile box.
+            const auto padding = pack->padding;
+            map.xoffset += padding;
+            map.yoffset += padding;
+            map.xspacing = 2 * padding;
+            map.yspacing = 2 * padding;
+        }
 
-        const auto max_rows = (image_height - yoffset) / tile_box_height;
-        const auto max_cols = (image_width - xoffset) / tile_box_width;
+        const auto max_rows = map.GetNumTileRows(image_height);
+        const auto max_cols = map.GetNumTileCols(image_width);
         for (unsigned row=0; row<max_rows; ++row)
         {
             for (unsigned col=0; col<max_cols; ++col)
             {
-                const auto index = row * max_cols + col;
-                const auto tile_xpos = xoffset + col * tile_box_width;
-                const auto tile_ypos = yoffset + row * tile_box_height;
-
                 ImagePack::Image img;
-                img.width  = tile_width;
-                img.height = tile_height;
-                img.xpos   = tile_xpos + padding;
-                img.ypos   = tile_ypos + padding;
+                img.width  = map.tile_width;
+                img.height = map.tile_height;
+                img.xpos   = map.GetTileXPos(col);
+                img.ypos   = map.GetTileYPos(row);
                 images.push_back(std::move(img));
             }
         }
-        ImagePack::Tilemap map;
-        map.tile_width  = tile_width;
-        map.tile_height = tile_height;
-        map.xoffset     = xoffset;
-        map.yoffset     = yoffset;
-        pack->tilemap   = map;
+        pack->tilemap = map;
     }
 
     if (json.contains("tags") && json["tags"].is_array())
@@ -224,6 +228,8 @@ bool WriteImagePack(const QString& file, const ImagePack& pack)
         base::JsonWrite(json, "tile_height",   map.tile_height);
         base::JsonWrite(json, "xoffset",       map.xoffset);
         base::JsonWrite(json, "yoffset",       map.yoffset);
+        base::JsonWrite(json, "xspacing",      map.xspacing);
+        base::JsonWrite(json, "yspacing",      map.yspacing);
 
         bool has_tags = false;
         for (const auto& img : pack.images)

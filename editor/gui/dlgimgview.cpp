@@ -699,8 +699,11 @@ void DlgImgView::on_btnPackTiles_clicked()
     const unsigned tile_width  = GetValue(mUI.tileWidth);
     const unsigned tile_height = GetValue(mUI.tileHeight);
     const unsigned tile_padding = GetValue(mUI.tilePadding);
-    const unsigned tile_box_width  = tile_width + 2 * tile_padding;
-    const unsigned tile_box_height = tile_height + 2 * tile_padding;
+    // the padding is the gap between adjacent tiles and also the margin
+    // between the image edge and the first tile. each tile is packed into
+    // a box that has the padding on its left and top sides.
+    const unsigned tile_box_width  = tile_width + tile_padding;
+    const unsigned tile_box_height = tile_height + tile_padding;
 
     const QString selection = GetValue(mUI.tilePackerSelection);
     const bool all_images = selection == QString("All images");
@@ -746,8 +749,8 @@ void DlgImgView::on_btnPackTiles_clicked()
         const auto& src_img = mPack.images[packed_img.index];
         const auto dst_tile_xpos   = packed_img.xpos + tile_padding;
         const auto dst_tile_ypos   = packed_img.ypos + tile_padding;
-        const auto dst_tile_width  = packed_img.width - 2*tile_padding;
-        const auto dst_tile_height = packed_img.height - 2*tile_padding;
+        const auto dst_tile_width  = packed_img.width - tile_padding;
+        const auto dst_tile_height = packed_img.height - tile_padding;
 
         unsigned copy_width  = 0;
         unsigned copy_height = 0;
@@ -840,8 +843,12 @@ void DlgImgView::on_btnPackTiles_clicked()
         ImagePack::Tilemap tilemap;
         tilemap.tile_width  = tile_width;
         tilemap.tile_height = tile_height;
-        tilemap.xoffset     = 0;
-        tilemap.yoffset     = 0;
+        // the first tile is at padding pixels from the image top left
+        // corner and the gap between adjacent tiles is padding pixels.
+        tilemap.xoffset     = tile_padding;
+        tilemap.yoffset     = tile_padding;
+        tilemap.xspacing    = tile_padding;
+        tilemap.yspacing    = tile_padding;
 
         ImagePack pack;
         pack.image_file   = QFileInfo(filename).fileName();

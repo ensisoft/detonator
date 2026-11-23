@@ -43,6 +43,20 @@
 namespace gui
 {
 
+namespace {
+ImagePack::Tilemap ReadTilemapFromUI(const Ui::DlgTilemap& ui)
+{
+    ImagePack::Tilemap map;
+    map.tile_width  = GetValue(ui.tileWidth);
+    map.tile_height = GetValue(ui.tileHeight);
+    map.xoffset     = GetValue(ui.offsetX);
+    map.yoffset     = GetValue(ui.offsetY);
+    map.xspacing    = GetValue(ui.spacingX);
+    map.yspacing    = GetValue(ui.spacingY);
+    return map;
+}
+} // namespace
+
 DlgTilemap::DlgTilemap(QWidget* parent) : QDialog(parent)
 {
     mUI.setupUi(this);
@@ -131,7 +145,8 @@ void DlgTilemap::LoadImage(const QString& file)
     SetValue(mUI.offsetY, tilemap.yoffset);
     SetValue(mUI.tileWidth, tilemap.tile_width);
     SetValue(mUI.tileHeight, tilemap.tile_height);
-    SetValue(mUI.padding, pack.padding);
+    SetValue(mUI.spacingX, tilemap.xspacing);
+    SetValue(mUI.spacingY, tilemap.yspacing);
 }
 
 void DlgTilemap::on_widgetColor_colorChanged(const QColor& color)
@@ -153,7 +168,10 @@ void DlgTilemap::on_offsetY_valueChanged(int)
 {
 }
 
-void DlgTilemap::on_padding_valueChanged(int)
+void DlgTilemap::on_spacingX_valueChanged(int)
+{
+}
+void DlgTilemap::on_spacingY_valueChanged(int)
 {
 }
 
@@ -180,72 +198,29 @@ void DlgTilemap::on_btnExport_clicked()
     if (json_file.isEmpty())
         return;
 
-    const unsigned tile_xoffset = GetValue(mUI.offsetX);
-    const unsigned tile_yoffset = GetValue(mUI.offsetY);
-    const unsigned tile_width  = GetValue(mUI.tileWidth);
-    const unsigned tile_height = GetValue(mUI.tileHeight);
-    const unsigned tile_padding = GetValue(mUI.padding);
+    // the tilemap is described with the offset of the first tile and the
+    // spacing between the tiles. the legacy symmetric padding is left at 0.
+    ImagePack pack;
+    pack.image_file   = image_file_info.fileName();
+    pack.image_width  = mWidth;
+    pack.image_height = mHeight;
+    pack.padding      = 0;
+    pack.tilemap      = ReadTilemapFromUI(mUI);
+    pack.color_space  = GetValue(mUI.cmbColorSpace);
+    pack.min_filter   = GetValue(mUI.cmbMinFilter);
+    pack.mag_filter   = GetValue(mUI.cmbMagFilter);
+    pack.premultiply_alpha_hint = GetValue(mUI.chkPremulAlpha);
+    pack.premultiply_blend_hint = GetValue(mUI.chkPremulAlphaBlend);
 
-    // we're cranking out JSON that is compatible with the
-    // JSON expected by the custom bitmap font implementation
-    // in gfx/text. Also, the image packer can produce compatible
-    // JSOn. (See DlgImgPack)
-    nlohmann::json json;
-    base::JsonWrite(json, "json_version", 1);
-    base::JsonWrite(json, "made_with_app", APP_TITLE);
-    base::JsonWrite(json, "made_with_ver", APP_VERSION);
-    base::JsonWrite(json, "image_type",    "tilemap");
-    base::JsonWrite(json, "image_file",    app::ToUtf8(image_file_info.fileName()));
-    base::JsonWrite(json, "image_width",   mWidth);
-    base::JsonWrite(json, "image_height",  mHeight);
-    base::JsonWrite(json, "tile_width",    tile_width);
-    base::JsonWrite(json, "tile_height",   tile_height);
-    base::JsonWrite(json, "padding",       tile_padding);
-    base::JsonWrite(json, "xoffset",       tile_xoffset);
-    base::JsonWrite(json, "yoffset",       tile_yoffset);
-    base::JsonWrite(json, "color_space",   (gfx::TextureFileSource::ColorSpace)GetValue(mUI.cmbColorSpace));
-    base::JsonWrite(json, "min_filter",    (gfx::MaterialClass::MinTextureFilter)GetValue(mUI.cmbMinFilter));
-    base::JsonWrite(json, "mag_filter",    (gfx::MaterialClass::MagTextureFilter)GetValue(mUI.cmbMagFilter));
-    base::JsonWrite(json, "premultiply_alpha", (bool)GetValue(mUI.chkPremulAlpha));
-    base::JsonWrite(json, "premulalpha_blend", (bool)GetValue(mUI.chkPremulAlphaBlend));
-    // going to skip the writing of the images array for now since it's just
-    // repeated information that can be created out of the tile size, offset and
-    // img size information.
-#if 0
-    const auto max_rows = (mHeight-tile_yoffset) / tile_height;
-    const auto max_cols = (mWidth-tile_xoffset) / tile_width;
-    for (unsigned row=0; row<max_rows; ++row)
-    {
-        for (unsigned col=0; col<max_cols; ++col)
-        {
-            const auto index = row * max_cols + col;
-            const auto tile_xpos = tile_xoffset + col * tile_width;
-            const auto tile_ypos = tile_yoffset + row * tile_height;
-
-            nlohmann::json tile_json;
-            base::JsonWrite(tile_json, "xpos", tile_xpos);
-            base::JsonWrite(tile_json, "ypos", tile_ypos);
-            json["images"].push_back(std::move(tile_json));
-        }
-    }
-#endif
-
-    QFile file;
-    file.setFileName(json_file);
-    if (!file.open(QIODevice::WriteOnly))
+    if (!WriteImagePack(json_file, pack))
     {
         QMessageBox msg(this);
         msg.setStandardButtons(QMessageBox::Ok);
         msg.setIcon(QMessageBox::Critical);
-        msg.setText(tr("Failed to write the JSON description file.\n"
-                       "File error '%1'").arg(file.errorString()));
+        msg.setText(tr("Failed to write the JSON description file."));
         msg.exec();
-        return;
     }
-    const auto& json_string = json.dump(2);
-    file.write(&json_string[0], json_string.size());
-    file.close();
-    DEBUG("Wrote font map JSON file. [file='%1']", json_file);
+    NOTE(QString("Wrote %1").arg(image_file));
 }
 
 void DlgTilemap::on_btnClose_clicked()
@@ -308,21 +283,26 @@ void DlgTilemap::OnPaintScene(gfx::Painter& painter, double secs)
     gfx::FillRect(painter, img, *mMaterial);
 
     const bool show_grid = GetValue(mUI.chkGrid);
-    const unsigned tile_xoffset = GetValue(mUI.offsetX);
-    const unsigned tile_yoffset = GetValue(mUI.offsetY);
-    const unsigned tile_width  = GetValue(mUI.tileWidth);
-    const unsigned tile_height = GetValue(mUI.tileHeight);
-    const unsigned tile_padding = GetValue(mUI.padding);
+    const auto tilemap = ReadTilemapFromUI(mUI);
 
-    const unsigned tile_box_width = tile_width + 2 * tile_padding;
-    const unsigned tile_box_height = tile_height + 2 * tile_padding;
-
-    const auto max_rows = (mHeight-tile_yoffset) / tile_box_height;
-    const auto max_cols = (mWidth-tile_xoffset) / tile_box_width;
+    const auto max_rows = tilemap.GetNumTileRows(mHeight);
+    const auto max_cols = tilemap.GetNumTileCols(mWidth);
     const int mouse_posx = (mCurrentPoint.x() - mTrackingOffset.x() - xpos) / zoom;
     const int mouse_posy = (mCurrentPoint.y() - mTrackingOffset.y() - ypos) / zoom;
-    const int current_row = (mouse_posy-tile_yoffset) / tile_box_height;
-    const int current_col = (mouse_posx-tile_xoffset) / tile_box_width;
+
+    // figure out the tile under the mouse. when the mouse is in the
+    // spacing between tiles (or outside the grid) there's no current tile.
+    int current_row = -1;
+    int current_col = -1;
+    const int rel_x = mouse_posx - (int)tilemap.xoffset;
+    const int rel_y = mouse_posy - (int)tilemap.yoffset;
+    if (rel_x >= 0 && rel_y >= 0)
+    {
+        if ((rel_x % tilemap.GetTileBoxWidth()) < (int)tilemap.tile_width)
+            current_col = rel_x / tilemap.GetTileBoxWidth();
+        if ((rel_y % tilemap.GetTileBoxHeight()) < (int)tilemap.tile_height)
+            current_row = rel_y / tilemap.GetTileBoxHeight();
+    }
 
     const gfx::Color4f grid_color(gfx::Color::HotPink, 0.8);
 
@@ -330,18 +310,16 @@ void DlgTilemap::OnPaintScene(gfx::Painter& painter, double secs)
     {
         for (unsigned col=0; col<max_cols; ++col)
         {
-            const auto tile_index  = row * max_cols + col;
-
-            gfx::FRect tile(0.0f, 0.0f, tile_box_width*zoom, tile_box_height*zoom);
+            // the outline is the tile itself, not the tile plus spacing.
+            gfx::FRect tile(0.0f, 0.0f, tilemap.tile_width*zoom, tilemap.tile_height*zoom);
             tile.Translate(xpos, ypos);
             tile.Translate(mTrackingOffset.x(), mTrackingOffset.y());
-            tile.Translate(tile_xoffset * zoom, tile_yoffset * zoom);
-            tile.Translate(col * tile_box_width * zoom, row * tile_box_height * zoom);
+            tile.Translate(tilemap.GetTileXPos(col) * zoom, tilemap.GetTileYPos(row) * zoom);
             if (show_grid)
             {
                 gfx::DrawRectOutline(painter, tile, gfx::CreateMaterialFromColor(grid_color));
             }
-            if (row == current_row && col == current_col)
+            if ((int)row == current_row && (int)col == current_col)
             {
                 gfx::DrawRectOutline(painter, tile, gfx::CreateMaterialFromColor(gfx::Color::HotPink));
             }

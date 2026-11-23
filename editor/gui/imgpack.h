@@ -66,9 +66,51 @@ namespace gui
         struct Tilemap {
             unsigned tile_width  = 0;
             unsigned tile_height = 0;
+            // position of the first tile's top left pixel.
             unsigned xoffset = 0;
             unsigned yoffset = 0;
+            // gap in pixels between adjacent tiles.
+            unsigned xspacing = 0;
+            unsigned yspacing = 0;
+
+            unsigned GetTileBoxWidth() const
+            { return tile_width + xspacing; }
+            unsigned GetTileBoxHeight() const
+            { return tile_height + yspacing; }
+            unsigned GetTileXPos(unsigned col) const
+            { return xoffset + col * GetTileBoxWidth(); }
+            unsigned GetTileYPos(unsigned row) const
+            { return yoffset + row * GetTileBoxHeight(); }
+
+            unsigned GetNumTileCols(unsigned image_width) const noexcept
+            {
+                if (image_width < xoffset || !tile_width)
+                    return 0;
+                return (image_width - xoffset + xspacing) / GetTileBoxWidth();
+            }
+            unsigned GetNumTileRows(unsigned image_height) const
+            {
+                if (image_height < yoffset || !tile_height)
+                    return 0;
+                return (image_height - yoffset + yspacing) / GetTileBoxHeight();
+            }
         };
+
+        unsigned GetNumTileCols() const noexcept
+        {
+            if (!tilemap)
+                return 0;
+
+            return tilemap->GetNumTileCols(image_width);
+        }
+        unsigned GetNumTileRows() const
+        {
+            if (!tilemap)
+                return 0;
+
+            return tilemap->GetNumTileRows(image_height);
+        }
+
         std::optional<Tilemap> tilemap;
         std::vector<Image> images;
     };

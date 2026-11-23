@@ -229,14 +229,34 @@
            <item>
             <widget class="QLabel" name="label_8">
              <property name="text">
-              <string>Padding</string>
+              <string>Spacing X</string>
              </property>
             </widget>
            </item>
            <item>
-            <widget class="QSpinBox" name="padding">
+            <widget class="QSpinBox" name="spacingX">
              <property name="suffix">
               <string> px</string>
+             </property>
+             <property name="maximum">
+              <number>16384</number>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="label_13">
+             <property name="text">
+              <string>Spacing Y</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QSpinBox" name="spacingY">
+             <property name="suffix">
+              <string> px</string>
+             </property>
+             <property name="maximum">
+              <number>16384</number>
              </property>
             </widget>
            </item>
@@ -424,7 +444,8 @@
   <tabstop>offsetY</tabstop>
   <tabstop>tileWidth</tabstop>
   <tabstop>tileHeight</tabstop>
-  <tabstop>padding</tabstop>
+  <tabstop>spacingX</tabstop>
+  <tabstop>spacingY</tabstop>
   <tabstop>widget</tabstop>
   <tabstop>zoom</tabstop>
   <tabstop>cmbColorSpace</tabstop>

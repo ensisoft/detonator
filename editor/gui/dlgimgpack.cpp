@@ -38,6 +38,7 @@
 #include "editor/app/eventlog.h"
 #include "editor/app/packing.h"
 #include "editor/gui/dlgimgpack.h"
+#include "editor/gui/imgpack.h"
 #include "editor/gui/utility.h"
 
 // todo: checking for dupes ?
@@ -307,32 +308,10 @@ void DlgImgPack::on_imgName_textChanged(const QString& text)
 // static
 bool DlgImgPack::ReadJson(const QString& file, std::vector<SourceImage>* sources)
 {
-    QString err_str;
-    QFile::FileError err_val = QFile::FileError::NoError;
-    const auto& buff = app::ReadBinaryFile(file, &err_val, &err_str);
-    if (err_val != QFile::FileError::NoError)
-    {
-        ERROR("Failed to read file. [file='%1', error='%2']", file, err_str);
+    ImagePack pack;
+    if (!ReadImagePack(file, &pack))
         return false;
-    }
 
-    const auto* beg  = buff.data();
-    const auto* end  = buff.data() + buff.size();
-    const auto& json = nlohmann::json::parse(beg, end, nullptr, false);
-    if (json.is_discarded())
-    {
-        ERROR("Failed to parse JSON file. [file='%1']", file);
-        return false;
-    }
-
-    /*
-    std::string image_file;
-    if (!base::JsonReadSafe(json, "image_file", &image_file))
-    {
-        ERROR("Missing image_source property. [file='%1']", file);
-        return false;
-    }
-     */
     // the json should have something like "image.png"
     // and we're going to assume that the image is then in the
     // same folder as the JSON file.
@@ -343,90 +322,23 @@ bool DlgImgPack::ReadJson(const QString& file, std::vector<SourceImage>* sources
         return false;
     }
 
-
-    if (json.contains("images") && json["images"].is_array())
+    for (const auto& src : pack.images)
     {
-        for (const auto& img_json: json["images"].items())
-        {
-            const auto& obj = img_json.value();
-
-            DlgImgPack::SourceImage img;
-            img.sub_image = true;
-            img.file = image_source_file;
-            if (!base::JsonReadSafe(obj, "width", &img.width))
-                WARN("Image is missing 'width' attribute. [file='%1']", file);
-            if (!base::JsonReadSafe(obj, "height", &img.height))
-                WARN("Image is missing 'height' attribute. [file='%1']", file);
-            if (!base::JsonReadSafe(obj, "xpos", &img.xpos))
-                WARN("Image is missing 'xpos' attribute. [file='%1']", file);
-            if (!base::JsonReadSafe(obj, "ypos", &img.ypos))
-                WARN("Image is missing 'ypos' attribute. [file='%1']", file);
-
-            // optional
-            std::string name;
-            if (base::JsonReadSafe(obj, "name", &name))
-                img.name = app::FromUtf8(name);
-
-            std::string character;
-            if (base::JsonReadSafe(obj, "char", &character))
-                img.glyph = app::FromUtf8(character);
-
-            unsigned index = 0;
-            if (base::JsonReadSafe(obj, "index", &index))
-                img.index = index;
-
-            sources->push_back(std::move(img));
-        }
-    }
-    else
-    {
-        unsigned image_width  = 0;
-        unsigned image_height = 0;
-        unsigned tile_width  = 0;
-        unsigned tile_height = 0;
-        unsigned xoffset = 0;
-        unsigned yoffset = 0;
-        bool error = true;
-
-        // must have this data in order to split the source image into tiles.
-        if (!base::JsonReadSafe(json, "image_width", &image_width))
-            ERROR("Missing image_width property. [file='%1']", file);
-        else if (!base::JsonReadSafe(json, "image_height", &image_height))
-            ERROR("Missing image_height property. [file='%1']", file);
-        else if (!base::JsonReadSafe(json, "tile_width", &tile_width))
-            ERROR("Missing tile_width property. [file='%1']", file);
-        else if (!base::JsonReadSafe(json, "tile_height", &tile_height))
-            ERROR("Missing tile_height property. [file='%1']", file);
-        else if (!base::JsonReadSafe(json, "xoffset", &xoffset))
-            ERROR("Missing xoffset property.[file='%1']", file);
-        else if (!base::JsonReadSafe(json, "yoffset", &yoffset))
-            ERROR("Missing yoffset property. [file='%1']", file);
-        else error = false;
-        if (error) return false;
-
-        const auto max_rows = (image_height - yoffset) / tile_height;
-        const auto max_cols = (image_width - xoffset) / tile_width;
-        for (unsigned row=0; row<max_rows; ++row)
-        {
-            for (unsigned col=0; col<max_cols; ++col)
-            {
-                const auto index = row * max_cols + col;
-                const auto tile_xpos = xoffset + col * tile_width;
-                const auto tile_ypos = yoffset + row * tile_height;
-
-                SourceImage img;
-                img.sub_image = true;
-                img.width  = tile_width;
-                img.height = tile_height;
-                img.xpos   = tile_xpos;
-                img.ypos   = tile_ypos;
-                sources->push_back(std::move(img));
-            }
-        }
+        SourceImage img;
+        img.sub_image = true;
+        img.file   = image_source_file;
+        img.name   = src.name;
+        img.glyph  = src.character;
+        img.width  = src.width;
+        img.height = src.height;
+        img.xpos   = src.xpos;
+        img.ypos   = src.ypos;
+        img.index  = src.index;
+        sources->push_back(std::move(img));
     }
 
     // finally, sort based on the image index.
-    std::sort(std::begin(*sources), std::end(*sources), [&](const auto& a, const auto& b) {
+    std::stable_sort(std::begin(*sources), std::end(*sources), [&](const auto& a, const auto& b) {
         return a.index < b.index;
     });
 
