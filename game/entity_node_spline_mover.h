@@ -70,7 +70,9 @@ namespace game
         };
 
         enum class Flags {
-            Enabled
+            Enabled,
+            FlipDrawableHorizontallyOnDirectionChange,
+            FlipDrawableVerticallyOnDirectionChange
         };
 
         using CatmullRomFunction = SplineCatmullRomFunction;

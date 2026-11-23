@@ -1233,6 +1233,14 @@ void EntityClass::UpdateRuntimes(double game_time, double dt)
                     event.node_name  = node->GetClassName();
                     event.displacement = result.displacement;
                     entity->QueueEventFromRuntime(std::move(event));
+
+                    if (auto* draw = node->GetDrawable())
+                    {
+                        if (mover->TestFlag(SplineMover::Flags::FlipDrawableHorizontallyOnDirectionChange))
+                            draw->FlipFlag(DrawableItem::Flags::FlipHorizontally);
+                        if (mover->TestFlag(SplineMover::Flags::FlipDrawableVerticallyOnDirectionChange))
+                            draw->FlipFlag(DrawableItem::Flags::FlipVertically);
+                    }
                 }
                 if (result.state == SplineMover::TransformResult::State::Complete)
                 {

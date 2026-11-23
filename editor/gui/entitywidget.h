@@ -306,6 +306,8 @@ namespace gui
         void on_splineSpeed_valueChanged(double value);
         void on_splineAcceleration_valueChanged(double value);
         void on_splineFlagEnabled_stateChanged(int);
+        void on_splineFlagFlipHorizontal_stateChanged(int);
+        void on_splineFlagFlipVertical_stateChanged(int);
         void on_meshEffectType_currentIndexChanged(int);
         void on_meshEffectShape_currentIndexChanged(int);
         void on_shardIterations_valueChanged(int);

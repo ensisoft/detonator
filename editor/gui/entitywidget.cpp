@@ -4555,6 +4555,16 @@ void EntityWidget::on_splineFlagEnabled_stateChanged(int)
     UpdateCurrentNodeProperties();
 }
 
+void EntityWidget::on_splineFlagFlipHorizontal_stateChanged(int)
+{
+    UpdateCurrentNodeProperties();
+}
+
+void EntityWidget::on_splineFlagFlipVertical_stateChanged(int)
+{
+    UpdateCurrentNodeProperties();
+}
+
 void EntityWidget::on_meshEffectType_currentIndexChanged(int)
 {
     UpdateCurrentNodeProperties();
@@ -6283,6 +6293,8 @@ void EntityWidget::DisplayCurrentNodeProperties()
     SetValue(mUI.splineSpeed, 0.0f);
     SetValue(mUI.splineAcceleration, 0.0f);
     SetValue(mUI.splineFlagEnabled, false);
+    SetValue(mUI.splineFlagFlipHorizontal, false);
+    SetValue(mUI.splineFlagFlipVertical, false);
 
     SetValue(mUI.tfIntegrator, game::LinearMoverClass::Integrator::Euler);
     SetValue(mUI.tfVelocity, glm::vec2(0.0f, 0.0f));
@@ -6549,6 +6561,8 @@ void EntityWidget::DisplayCurrentNodeProperties()
             SetValue(mUI.splineSpeed, mover->GetSpeed());
             SetValue(mUI.splineAcceleration, mover->GetAcceleration());
             SetValue(mUI.splineFlagEnabled, mover->IsEnabled());
+            SetValue(mUI.splineFlagFlipHorizontal, mover->TestFlag(game::SplineMoverClass::Flags::FlipDrawableHorizontallyOnDirectionChange));
+            SetValue(mUI.splineFlagFlipVertical, mover->TestFlag(game::SplineMoverClass::Flags::FlipDrawableVerticallyOnDirectionChange));
             mSplineModel->SetSplineCurve(curve);
         }
 
@@ -6788,6 +6802,10 @@ void EntityWidget::UpdateCurrentNodeProperties()
         mover->SetSpeed(GetValue(mUI.splineSpeed));
         mover->SetAcceleration(GetValue(mUI.splineAcceleration));
         mover->SetFlag(game::SplineMoverClass::Flags::Enabled, GetValue(mUI.splineFlagEnabled));
+        mover->SetFlag(game::SplineMoverClass::Flags::FlipDrawableHorizontallyOnDirectionChange,
+            GetValue(mUI.splineFlagFlipHorizontal));
+        mover->SetFlag(game::SplineMoverClass::Flags::FlipDrawableVerticallyOnDirectionChange,
+            GetValue(mUI.splineFlagFlipVertical));
     }
 
     if (auto* light = node->GetBasicLight())

@@ -479,6 +479,13 @@ void Entity::Update(float dt, std::vector<Event>* events)
                         event.displacement = result.displacement;
                         events->emplace_back(std::move(event));
                     }
+                    if (auto* draw = node.GetDrawable())
+                    {
+                        if (mover->TestFlag(SplineMover::Flags::FlipDrawableHorizontallyOnDirectionChange))
+                            draw->FlipFlag(DrawableItem::Flags::FlipHorizontally);
+                        if (mover->TestFlag(SplineMover::Flags::FlipDrawableVerticallyOnDirectionChange))
+                            draw->FlipFlag(DrawableItem::Flags::FlipVertically);
+                    }
                 }
                 if (result.state == SplineMover::TransformResult::State::Complete)
                 {

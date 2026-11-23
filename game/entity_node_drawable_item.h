@@ -146,6 +146,8 @@ namespace game
         { return mDepth; }
         bool TestFlag(Flags flag) const noexcept
         { return mBitFlags.test(flag); }
+        void FlipFlag(Flags flag) noexcept
+        { mBitFlags.flip(flag); }
         auto GetRenderTranslation() const noexcept
         { return mRenderTranslation; }
         auto GetRenderRotation() const noexcept
@@ -292,6 +294,8 @@ namespace game
         { return mInstanceRotator; }
         auto GetRenderTranslation() const noexcept
         { return mInstanceOffset; }
+        void FlipFlag(Flags flag) noexcept
+        { mInstanceFlags.flip(flag); }
         bool TestFlag(Flags flag) const noexcept
         { return mInstanceFlags.test(flag); }
         bool IsVisible() const noexcept
