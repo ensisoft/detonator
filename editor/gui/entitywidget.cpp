@@ -7365,6 +7365,16 @@ end
 function OnTimer(%1, timer, jitter)
 end
 
+-- Called when an entity mover (linear, spline) mover changes state or
+-- completes its movement.
+-- current known event names:
+-- 'change-direction', posted when the mover changes direction at an endpoint.
+-- 'complete', posted when the movement is complete.
+-- node_name is the name of the node that has the mover attachment.
+-- position is the normalized position along the curve
+function OnMover(%1, event_name, node_name, position)
+end
+
 -- Called on posted entity events. Events can be posted on particular entities
 -- by calling entity:PostEvent. Unlike game.GameEvents game.EntityEvent are
 -- entity specific and only ever delivered to a single entity (the receiver).

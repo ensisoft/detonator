@@ -1180,7 +1180,16 @@ void LuaRuntime::OnSceneEvent(const std::vector<game::Scene::Event>& events)
 {
     for (const auto& event : events)
     {
-        if (const auto* ptr = std::get_if<game::Scene::EntityTimerEvent>(&event))
+        if (const auto* ptr = std::get_if<game::Scene::EntityMoverEvent>(&event))
+        {
+            auto* entity = ptr->entity;
+
+            if (auto* env = GetTypeEnv(entity->GetClass()))
+            {
+                CallLua(*env, "OnMover", entity, ptr->event.event_name, ptr->event.node_name, ptr->event.displacement);
+            }
+        }
+        else if (const auto* ptr = std::get_if<game::Scene::EntityTimerEvent>(&event))
         {
             auto* entity = ptr->entity;
             if (mSceneEnv)

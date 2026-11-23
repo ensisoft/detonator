@@ -200,14 +200,29 @@ namespace game
 
         void Initialize(const Curve* curve);
 
+        struct TransformResult {
+            enum class State {
+                Nothing, Active, Complete
+            };
+            State state = State::Nothing;
+            bool change_direction = false;
+            // normalized distance along the path.
+            float displacement = 0.0f;
+        };
+
         template<typename TargetObject>
-        void TransformObject(float dt, TargetObject& object)
+        TransformResult TransformObject(float dt, TargetObject& object)
         {
             const auto has_curve_function = mCurve;
             if (!has_curve_function || mPathComplete || !IsEnabled())
-                return;
+                return {};
 
             const auto iteration_mode = mClass->GetIterationMode();
+
+            const auto direction = mDirection;
+            const auto displacement = mDisplacement;
+
+            auto transform_state = TransformResult::State::Active;
 
             // integrate, euler
             mSpeed += (mAcceleration * dt);
@@ -215,6 +230,13 @@ namespace game
 
             if (iteration_mode == IterationMode::Once)
             {
+                // if the step we take gets us from before the end to the end
+                // then we're complete
+                if (displacement < mPathLength && mDisplacement >= mPathLength)
+                {
+                    transform_state = TransformResult::State::Complete;
+                    mPathComplete = true;
+                }
                 mDisplacement = math::clamp(0.0f, mPathLength, mDisplacement);
             }
             else if (iteration_mode == IterationMode::PingPong)
@@ -278,7 +300,30 @@ namespace game
                 // as-is. this code branch is for posterity only
             }
             else BUG("Bug on spline rotation mode.");
+
+            TransformResult result;
+            result.state = transform_state;
+            result.change_direction = direction != mDirection;
+            result.displacement = mDisplacement / mPathLength;
+            return result;
         }
+
+        // Get the current direction along the path,
+        // value is 1.0f when traveling towards the end and -1.0f
+        // when traveling towards the start.
+        auto GetCurrentDirection() const noexcept
+        { return mDirection; }
+
+        // Displacement in game units along the path.
+        auto GetCurrentDisplacement() const noexcept
+        { return mDisplacement; }
+
+        // Get the path length in game units.
+        auto GetPathLength() const noexcept
+        { return mPathLength; }
+
+        auto IsComplete() const noexcept
+        { return mPathComplete; }
 
         void SetAcceleration(float acceleration) noexcept
         { mAcceleration = acceleration; }

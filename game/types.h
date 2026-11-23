@@ -100,6 +100,12 @@ namespace game
         std::string animation_name;
     };
 
+    struct EntityMoverEvent {
+        std::string node_name;
+        std::string event_name;
+        float displacement = 0.0f;
+    };
+
     struct EntityTimerEvent {
         std::string name;
         float jitter = 0.0f;

@@ -710,7 +710,14 @@ void Scene::Update(float dt, std::vector<Event>* events)
         entity->Update(dt, events ? &entity_events : nullptr);
         for (auto& entity_event : entity_events)
         {
-            if (auto* ptr = std::get_if<Entity::TimerEvent>(&entity_event))
+            if (auto* ptr = std::get_if<Entity::MoverEvent>(&entity_event))
+            {
+                EntityMoverEvent mover_event;
+                mover_event.entity = entity.get();
+                mover_event.event  = std::move(*ptr);
+                events->emplace_back(std::move(mover_event));
+            }
+            else if (auto* ptr = std::get_if<Entity::TimerEvent>(&entity_event))
             {
                 EntityTimerEvent timer_event;
                 timer_event.entity = entity.get();

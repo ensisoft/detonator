@@ -1472,6 +1472,7 @@ void unit_test_entity_node_spline_mover()
 
         game::SplineMoverClass spline;
         spline.SetSpeed(100.0f); // 100 u/s
+        spline.SetIterationMode(game::SplineMoverClass::IterationMode::Once);
 
         game::EntityNodeClass node_class;
         node_class.SetSplineMover(spline);
@@ -1497,6 +1498,10 @@ void unit_test_entity_node_spline_mover()
         mover->TransformObject(1.0f, node);
         TEST_REQUIRE(math::equals(node.GetTranslation().x, 200.0f, 1.0f));
         TEST_REQUIRE(node.GetTranslation().y == 0.0f);
+
+        const auto ret = mover->TransformObject(2.0f, node);
+        TEST_REQUIRE(math::equals(node.GetTranslation().x, 400.0f, 1.0f));
+        TEST_REQUIRE(ret.state == game::SplineMover::TransformResult::State::Complete);
     }
 }
 

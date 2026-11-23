@@ -27,9 +27,9 @@
 #include "game/timeline_animation.h"
 #include "game/timeline_property_animator.h"
 #include "game/scriptvar.h"
+#include "game/entity.h"
 #include "game/entity_class.h"
-
-#include "entity_node_drawable_item.h"
+#include "game/entity_node_drawable_item.h"
 #include "game/entity_state_controller.h"
 #include "game/entity_node.h"
 #include "game/entity_node_fixture.h"
@@ -1224,7 +1224,25 @@ void EntityClass::UpdateRuntimes(double game_time, double dt)
             }
             if (auto* mover = node->GetSplineMover())
             {
-                mover->TransformObject(static_cast<float>(dt), *transform);
+                const auto result = mover->TransformObject(static_cast<float>(dt), *transform);
+                if (result.change_direction)
+                {
+                    auto* entity = node->GetEntity();
+                    Entity::MoverEvent event;
+                    event.event_name = "change-direction";
+                    event.node_name  = node->GetClassName();
+                    event.displacement = result.displacement;
+                    entity->QueueEventFromRuntime(std::move(event));
+                }
+                if (result.state == SplineMover::TransformResult::State::Complete)
+                {
+                    auto* entity = node->GetEntity();
+                    Entity::MoverEvent event;
+                    event.event_name = "complete";
+                    event.node_name  = node->GetClassName();
+                    event.displacement = result.displacement;
+                    entity->QueueEventFromRuntime(std::move(event));
+                }
             }
         }
     }

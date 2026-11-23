@@ -446,7 +446,9 @@ void Entity::Update(float dt, std::vector<Event>* events)
     {
         for (auto& event: mEvents)
         {
-            events->emplace_back(std::move(event));
+            std::visit([events](const auto& event) {
+                events->push_back(event);
+            }, event);
         }
     }
     mEvents.clear();
@@ -464,7 +466,31 @@ void Entity::Update(float dt, std::vector<Event>* events)
             }
             if (auto* mover = node.GetSplineMover())
             {
-                mover->TransformObject(static_cast<float>(dt), node);
+                // if you update this, remember to change the EntityClass::UpdateRuntime
+                // as well which handles the same thing in packaged game runtime.
+                const auto result = mover->TransformObject(static_cast<float>(dt), node);
+                if (result.change_direction)
+                {
+                    if (events)
+                    {
+                        MoverEvent event;
+                        event.event_name = "change-direction";
+                        event.node_name  = node.GetClassName();
+                        event.displacement = result.displacement;
+                        events->emplace_back(std::move(event));
+                    }
+                }
+                if (result.state == SplineMover::TransformResult::State::Complete)
+                {
+                    if (events)
+                    {
+                        MoverEvent event;
+                        event.event_name = "complete";
+                        event.node_name  = node.GetClassName();
+                        event.displacement = result.displacement;
+                        events->emplace_back(std::move(event));
+                    }
+                }
             }
         }
     }

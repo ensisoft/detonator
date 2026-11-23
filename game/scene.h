@@ -208,8 +208,12 @@ namespace game
             Entity* entity = nullptr;
             Entity::AnimationEvent event;
         };
+        struct EntityMoverEvent {
+            Entity* entity = nullptr;
+            Entity::MoverEvent event;
+        };
 
-        using Event = std::variant<EntityTimerEvent,
+        using Event = std::variant<EntityTimerEvent, EntityMoverEvent,
                 EntityEventPostedEvent, EntityAnimationEvent>;
 
         void Update(float dt, std::vector<Event>* events = nullptr);

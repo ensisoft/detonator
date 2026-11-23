@@ -137,9 +137,11 @@ namespace game
         using PostedEventValue = game::EntityPostedEventValue;
         using PostedEvent      = game::EntityPostedEvent;
         using TimerEvent       = game::EntityTimerEvent;
+        using MoverEvent       = game::EntityMoverEvent;
         using AnimationEvent   = game::AnimationEvent;
 
-        using Event = std::variant<TimerEvent, PostedEvent, AnimationEvent>;
+        using Event = std::variant<TimerEvent, PostedEvent,
+            MoverEvent, AnimationEvent>;
 
         // Construct a new entity with the initial state based
         // on the entity class object's state.
@@ -430,6 +432,12 @@ namespace game
 
         Entity& operator=(const Entity&) = delete;
     private:
+        void QueueEventFromRuntime(MoverEvent&& event)
+        {
+            mEvents.emplace_back(std::move(event));
+        }
+    private:
+        friend class EntityClass;
         // the class object.
         std::shared_ptr<const EntityClass> mClass;
         // The entity instance id.
@@ -484,7 +492,8 @@ namespace game
             double when = 0.0f;
         };
         std::vector<Timer> mTimers;
-        std::vector<PostedEvent> mEvents;
+        using QueuedEvent = std::variant<PostedEvent, MoverEvent>;
+        std::vector<QueuedEvent> mEvents;
 
     };
 
