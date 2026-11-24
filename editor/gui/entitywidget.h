@@ -387,7 +387,7 @@ namespace gui
         void RebuildCombos();
         void RebuildCombosInternal();
         void UpdateDeletedResourceReferences();
-        void SelectTile();
+        bool SelectTile();
         void UpdateGizmos();
         bool CanApplyGizmo() const;
         std::unique_ptr<MouseTool> StartCurveTool(const MouseEvent& mickey, game::EntityNodeClass* node);

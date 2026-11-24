@@ -5974,7 +5974,8 @@ void EntityWidget::MouseDoubleClick(QMouseEvent* event)
 
     if (auto* drawable = hitnode->GetDrawable())
     {
-        on_btnSelectMaterial_clicked();
+        if (!SelectTile())
+            on_btnSelectMaterial_clicked();
     }
     else if (auto* text = hitnode->GetTextItem())
     {
@@ -6930,19 +6931,19 @@ void EntityWidget::RebuildCombosInternal()
     SetList(mUI.fxBody, bodies);
 }
 
-void EntityWidget::SelectTile()
+bool EntityWidget::SelectTile()
 {
     auto* node = GetCurrentNode();
     if (!node)
-        return;
+        return false;
 
     auto* drawable = node->GetDrawable();
     if (!drawable)
-        return;
+        return false;
 
     const auto& material = mState.workspace->FindMaterialClassById(drawable->GetMaterialId());
     if (!material || material->GetType() != gfx::MaterialClass::Type::Tilemap)
-        return;
+        return false;
 
     DlgTileChooser dlg(this, material);
     if (const auto* ptr = drawable->GetMaterialParamValue<float>("kTileIndex"))
@@ -6957,6 +6958,7 @@ void EntityWidget::SelectTile()
         mUI.widget->activateWindow();
         mUI.widget->setFocus();
     });
+    return true;
 }
 
 void EntityWidget::UpdateGizmos()
