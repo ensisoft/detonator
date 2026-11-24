@@ -807,7 +807,6 @@ void DlgImgView::on_btnPackTiles_clicked()
     }
 
     QString filter;
-    QString filename;
     if (mUI.tilePackerFormat->currentText() == "JGP")
         filter = "Images (*.jpg)";
     else if (mUI.tilePackerFormat->currentText() == "PNG")
@@ -815,9 +814,9 @@ void DlgImgView::on_btnPackTiles_clicked()
     else if (mUI.tilePackerFormat->currentText() == "BMP")
         filter = "Images (*.bmp)";
 
-    filename = mLastTileWriteFile;
-    if (filename.isEmpty())
-        filename = "tilemap" + mUI.tilePackerFormat->currentText().toLower();
+    const auto filename = mLastTileWriteFile.isEmpty()
+                              ? "tilemap." + mUI.tilePackerFormat->currentText().toLower()
+                              : mLastTileWriteFile;
 
     const auto& file = QFileDialog::getSaveFileName(this,
         tr("Select Save File"), filename, filter);
