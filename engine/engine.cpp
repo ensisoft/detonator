@@ -49,6 +49,7 @@
 #include "graphics/resource.h"
 #include "graphics/material.h"
 #include "graphics/material_instance.h"
+#include "graphics/material_class_api.h"
 #include "graphics/utility.h"
 #include "graphics/simple_shape.h"
 #include "graphics/texture_bitmap_buffer_source.h"
@@ -75,7 +76,8 @@ size_t GetEngineLogoDataSize();
 
 namespace
 {
-// we'll do this dynamically in loading screen.
+
+const gfx::Color4f LoadingScreenAccentColor(148, 150, 156);
 unsigned LogoWidth  = 0;
 unsigned LogoHeight = 0;
 
@@ -263,15 +265,18 @@ public:
         if (png.IsValid())
         {
             auto texture_source = std::make_unique<gfx::TextureBitmapBufferSource>();
-            texture_source->SetBitmap(png.AsBitmap<gfx::Pixel_RGBA>());
+            // the logo image is an alpha mask. The pixel values are the coverage
+            // and the color comes from the material's base color.
+            texture_source->SetBitmap(png.AsBitmap<gfx::Pixel_A>());
             texture_source->SetColorSpace(gfx::TextureSource::ColorSpace::sRGB);
             texture_source->SetName("Detonator Logo");
 
-            gfx::MaterialClass logo(gfx::MaterialClass::Type::Texture);
+            gfx::TextureMaterialClass logo;
             logo.SetSurfaceType(gfx::MaterialClass::SurfaceType::Transparent);
+            logo.SetBaseColor(LoadingScreenAccentColor);
             logo.SetTexture(std::move(texture_source));
 
-            state->logo = gfx::CreateMaterialInstance(logo);
+            state->logo = gfx::CreateMaterialInstance(logo.GetClass());
             LogoWidth  = png.GetWidth();
             LogoHeight = png.GetHeight();
         }
@@ -448,13 +453,13 @@ public:
             text_rect.Resize(logo_rect.GetWidth(), 50.0f);
             text_rect.Translate(logo_rect.GetPosition());
             text_rect.Translate(0.0f, logo_rect.GetHeight());
+            text_rect.Translate(0.0f, 90.0f);
 
             const float done = float(index) / float(last);
 
             gfx::FillRect(painter, text_rect, gfx::Color::Black);
             gfx::DrawTextRect(painter,  base::FormatString("Loading ... %1%\n%2", int(done * 100.0f), klass.name),
-                              my_screen->font, 22, text_rect,
-                              gfx::Color::Silver,
+                              my_screen->font, 16, text_rect, LoadingScreenAccentColor,
                               gfx::TextAlign::AlignVCenter | gfx::TextAlign::AlignHCenter);
 
             gfx::FRect loader_rect_outline;
@@ -463,7 +468,7 @@ public:
             loader_rect_outline.Translate(0.0f, logo_rect.GetHeight());
             loader_rect_outline.Translate(0.0f, text_rect.GetHeight());
             loader_rect_outline.Translate(0.0f, 10.0f);
-            gfx::DrawRectOutline(painter, loader_rect_outline, gfx::Color::Silver);
+            gfx::DrawRectOutline(painter, loader_rect_outline, LoadingScreenAccentColor);
 
             gfx::FRect loader_rect_fill;
             loader_rect_fill.Resize((logo_rect.GetWidth()-4.0f) * done, 20.0f-4.0f);
@@ -472,7 +477,7 @@ public:
             loader_rect_fill.Translate(0.0f, text_rect.GetHeight());
             loader_rect_fill.Translate(0.0f, 10.0f);
             loader_rect_fill.Translate(2.0f, 2.0f);
-            gfx::FillRect(painter, loader_rect_fill, gfx::Color::Silver);
+            gfx::FillRect(painter, loader_rect_fill, LoadingScreenAccentColor);
         }
         // todo: use this informatino somewhere
         if (pc.HasErrors())
