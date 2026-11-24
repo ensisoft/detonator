@@ -50,12 +50,6 @@ namespace gui
 
     private slots:
         void on_widgetColor_colorChanged(const QColor& color);
-        void on_tileWidth_valueChanged(int);
-        void on_tileHeight_valueChanged(int);
-        void on_offsetX_valueChanged(int);
-        void on_offsetY_valueChanged(int);
-        void on_spacingX_valueChanged(int);
-        void on_spacingY_valueChanged(int);
         void on_btnSelectImage_clicked();
         void on_btnExport_clicked();
         void on_btnClose_clicked();

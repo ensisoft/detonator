@@ -47,12 +47,15 @@ namespace {
 ImagePack::Tilemap ReadTilemapFromUI(const Ui::DlgTilemap& ui)
 {
     ImagePack::Tilemap map;
-    map.tile_width  = GetValue(ui.tileWidth);
-    map.tile_height = GetValue(ui.tileHeight);
-    map.xoffset     = GetValue(ui.offsetX);
-    map.yoffset     = GetValue(ui.offsetY);
-    map.xspacing    = GetValue(ui.spacingX);
-    map.yspacing    = GetValue(ui.spacingY);
+    const glm::ivec2 tile_size    = GetValue(ui.tileSize);
+    const glm::ivec2 tile_offset  = GetValue(ui.tileOffset);
+    const glm::ivec2 tile_spacing = GetValue(ui.tileSpacing);
+    map.tile_width  = tile_size.x;
+    map.tile_height = tile_size.y;
+    map.xoffset     = tile_offset.x;
+    map.yoffset     = tile_offset.y;
+    map.xspacing    = tile_spacing.x;
+    map.yspacing    = tile_spacing.y;
     return map;
 }
 } // namespace
@@ -86,6 +89,9 @@ DlgTilemap::DlgTilemap(QWidget* parent) : QDialog(parent)
     PopulateFromEnum<gfx::MaterialClass::MagTextureFilter>(mUI.cmbMagFilter);
     SetEnabled(mUI.btnExport, false);
     SetValue(mUI.zoom, 1.0f);
+    SetValue(mUI.tileOffset,  glm::ivec2(0, 0));
+    SetValue(mUI.tileSize,    glm::ivec2(32, 32));
+    SetValue(mUI.tileSpacing, glm::ivec2(0, 0));
     SetValue(mUI.cmbColorSpace, gfx::TextureFileSource::ColorSpace::sRGB);
 }
 
@@ -141,38 +147,14 @@ void DlgTilemap::LoadImage(const QString& file)
         return;
 
     const auto& tilemap = pack.tilemap.value();
-    SetValue(mUI.offsetX, tilemap.xoffset);
-    SetValue(mUI.offsetY, tilemap.yoffset);
-    SetValue(mUI.tileWidth, tilemap.tile_width);
-    SetValue(mUI.tileHeight, tilemap.tile_height);
-    SetValue(mUI.spacingX, tilemap.xspacing);
-    SetValue(mUI.spacingY, tilemap.yspacing);
+    SetValue(mUI.tileOffset,  glm::ivec2(tilemap.xoffset,   tilemap.yoffset));
+    SetValue(mUI.tileSize,    glm::ivec2(tilemap.tile_width, tilemap.tile_height));
+    SetValue(mUI.tileSpacing, glm::ivec2(tilemap.xspacing,  tilemap.yspacing));
 }
 
 void DlgTilemap::on_widgetColor_colorChanged(const QColor& color)
 {
     mUI.widget->SetClearColor(ToGfx(color));
-}
-
-void DlgTilemap::on_tileWidth_valueChanged(int)
-{
-}
-void DlgTilemap::on_tileHeight_valueChanged(int)
-{
-}
-
-void DlgTilemap::on_offsetX_valueChanged(int)
-{
-}
-void DlgTilemap::on_offsetY_valueChanged(int)
-{
-}
-
-void DlgTilemap::on_spacingX_valueChanged(int)
-{
-}
-void DlgTilemap::on_spacingY_valueChanged(int)
-{
 }
 
 void DlgTilemap::on_btnSelectImage_clicked()
@@ -361,16 +343,23 @@ bool DlgTilemap::OnKeyPress(QKeyEvent* event)
     const auto key   = event->key();
     const auto shift = event->modifiers() & Qt::ShiftModifier;
 
-    if (shift && (key == Qt::Key_Up))
-        Decrement(mUI.offsetY, 1);
-    else if (shift && (key == Qt::Key_Down))
-        Increment(mUI.offsetY, 1);
-    else if (shift && (key == Qt::Key_Left))
-        Decrement(mUI.offsetX, 1);
-    else if (shift && (key == Qt::Key_Right))
-        Increment(mUI.offsetX, 1);
+    if (!shift)
+        return false;
+
+    // nudge the position of the first tile by one pixel.
+    glm::ivec2 offset = GetValue(mUI.tileOffset);
+    if (key == Qt::Key_Up)
+        offset.y -= 1;
+    else if (key == Qt::Key_Down)
+        offset.y += 1;
+    else if (key == Qt::Key_Left)
+        offset.x -= 1;
+    else if (key == Qt::Key_Right)
+        offset.x += 1;
     else return false;
 
+    // the widget clamps the value to its min/max range.
+    SetValue(mUI.tileOffset, offset);
     return true;
 }
 
