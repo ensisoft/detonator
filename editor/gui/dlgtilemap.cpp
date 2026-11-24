@@ -176,7 +176,7 @@ void DlgTilemap::on_btnExport_clicked()
     json_file.remove(image_file_info.suffix());
     json_file.append("json");
     json_file = QFileDialog::getSaveFileName(this,
-        tr("Select Save File"), json_file, ".json");
+        tr("Select Save File"), json_file, "*.json");
     if (json_file.isEmpty())
         return;
 

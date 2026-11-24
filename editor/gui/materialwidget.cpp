@@ -160,6 +160,18 @@ MaterialWidget::MaterialWidget(app::Workspace* workspace)
     }
 
     {
+        // the built-in particle alpha masks.
+        QMenu* menu = new QMenu(this);
+        for (const auto& particle : ListParticles())
+        {
+            QAction* action = menu->addAction(particle.icon, particle.name);
+            action->setData(QString(particle.id));
+        }
+        connect(menu, &QMenu::triggered, this, &MaterialWidget::ParticleMaskSelected);
+        mUI.btnSelectParticleMask->setMenu(menu);
+    }
+
+    {
         QMenu* menu = new QMenu(this);
         menu->addAction(mUI.actionCreateShader);
         menu->addAction(mUI.actionSelectShader);
@@ -1024,6 +1036,80 @@ void MaterialWidget::on_btnResetTextureMap_clicked()
         map->SetNumTextures(0);
         ShowTextureMapProperties();
     }
+}
+
+void MaterialWidget::ParticleMaskSelected(QAction* action)
+{
+    auto* source = GetSelectedTextureSrc();
+    auto* file_source = dynamic_cast<gfx::TextureFileSource*>(source);
+    if (file_source == nullptr)
+        return;
+
+    const auto& new_uri = action->data().toString();
+    const QFileInfo old_info(app::FromUtf8(file_source->GetFilename()));
+    const QFileInfo new_info(new_uri);
+
+    // keep the name in sync if it's still the one derived from the old file.
+    if (source->GetName() == app::ToUtf8(old_info.baseName()))
+        source->SetName(app::ToUtf8(new_info.baseName()));
+
+    file_source->SetFileName(app::ToUtf8(new_uri));
+
+    ShowTextureSrcProperties();
+    mDefaultsPossible = false;
+}
+
+void MaterialWidget::on_btnBrowseTextureFile_clicked()
+{
+    auto* source = GetSelectedTextureSrc();
+    auto* file_source = dynamic_cast<gfx::TextureFileSource*>(source);
+    if (file_source == nullptr)
+        return;
+
+    const QFileInfo old_info(mWorkspace->MapFileToFilesystem(file_source->GetFilename()));
+
+    const auto& file = QFileDialog::getOpenFileName(this,
+        tr("Select Image File"), old_info.dir().path(),
+        tr("Images (*.png *.jpg *.jpeg)"));
+    if (file.isEmpty())
+        return;
+
+    const QFileInfo new_info(file);
+
+    // if the name of the source is still the name that was derived from
+    // the old file name then keep the name in sync with the new file.
+    if (source->GetName() == app::ToUtf8(old_info.baseName()))
+        source->SetName(app::ToUtf8(new_info.baseName()));
+
+    file_source->SetFileName(mWorkspace->MapFileToWorkspace(new_info.absoluteFilePath()));
+
+    // if this is a tilemap material with a single texture then the tilesheet
+    // JSON (if any) next to the image describes the tile layout.
+    if (mMaterial->GetType() == gfx::MaterialClass::Type::Tilemap &&
+        mMaterial->GetNumTextureMaps() == 1 &&
+        mMaterial->GetTextureMap(0)->GetNumTextures() == 1)
+    {
+        const auto& json_file = app::FindImageJsonFile(file);
+        if (!json_file.isEmpty())
+        {
+            ImagePack pack;
+            if (ReadImagePack(json_file, &pack) && pack.tilemap.has_value())
+            {
+                const auto& map = pack.tilemap.value();
+                const gfx::TilemapMaterialClass tilemap(*mMaterial);
+                tilemap.SetTileSize(glm::vec2(map.tile_width, map.tile_height));
+                tilemap.SetTileOffset(glm::vec2(map.xoffset, map.yoffset));
+                tilemap.SetTileSpacing(glm::vec2(map.xspacing, map.yspacing));
+                INFO("Updated tilemap material from tilesheet JSON. [material='%1', json='%2']",
+                     mMaterial->GetName(), json_file);
+            }
+            else WARN("Tilesheet JSON doesn't have tilemap information. [json='%1']", json_file);
+        }
+        ShowMaterialProperties();
+    }
+
+    ShowTextureSrcProperties();
+    mDefaultsPossible = false;
 }
 
 void MaterialWidget::on_btnEditTexture_clicked()
@@ -2946,6 +3032,9 @@ void MaterialWidget::ShowTextureSrcProperties()
     SetValue(mUI.textureHeight,       QString(""));
     SetValue(mUI.textureDepth,        QString(""));
     SetImage(mUI.texturePreview,      QPixmap(":texture.png"));
+    SetEnabled(mUI.btnBrowseTextureFile, false);
+    SetEnabled(mUI.btnSelectParticleMask, false);
+    SetVisible(mUI.btnSelectParticleMask, false);
     SetEnabled(mUI.chkAllowPacking,   false);
     SetEnabled(mUI.chkAllowResizing,  false);
     SetEnabled(mUI.chkPreMulAlpha,    false);
@@ -2983,6 +3072,12 @@ void MaterialWidget::ShowTextureSrcProperties()
     if (const auto* ptr = dynamic_cast<const gfx::TextureFileSource*>(source))
     {
         SetValue(mUI.textureSourceFile, ptr->GetFilename());
+        SetEnabled(mUI.btnBrowseTextureFile, true);
+        if (mMaterial->GetType() == gfx::MaterialClass::Type::Particle2D)
+        {
+            SetEnabled(mUI.btnSelectParticleMask, true);
+            SetVisible(mUI.btnSelectParticleMask, true);
+        }
         SetValue(mUI.cmbColorSpace,     ptr->GetColorSpace());
         SetValue(mUI.chkAllowPacking,   ptr->TestFlag(gfx::TextureFileSource::Flags::AllowPacking));
         SetValue(mUI.chkAllowResizing,  ptr->TestFlag(gfx::TextureFileSource::Flags::AllowResizing));
@@ -3498,7 +3593,17 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
             map->SetTextureSource(5, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-6.png"));
             map->SetTextureSource(6, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-7.png"));
             map->SetTextureSource(7, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-8.png"));
-            mUI.textureMapWidget->SetSelectedTextureMapId(map->GetId());
+
+            map->GetTextureSource(0)->SetName("Frame 1");
+            map->GetTextureSource(1)->SetName("Frame 2");
+            map->GetTextureSource(2)->SetName("Frame 3");
+            map->GetTextureSource(3)->SetName("Frame 4");
+            map->GetTextureSource(4)->SetName("Frame 5");
+            map->GetTextureSource(5)->SetName("Frame 6");
+            map->GetTextureSource(6)->SetName("Frame 7");
+            map->GetTextureSource(7)->SetName("Frame 8");
+
+            mUI.textureMapWidget->SetSelectedTextureSrcId(map->GetTextureSource(0)->GetId());
 
             mMaterial->SetBlendFrames(false);
             mMaterial->SetSurfaceType(gfx::MaterialClass::SurfaceType::Opaque);
@@ -3506,6 +3611,8 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
             mMaterial->SetUniform<gfx::kBaseColor>(gfx::Color::White);
             mMaterial->SetActiveTextureMap(map->GetId());
             mMaterial->SetTextureMap(0, std::move(map));
+
+
         }
         else if (type == gfx::MaterialClass::Type::Texture)
         {
@@ -3518,7 +3625,8 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
             map->SetType(gfx::TextureMap::Type::Texture2D);
             map->SetNumTextures(1);
             map->SetTextureSource(0, gfx::LoadTextureFromFile("app://textures/materials/texture/background.png"));
-            mUI.textureMapWidget->SetSelectedTextureMapId(map->GetId());
+            map->GetTextureSource(0)->SetName("Background");
+            mUI.textureMapWidget->SetSelectedTextureSrcId(map->GetTextureSource(0)->GetId());
 
             mMaterial->SetSurfaceType(gfx::MaterialClass::SurfaceType::Opaque);
             mMaterial->SetActiveTextureMap(map->GetId());
@@ -3537,7 +3645,8 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
             map->SetType(gfx::TextureMap::Type::Texture2D);
             map->SetNumTextures(1);
             map->SetTextureSource(0, gfx::LoadTextureFromFile("app://textures/materials/tilesheet/forest/tiles_2048_256x256.png"));
-            mUI.textureMapWidget->SetSelectedTextureMapId(map->GetId());
+            map->GetTextureSource(0)->SetName("Forest tiles");
+            mUI.textureMapWidget->SetSelectedTextureSrcId(map->GetTextureSource(0)->GetId());
 
             const gfx::TilemapMaterialClass tilemap(*mMaterial);
             tilemap.SetTileSize(glm::vec2 { 256.0f, 256.0f });
@@ -3583,6 +3692,7 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
 
             SetValue(mUI.cmbModel, ListItemId("_cube"));
             SetValue(mUI.cmbScene, PreviewScene::BasicShading);
+            mUI.textureMapWidget->SetSelectedTextureSrcId(mMaterial->GetTextureMap(0)->GetTextureSource(0)->GetId());
         }
         else if (type == gfx::MaterialClass::Type::Particle2D)
         {
@@ -3595,7 +3705,8 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
             map->SetSamplerName("kMask");
             map->SetNumTextures(1);
             map->SetTextureSource(0, gfx::LoadTextureFromFile("app://textures/particles/symbol_02.png"));
-            mUI.textureMapWidget->SetSelectedTextureMapId(map->GetId());
+            map->GetTextureSource(0)->SetName("Particle Mask");
+            mUI.textureMapWidget->SetSelectedTextureSrcId(map->GetTextureSource(0)->GetId());
 
             mMaterial->SetUniform<gfx::kParticleStartColor>(gfx::Color::Red);
             mMaterial->SetUniform<gfx::kParticleMidColor>(gfx::Color::Green);
@@ -3615,6 +3726,7 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
 
         ShowMaterialProperties();
         ShowTextureMapProperties();
+        ShowTextureSrcProperties();
         mDefaultsPossible = false;
         return;
     }

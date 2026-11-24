@@ -44,6 +44,9 @@ DlgSvgView::DlgSvgView(QWidget* parent) : QDialog(parent)
 {
     mUI.setupUi(this);
     SetVisible(mUI.chkRasterAspect, false);
+    // disable json for now, it's not needed
+    SetVisible(mUI.chkJson, false);
+    SetValue(mUI.chkJson, false);
 }
 
 void DlgSvgView::on_btnClose_clicked()
@@ -113,6 +116,7 @@ void DlgSvgView::on_btnSelectImage_clicked()
 
     mElements = items;
     mViewAspect = (float)view_box.width() / (float)view_box.height();
+    mLastOpenFile = file;
 }
 
 void DlgSvgView::on_chkShowBackground_stateChanged(int)
@@ -209,15 +213,17 @@ void DlgSvgView::on_btnHalveCanvasSize_clicked()
 
 void DlgSvgView::on_btnSaveAs_clicked()
 {
-    QString filter;
-    if (mUI.cmbFormat->currentText() == "JPG")
-        filter = "Images (*.jpg)";
-    else if (mUI.cmbFormat->currentText() == "PNG")
-        filter = "Images (*.png)";
-    else if (mUI.cmbFormat->currentText() == "BMP")
-        filter = "Images (*.bmp)";
+    const auto extension = mUI.cmbFormat->currentText().toLower();
+    const auto filter = QString("Images (*.%1)").arg(extension);
 
     QString filename = mLastSaveFile;
+    if (filename.isEmpty())
+    {
+        const QFileInfo info(mLastOpenFile);
+        filename = app::JoinPath(info.absolutePath(),
+            info.baseName() + "." + extension);
+    }
+
     filename = QFileDialog::getSaveFileName(this,
         tr("Select Save File"), filename, filter);
     if (filename.isEmpty())

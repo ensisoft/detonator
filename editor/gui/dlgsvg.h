@@ -64,6 +64,7 @@ namespace gui
         bool mClosed = false;
         QStringList mElements;
         QString mLastSaveFile;
+        QString mLastOpenFile;
         float mViewAspect = 1.0f;
     };
 

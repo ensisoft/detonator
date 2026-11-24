@@ -106,6 +106,7 @@ namespace gui
         void on_btnAddTextureMap_clicked();
         void on_btnResetTextureMap_clicked();
         void on_btnEditTexture_clicked();
+        void on_btnBrowseTextureFile_clicked();
         void on_btnSelectTextureRect_clicked();
         void on_textureMapWidget_SelectionChanged();
         void on_textureMapWidget_CustomContextMenuRequested(const QPoint&);
@@ -169,6 +170,7 @@ namespace gui
         void AddNewTextureSrcFromFile();
         void AddNewTextureSrcFromText();
         void AddNewTextureSrcFromBitmap();
+        void ParticleMaskSelected(QAction* action);
         void UniformValueChanged(const Uniform* uniform);
         void ShaderFileChanged();
         void ResourceUpdated(const app::Resource* resource);
