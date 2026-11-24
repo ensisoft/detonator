@@ -4715,6 +4715,11 @@ void MainWindow::ExecuteClaudeScript(float dt)
         else if (const auto* p = std::get_if<app::ClaudeScript::CloseAllResources>(cmd))
         {
             CloseWorkspaceWindows();
+            // The tabs are gone but nothing else has updated the main window. Do what
+            // closing the last tab by hand does: update the window menu and switch
+            // from the empty tab widget to the help page that has the wallpaper.
+            UpdateWindowMenu();
+            ShowHelpWidget();
         }
         else if (std::get_if<app::ClaudeScript::Play>(cmd))
         {
