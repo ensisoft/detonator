@@ -6052,7 +6052,7 @@ bool EntityWidget::KeyPress(QKeyEvent* event)
         return true;
 
     const auto key = event->key();
-    const auto shift= event->modifiers() & Qt::Key_Shift;
+    const auto shift= event->modifiers() & Qt::ShiftModifier;
 
     switch (key)
     {
