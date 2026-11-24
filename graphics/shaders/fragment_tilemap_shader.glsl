@@ -90,7 +90,7 @@ void FragmentShaderMain() {
     vec2 tile_texture_margin   = oversampling_margin / texture_size;
 
     vec2 tile_map_size = texture_box_size - tile_texture_offset;
-    vec2 tile_map_dims = tile_map_size / tile_texture_box_size; // rows and cols
+    vec2 tile_map_dims = (tile_map_size + tile_texture_padding) / tile_texture_box_size; // rows and cols
 
     int tile_index = int(GetTileIndex());
     int tile_cols = int(round(tile_map_dims.x));

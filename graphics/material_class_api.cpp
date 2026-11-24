@@ -60,14 +60,14 @@ size_t TilemapMaterialClass::GetTileCount() const noexcept
     const auto bitmap_height = tilemap->GetHeight();
 
     const auto [tile_width, tile_height] = GetTileSizeU();
-    const auto [padding_x,  padding_y] = GetTileSpacingU();
+    const auto [spacing_x,  spacing_y] = GetTileSpacingU();
     const auto [offset_x, offset_y] = GetTileOffsetU();
 
-    const auto tile_box_width = tile_width + padding_x;
-    const auto tile_box_height = tile_height + padding_y;
+    const auto tile_box_width = tile_width + spacing_x;
+    const auto tile_box_height = tile_height + spacing_y;
 
-    const auto tile_grid_width = bitmap_width - offset_x;
-    const auto tile_grid_height = bitmap_height - offset_y;
+    const auto tile_grid_width = bitmap_width - offset_x + spacing_x;
+    const auto tile_grid_height = bitmap_height - offset_y + spacing_y;
 
     const auto num_cols = tile_grid_width  / tile_box_width;
     const auto num_rows = tile_grid_height / tile_box_height;
@@ -86,17 +86,17 @@ std::shared_ptr<const IBitmap> TilemapMaterialClass::ExtractTile(size_t index) c
     const auto bitmap_height = tilemap->GetHeight();
 
     const auto [tile_width, tile_height] = GetTileSizeU();
-    const auto [padding_x,  padding_y] = GetTileSpacingU();
+    const auto [spacing_x,  spacing_y] = GetTileSpacingU();
     const auto [offset_x, offset_y] = GetTileOffsetU();
 
-    const auto tile_box_width = tile_width + padding_x;
-    const auto tile_box_height = tile_height + padding_y;
+    const auto tile_box_width = tile_width + spacing_x;
+    const auto tile_box_height = tile_height + spacing_y;
 
     if (offset_x > bitmap_width || offset_y > bitmap_height)
         return nullptr;
 
-    const auto tile_grid_width = bitmap_width - offset_x;
-    const auto tile_grid_height = bitmap_height - offset_y;
+    const auto tile_grid_width = bitmap_width - offset_x + spacing_x;
+    const auto tile_grid_height = bitmap_height - offset_y + spacing_y;
 
     const auto num_cols = tile_grid_width  / tile_box_width;
     const auto num_rows = tile_grid_height / tile_box_height;

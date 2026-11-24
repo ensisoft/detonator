@@ -24,8 +24,82 @@
 #include "data/json.h"
 #include "graphics/types.h"
 #include "graphics/material.h"
+#include "graphics/bitmap.h"
 #include "graphics/material_class.h"
+#include "graphics/material_class_api.h"
+#include "graphics/texture_bitmap_buffer_source.h"
 #include "graphics/texture_file_source.h"
+
+namespace {
+// Build a tilesheet bitmap where each tile has a unique solid color
+// and everything else (offset, spacing, trailing pixels) is transparent
+// black. Returns the tilemap material class that uses the sheet as texture.
+gfx::TilemapMaterialClass MakeTilesheet(unsigned image_width, unsigned image_height,
+                                        unsigned tile_width, unsigned tile_height,
+                                        unsigned offset_x, unsigned offset_y,
+                                        unsigned spacing_x, unsigned spacing_y,
+                                        unsigned num_cols, unsigned num_rows)
+{
+    gfx::RgbaBitmap bitmap(image_width, image_height);
+    bitmap.Fill(gfx::Pixel_RGBA(0, 0, 0, 0));
+    for (unsigned row=0; row<num_rows; ++row)
+    {
+        for (unsigned col=0; col<num_cols; ++col)
+        {
+            const auto x = offset_x + col * (tile_width + spacing_x);
+            const auto y = offset_y + row * (tile_height + spacing_y);
+            bitmap.Fill(gfx::URect(x, y, tile_width, tile_height),
+                        gfx::Pixel_RGBA(10 + col * 20, 10 + row * 50, 200));
+        }
+    }
+    TEST_REQUIRE(offset_x + (num_cols-1) * (tile_width + spacing_x) + tile_width <= image_width);
+    TEST_REQUIRE(offset_y + (num_rows-1) * (tile_height + spacing_y) + tile_height <= image_height);
+
+    gfx::TextureMap2D map;
+    map.SetNumTextures(1);
+    map.SetTextureSource(0, std::make_unique<gfx::TextureBitmapBufferSource>(std::move(bitmap)));
+    map.SetSamplerName("kTexture");
+    map.SetName("Tilemap");
+
+    gfx::TilemapMaterialClass tilemap;
+    tilemap.SetNumTextureMaps(1);
+    tilemap.SetTextureMap(0, map);
+    tilemap.SetTileSize(glm::vec2(tile_width, tile_height));
+    tilemap.SetTileOffset(glm::vec2(offset_x, offset_y));
+    tilemap.SetTileSpacing(glm::vec2(spacing_x, spacing_y));
+    return tilemap;
+}
+
+void CheckTilesheet(const gfx::TilemapMaterialClass& tilemap,
+                    unsigned tile_width, unsigned tile_height,
+                    unsigned num_cols, unsigned num_rows)
+{
+    // the last tile on the last row/col must be counted.
+    TEST_REQUIRE(tilemap.GetTileCount() == num_cols * num_rows);
+
+    for (unsigned row=0; row<num_rows; ++row)
+    {
+        for (unsigned col=0; col<num_cols; ++col)
+        {
+            const auto index = row * num_cols + col;
+            const auto tile = tilemap.ExtractTile(index);
+            TEST_REQUIRE(tile != nullptr);
+            TEST_REQUIRE(tile->GetWidth() == tile_width);
+            TEST_REQUIRE(tile->GetHeight() == tile_height);
+
+            // the tile is a solid color, check every pixel to make sure
+            // that no spacing/offset/neighboring tile pixels were extracted.
+            const auto* pixels = static_cast<const gfx::Pixel_RGBA*>(tile->GetDataPtr());
+            const gfx::Pixel_RGBA expected(10 + col * 20, 10 + row * 50, 200);
+            for (unsigned i=0; i<tile_width * tile_height; ++i)
+                TEST_REQUIRE(pixels[i] == expected);
+        }
+    }
+    // one past the last tile doesn't exist.
+    TEST_REQUIRE(tilemap.ExtractTile(num_cols * num_rows) == nullptr);
+}
+
+} // namespace
 
 void unit_test_maps()
 {
@@ -260,11 +334,62 @@ void unit_test_material_class()
     }
 }
 
+
+
+// The number of tiles must be computed by taking into account that the
+// last tile on a row/column doesn't have a spacing gap after it. I.e. the
+// tile grid size is (image size - offset + spacing) / (tile size + spacing)
+void unit_test_tilemap_tilecount_bug()
+{
+    TEST_CASE(test::Type::Feature)
+
+    constexpr auto tile_size = 16u;
+
+    // last tile is flush with the right and bottom image edges.
+    // 4 cols, 2 rows: width  = 2 + 4*16 + 3*4 = 78
+    //                 height = 2 + 2*16 + 1*4 = 38
+    {
+        const auto tilemap = MakeTilesheet(78, 38, tile_size, tile_size, 2, 2, 4, 4, 4, 2);
+        CheckTilesheet(tilemap, tile_size, tile_size, 4, 2);
+    }
+
+    // symmetric padding of 2 around each tile (the legacy layout migrated
+    // to offset=padding, spacing=2*padding). One row/col of padding trails
+    // the last tile.
+    // width = 4 * (16 + 4) = 80, height = 2 * (16 + 4) = 40
+    {
+        const auto tilemap = MakeTilesheet(80, 40, tile_size, tile_size, 2, 2, 4, 4, 4, 2);
+        CheckTilesheet(tilemap, tile_size, tile_size, 4, 2);
+    }
+
+    // first tile at 0,0 with a gap between tiles, no margins at all.
+    // width = 3*16 + 2*3 = 54, height = 3*16 + 2*3 = 54
+    {
+        const auto tilemap = MakeTilesheet(54, 54, tile_size, tile_size, 0, 0, 3, 3, 3, 3);
+        CheckTilesheet(tilemap, tile_size, tile_size, 3, 3);
+    }
+
+    // different spacing/offset on x and y.
+    // width = 5 + 3*16 + 2*2 = 57, height = 1 + 2*16 + 1*7 = 40
+    {
+        const auto tilemap = MakeTilesheet(57, 40, tile_size, tile_size, 5, 1, 2, 7, 3, 2);
+        CheckTilesheet(tilemap, tile_size, tile_size, 3, 2);
+    }
+
+    // no spacing at all must keep working.
+    {
+        const auto tilemap = MakeTilesheet(64, 32, tile_size, tile_size, 0, 0, 0, 0, 4, 2);
+        CheckTilesheet(tilemap, tile_size, tile_size, 4, 2);
+    }
+}
+
+
 EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
     unit_test_maps();
     unit_test_material_class();
+    unit_test_tilemap_tilecount_bug();
     return 0;
 }
 ) // TEST_MAIN
