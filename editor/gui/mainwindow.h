@@ -193,6 +193,7 @@ namespace gui
         void on_btnDemoUI_clicked();
         void on_btnDemoDerp_clicked();
         void on_btnDemoCharacter_clicked();
+        void on_btnDemoChemin_clicked();
         void on_btnMaterial_clicked();
         void on_btnParticle_clicked();
         void on_btnShape_clicked();

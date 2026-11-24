@@ -1,0 +1,446 @@
+{
+    "9rLObtnRf1": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "BankerEnt00001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "BankerLoseGraph1": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "BankerWinGraph01": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "BannerEnt001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "BetPileEnt0001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "BetPileScr001": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "CardEntity01": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true,
+        "problem": "Missing dependency 'CardScript001'"
+    },
+    "CardGlowEnt0001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "CardScript001": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "CashScript001": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "CashStackEnt001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "CgBackdrop1": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgBanker0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgCardGlow0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgFelt0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgFeltAnim1": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgFrame000001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgGold0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgHelpPanel1": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgLogo0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgLose0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgMoney00001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgMoneyPart001": {
+        "__tag_list": [
+        ],
+        "__version": 2,
+        "is-valid": true,
+        "local_emitter_h": 0.04,
+        "local_emitter_w": 1,
+        "local_emitter_x": 0,
+        "local_emitter_y": 0,
+        "material": "CgMoney00001",
+        "transform_height": 500,
+        "transform_rotation": 0,
+        "transform_width": 500,
+        "transform_xpos": 0,
+        "transform_ypos": 0
+    },
+    "CgNote0000001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgPanel001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgPortFade0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgPunto00001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgShadow01": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgSmoke000001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgSmokePart001": {
+        "__tag_list": [
+        ],
+        "__version": 2,
+        "is-valid": true,
+        "local_emitter_h": 1,
+        "local_emitter_w": 1,
+        "local_emitter_x": 0,
+        "local_emitter_y": 0,
+        "material": "CgSmoke000001",
+        "transform_height": 18,
+        "transform_rotation": 0,
+        "transform_width": 16,
+        "transform_xpos": 0,
+        "transform_ypos": 0
+    },
+    "CgWin00001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgWood0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CgZone0001": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "CharScript001": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "CreditEnt0001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "FancyLabelEnt01": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "FrameEnt000001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "HelpEnt00001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "comment_HelpBody0001": "",
+        "comment_HelpBorder01": "",
+        "comment_HelpFoot0001": "",
+        "comment_HelpPanel001": "",
+        "comment_HelpRoot0001": "",
+        "comment_HelpTitle001": "",
+        "is-valid": true
+    },
+    "HintEnt00001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "LabelEntity01": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "MoneyEnt00001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "NoteEnt0000001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true,
+        "problem": "Missing dependency 'NoteFlightScr01'"
+    },
+    "NoteFlightScr01": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "PortFadeEnt0001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "PuntoEnt000001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "ShoeEntity001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "TableScene01": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "TableTop001": {
+        "__tag_list": [
+        ],
+        "__version": 3,
+        "is-valid": true
+    },
+    "X719JhWqd2": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "Xg0GdRiaQU": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "is-valid": true
+    },
+    "i2jYjYk0H7": {
+        "__tag_list": [
+        ],
+        "__version": 6,
+        "is-valid": true
+    },
+    "project": {
+        "application_identifier": "GZMTIPzV058D",
+        "application_library_lin": "app://libGameEngine.so",
+        "application_library_wasm": "app://html5/GameEngine.wasm",
+        "application_library_win": "app://GameEngine.dll",
+        "application_name": "chemin",
+        "application_version": "",
+        "audio_buffer_size": 20,
+        "audio_channels": "Stereo",
+        "audio_sample_rate": 44100,
+        "audio_sample_type": "Float32",
+        "canvas_fs_strategy": "SoftFullScreen",
+        "canvas_height": 768,
+        "canvas_mode": "FullScreen",
+        "canvas_width": 1024,
+        "clear_color": "4281486692",
+        "command_line_arguments": "",
+        "config_srgb": true,
+        "debug_draw": false,
+        "debug_font": "",
+        "debug_print_fps": false,
+        "debug_show_fps": false,
+        "debug_show_msg": false,
+        "default_mag_filter": "Linear",
+        "default_min_filter": "Trilinear",
+        "desktop_audio_io_strategy": "Automatic",
+        "enable_audio_pcm_caching": false,
+        "enable_physics": true,
+        "game_home": "${game-home}-dev",
+        "game_script": "ws://lua/game.lua",
+        "game_viewport_height": 768,
+        "game_viewport_width": 1024,
+        "grab_mouse": false,
+        "html5_developer_ui": false,
+        "html5_pointer_lock": false,
+        "loading_screen_font": "app://fonts/ethnocentric rg.otf",
+        "logging_debug": false,
+        "logging_error": false,
+        "logging_info": false,
+        "logging_warn": false,
+        "mouse_pointer_drawable": "_arrow_cursor",
+        "mouse_pointer_hotspot": {
+            "x": 0,
+            "y": 0
+        },
+        "mouse_pointer_material": "_HotPink",
+        "mouse_pointer_size": {
+            "x": 20,
+            "y": 20
+        },
+        "mouse_pointer_units": "Pixels",
+        "mouse_pointer_visible": false,
+        "multisample_sample_count": 4,
+        "num_position_iterations": 3,
+        "num_velocity_iterations": 8,
+        "phys_gravity_x": 0,
+        "phys_gravity_y": 10,
+        "phys_scale_x": 100,
+        "phys_scale_y": 100,
+        "preview_entity_script": "app://scripts/preview/entity.lua",
+        "preview_scene_script": "app://scripts/preview/scene.lua",
+        "preview_ui_script": "app://scripts/preview/ui.lua",
+        "save_window_geometry": false,
+        "ticks_per_second": 1,
+        "updates_per_second": 60,
+        "use_gamehost_process": true,
+        "wasm_audio_io_strategy": "Automatic",
+        "webgl_antialias": true,
+        "webgl_power_preference": "HighPerf",
+        "window_can_resize": true,
+        "window_cursor": false,
+        "window_has_border": true,
+        "window_height": 768,
+        "window_mode": "Windowed",
+        "window_vsync": false,
+        "window_width": 1024,
+        "working_folder": "${workspace}"
+    },
+    "workspace": {
+        "packing_param_combine_textures": true,
+        "packing_param_copy_html5": 1,
+        "packing_param_copy_native": 1,
+        "packing_param_delete_prev": true,
+        "packing_param_generate_html5": true,
+        "packing_param_generate_html5_filesys": true,
+        "packing_param_max_tex_height": "1024",
+        "packing_param_max_tex_width": "1024",
+        "packing_param_output_dir": "ws://dist",
+        "packing_param_pack_height": "1024",
+        "packing_param_pack_width": "1024",
+        "packing_param_resize_large_textures": true,
+        "packing_param_tex_padding": 2,
+        "packing_param_write_config": true,
+        "packing_param_write_content": true
+    },
+    "yEAepQtkwp": {
+        "__tag_list": [
+        ],
+        "__version": 1,
+        "elem_3SaHHUxfsM_pos_x": 1,
+        "elem_3SaHHUxfsM_pos_y": 1,
+        "is-valid": true,
+        "mapping_count": 0
+    }
+}

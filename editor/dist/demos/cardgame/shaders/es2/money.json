@@ -1,0 +1,12 @@
+{
+  "uniforms": [
+  ],
+  "maps": [
+     {
+        "type": "Texture2D",
+        "name": "kTexture",
+        "rect": "kTextureRect",
+        "desc": "Money Atlas"
+     }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "color_space": "sRGB",
+  "image_file": "playingCards.png",
+  "image_height": 790,
+  "image_width": 2090,
+  "json_version": 1,
+  "made_with_app": "DETONATOR 2D",
+  "made_with_ver": "rel-???",
+  "mag_filter": "Nearest",
+  "min_filter": "Nearest",
+  "padding": 0,
+  "power_of_two": false,
+  "premulalpha_blend": false,
+  "premultiply_alpha": false,
+  "tile_height": 190,
+  "tile_width": 140,
+  "xoffset": 0,
+  "xspacing": 10,
+  "yoffset": 0,
+  "yspacing": 10
+}

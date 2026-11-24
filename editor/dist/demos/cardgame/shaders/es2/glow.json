@@ -1,0 +1,30 @@
+{
+  "uniforms": [
+     {
+        "type": "Color",
+        "name": "kGlowColor",
+        "desc": "Glow Color",
+        "value": {"r":0.0, "g":0.0, "b":0.0, "a":0.45}
+     },
+     {
+        "type": "Float",
+        "name": "kShape",
+        "desc": "Shape (2 = ellipse, 4 = rounded rectangle)",
+        "value": 2.0
+     },
+     {
+        "type": "Float",
+        "name": "kPlateau",
+        "desc": "Even Area (0 = none, 0.4 = wide)",
+        "value": 0.0
+     },
+     {
+        "type": "Float",
+        "name": "kCenterY",
+        "desc": "Strongest At (0 = top, 1 = bottom)",
+        "value": 0.25
+     }
+  ],
+  "maps": [
+  ]
+}

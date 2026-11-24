@@ -2587,6 +2587,10 @@ void MainWindow::on_btnDemoCharacter_clicked()
 {
     LoadDemoWorkspace("demos/character");
 }
+void MainWindow::on_btnDemoChemin_clicked()
+{
+    LoadDemoWorkspace("demos/cardgame");
+}
 
 void MainWindow::on_btnMaterial_clicked()
 {

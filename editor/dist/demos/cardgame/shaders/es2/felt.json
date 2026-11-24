@@ -1,0 +1,36 @@
+{
+  "uniforms": [
+     {
+        "type": "Color",
+        "name": "kFeltColor",
+        "desc": "Lit Cloth Color",
+        "value": {"r":0.16, "g":0.60, "b":0.34, "a":1.0}
+     },
+     {
+        "type": "Color",
+        "name": "kEdgeColor",
+        "desc": "Shadow Cloth Color",
+        "value": {"r":0.03, "g":0.18, "b":0.09, "a":1.0}
+     },
+     {
+        "type": "Float",
+        "name": "kTitleFade",
+        "desc": "Title Fade (0 = visible, 1 = gone)",
+        "value": 0.0
+     },
+     {
+        "type": "Float",
+        "name": "kLightSpeed",
+        "desc": "Light Speed",
+        "value": 1.0
+     }
+  ],
+  "maps": [
+     {
+        "type": "Texture2D",
+        "name": "kMask",
+        "rect": "kMaskRect",
+        "desc": "Lettering Mask"
+     }
+  ]
+}
