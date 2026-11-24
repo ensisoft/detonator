@@ -107,6 +107,14 @@ void GraphClass::Preload(const Loader& loader, const PreloadParams& params) cons
             continue;
 
         auto source = CreateElement(element);
+        if (!source)
+        {
+            // required element arguments are missing or invalid in the
+            // resource data. nothing to preload, the problem is reported
+            // when someone tries to play the graph.
+            WARN("Failed to create audio element for preloading. [element='%1', graph='%2']", element.name, mName);
+            continue;
+        }
         auto* file = static_cast<FileSource*>(source.get());
 
         const auto* file_caching = GetOptionalArg<bool>(element.args, "file_caching", element.name);
