@@ -479,8 +479,8 @@ public:
         tilemap.SetTextureMagFilter(gfx::MaterialClass::MagTextureFilter::Linear);
         tilemap.SetTextureMinFilter(gfx::MaterialClass::MinTextureFilter::Trilinear);
         tilemap.SetTileSize(glm::vec2(128.0f, 128.0f));
-        tilemap.SetTilePadding(glm::vec2(2.0f, 2.0f));
-        tilemap.SetTileOffset(glm::vec2(0.0f, 0.0f));
+        tilemap.SetTileSpacing(glm::vec2(4.0f, 4.0f));
+        tilemap.SetTileOffset(glm::vec2(2.0f, 2.0f));
         mTileset = gfx::CreateMaterialInstance(tilemap);
     }
     void Render(gfx::Painter& painter) override
@@ -609,7 +609,8 @@ public:
             klass.SetTextureMagFilter(gfx::MaterialClass::MagTextureFilter::Nearest);
             klass.SetTextureMinFilter(gfx::MaterialClass::MinTextureFilter::Nearest);
             klass.SetTileSize(glm::vec2(64.0f, 64.0f));
-            klass.SetTilePadding(glm::vec2(2.0f, 2.0f));
+            klass.SetTileOffset(glm::vec2(2.0f, 2.0f));
+            klass.SetTileSpacing(glm::vec2(4.0f, 4.0f));
             mTileSet64x64Padding2x2 = gfx::CreateMaterialInstance(klass);
         }
     }

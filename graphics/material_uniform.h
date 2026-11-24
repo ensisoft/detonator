@@ -38,9 +38,9 @@ namespace gfx {
         static constexpr const char* const uniform_name = "kTileOffset";
         static constexpr glm::vec2 default_value = {0.0f, 0.0f};
     };
-    struct kTilePadding {
+    struct kTileSpacing {
         using T = glm::vec2;
-        static constexpr const char* const uniform_name = "kTilePadding";
+        static constexpr const char* const uniform_name = "kTileSpacing";
         static constexpr glm::vec2 default_value = {0.0f, 0.0f};
     };
     struct kAlphaCutoff {

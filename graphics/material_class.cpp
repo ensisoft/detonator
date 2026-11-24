@@ -172,7 +172,7 @@ size_t MaterialClass::GetShaderHash() const
         {
             hash = base::hash_combine(hash, GetUniformValue<kBaseColor>());
             hash = base::hash_combine(hash, GetUniformValue<kAlphaCutoff>());
-            hash = base::hash_combine(hash, GetUniformValue<kTilePadding>());
+            hash = base::hash_combine(hash, GetUniformValue<kTileSpacing>());
             hash = base::hash_combine(hash, GetUniformValue<kTileOffset>());
             hash = base::hash_combine(hash, GetUniformValue<kTileSize>());
             hash = base::hash_combine(hash, mSurfaceType);
@@ -261,7 +261,7 @@ std::size_t MaterialClass::GetHash() const noexcept
     if (mType == Type::Tilemap)
     {
         hash = base::hash_combine(hash, GetUniformValue<kTileSize>());
-        hash = base::hash_combine(hash, GetUniformValue<kTilePadding>());
+        hash = base::hash_combine(hash, GetUniformValue<kTileSpacing>());
         hash = base::hash_combine(hash, GetUniformValue<kTileOffset>());
     }
 
@@ -424,7 +424,7 @@ ShaderSource MaterialClass::GetShader(const State& state, const Device& device) 
             {
                 source.FoldUniform("kTileSize",        GetUniformValue<kTileSize>());
                 source.FoldUniform("kTileOffset",      GetUniformValue<kTileOffset>());
-                source.FoldUniform("kTilePadding",     GetUniformValue<kTilePadding>());
+                source.FoldUniform("kTileSpacing",     GetUniformValue<kTileSpacing>());
             }
 
             if (mType == Type::Particle2D)
@@ -842,6 +842,25 @@ bool MaterialClass::FromJson(const data::Reader& data, unsigned flags)
         mUniforms[std::move(name)] = std::move(uniform);
     }
 
+    if (mType == Type::Tilemap)
+    {
+        // migrating from uniform tile padding to "tile spacing" that just
+        // essentially the empty gap vertically and horizontally to get to
+        // the next tile
+        if (const auto* tile_padding = base::SafeFind(mUniforms, "kTilePadding"))
+        {
+            if (const auto* tile_padding_value = std::get_if<glm::vec2>(tile_padding))
+            {
+                auto tile_offset = GetUniformValue<kTileOffset>();
+                tile_offset += (*tile_padding_value);
+                SetUniform<kTileOffset>(tile_offset);
+                SetUniform<kTileSpacing>(*tile_padding_value * 2.0f);
+            }
+            mUniforms.erase("kTilePadding");
+            DEBUG("Migrated tilemap 'kTilePadding' to 'kTileSpacing'. [name='%1']", mName);
+        }
+    }
+
     // this migration here is duplicate (there's also a migration in the
     // editor resource system) exists to simplify the preset particle
     // migration since those don't use the editor's resource system.
@@ -975,7 +994,7 @@ void MaterialClass::BeginPacking(TexturePacker* packer) const
             {
                 // since we're using absolute sizes for the tile specification the
                 // texture cannot change or then the absolute dimensions must also change
-                // (kTileOffset, kTileSize, kTilePadding).
+                // (kTileOffset, kTileSize, kTileSpacing).
                 // Or then we disable the texture resizing for now.
                 packer->SetTextureFlag(handle, TexturePacker::TextureFlags::AllowedToResize, false);
             }
@@ -1664,7 +1683,7 @@ bool MaterialClass::ApplyTilemapDynamicState(const State& state, Device& device,
         SetUniform("kAlphaCutoff",       state.uniforms, GetUniformValue<kAlphaCutoff>(), program);
         SetUniform("kTileSize",          state.uniforms, GetUniformValue<kTileSize>(),    program);
         SetUniform("kTileOffset",        state.uniforms, GetUniformValue<kTileOffset>(),  program);
-        SetUniform("kTilePadding",       state.uniforms, GetUniformValue<kTilePadding>(), program);
+        SetUniform("kTileSpacing",       state.uniforms, GetUniformValue<kTileSpacing>(), program);
     }
 
     if (state.draw_category == DrawCategory::Basic)

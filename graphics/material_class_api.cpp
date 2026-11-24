@@ -60,11 +60,11 @@ size_t TilemapMaterialClass::GetTileCount() const noexcept
     const auto bitmap_height = tilemap->GetHeight();
 
     const auto [tile_width, tile_height] = GetTileSizeU();
-    const auto [padding_x,  padding_y] = GetTilePaddingU();
+    const auto [padding_x,  padding_y] = GetTileSpacingU();
     const auto [offset_x, offset_y] = GetTileOffsetU();
 
-    const auto tile_box_width = tile_width + 2*padding_x;
-    const auto tile_box_height = tile_height + 2*padding_y;
+    const auto tile_box_width = tile_width + padding_x;
+    const auto tile_box_height = tile_height + padding_y;
 
     const auto tile_grid_width = bitmap_width - offset_x;
     const auto tile_grid_height = bitmap_height - offset_y;
@@ -86,11 +86,11 @@ std::shared_ptr<const IBitmap> TilemapMaterialClass::ExtractTile(size_t index) c
     const auto bitmap_height = tilemap->GetHeight();
 
     const auto [tile_width, tile_height] = GetTileSizeU();
-    const auto [padding_x,  padding_y] = GetTilePaddingU();
+    const auto [padding_x,  padding_y] = GetTileSpacingU();
     const auto [offset_x, offset_y] = GetTileOffsetU();
 
-    const auto tile_box_width = tile_width + 2*padding_x;
-    const auto tile_box_height = tile_height + 2*padding_y;
+    const auto tile_box_width = tile_width + padding_x;
+    const auto tile_box_height = tile_height + padding_y;
 
     if (offset_x > bitmap_width || offset_y > bitmap_height)
         return nullptr;
@@ -111,8 +111,8 @@ std::shared_ptr<const IBitmap> TilemapMaterialClass::ExtractTile(size_t index) c
     ASSERT(tile_row < num_rows);
     ASSERT(tile_col < num_cols);
 
-    const auto x = offset_x + tile_col * tile_box_width + padding_x;
-    const auto y = offset_y + tile_row * tile_box_height + padding_y;
+    const auto x = offset_x + tile_col * tile_box_width;
+    const auto y = offset_y + tile_row * tile_box_height;
     const auto end_x = x + tile_width;
     const auto end_y = y + tile_height;
 

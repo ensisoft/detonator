@@ -46,7 +46,7 @@ uniform vec2 kTileSize;
 uniform vec2 kTileOffset;
 
 // The extra space in pixels around each tile.
-uniform vec2 kTilePadding;
+uniform vec2 kTileSpacing;
 
 // @varyings
 // Incoming per vertex tile data.
@@ -85,8 +85,8 @@ void FragmentShaderMain() {
 
     vec2 tile_texture_offset   = kTileOffset / texture_size;
     vec2 tile_texture_size     = (kTileSize - 2.0*oversampling_margin) / texture_size;
-    vec2 tile_texture_padding  = kTilePadding / texture_size;
-    vec2 tile_texture_box_size = (kTileSize + 2.0*kTilePadding) / texture_size;
+    vec2 tile_texture_padding  = kTileSpacing / texture_size;
+    vec2 tile_texture_box_size = (kTileSize + kTileSpacing) / texture_size;
     vec2 tile_texture_margin   = oversampling_margin / texture_size;
 
     vec2 tile_map_size = texture_box_size - tile_texture_offset;
@@ -125,7 +125,7 @@ void FragmentShaderMain() {
     texture_coords += vec2(float(tile_col), float(tile_row)) * tile_texture_box_size;
 
     // go over the padding (transparent pixels around the tile)
-    texture_coords += tile_texture_padding;
+    //texture_coords += tile_texture_padding;
 
     // offset some more in order to compensate for texture
     // filtering artifacts where texture filtering causes

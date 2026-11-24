@@ -378,7 +378,7 @@
                   </widget>
                  </item>
                  <item row="5" column="1" colspan="2">
-                  <widget class="gui::Vector2i" name="tilePadding">
+                  <widget class="gui::Vector2i" name="tileSpacing">
                    <property name="focusPolicy">
                     <enum>Qt::WheelFocus</enum>
                    </property>
@@ -396,7 +396,7 @@
                  <item row="5" column="0">
                   <widget class="QLabel" name="lblTilePadding">
                    <property name="text">
-                    <string>Tile padding</string>
+                    <string>Tile spacing</string>
                    </property>
                   </widget>
                  </item>
@@ -2468,7 +2468,7 @@
   <tabstop>baseColor</tabstop>
   <tabstop>tileSize</tabstop>
   <tabstop>tileOffset</tabstop>
-  <tabstop>tilePadding</tabstop>
+  <tabstop>tileSpacing</tabstop>
   <tabstop>particleAction</tabstop>
   <tabstop>activeMap</tabstop>
   <tabstop>particleStartColor</tabstop>

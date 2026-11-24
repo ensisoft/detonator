@@ -123,7 +123,7 @@ namespace gui
         void on_particleRotationMode_currentIndexChanged(int);
         void on_tileSize_ValueChanged(const Vector2i*);
         void on_tileOffset_ValueChanged(const Vector2i*);
-        void on_tilePadding_ValueChanged(const Vector2i*);
+        void on_tileSpacing_ValueChanged(const Vector2i*);
         void on_activeMap_currentIndexChanged(int);
         void on_alphaCutoff_valueChanged(bool, double);
         void on_baseColor_colorChanged(QColor color);

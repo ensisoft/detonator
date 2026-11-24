@@ -289,8 +289,8 @@ namespace gfx
         { mClass->SetUniform<kTileSize>(size); }
         void SetTileOffset(const glm::vec2& offset) const
         { mClass->SetUniform<kTileOffset>(offset); }
-        void SetTilePadding(const glm::vec2& padding) const
-        { mClass->SetUniform<kTilePadding>(padding); }
+        void SetTileSpacing(const glm::vec2& spacing) const
+        { mClass->SetUniform<kTileSpacing>(spacing); }
 
         void SetActiveTextureMap(std::string id) const
         { mClass->SetActiveTextureMap(std::move(id)); }
@@ -314,8 +314,8 @@ namespace gfx
         { return mClass->GetUniformValue<kTileSize>();; }
         auto GetTileOffset() const noexcept
         { return mClass->GetUniformValue<kTileOffset>(); }
-        auto GetTilePadding() const noexcept
-        { return mClass->GetUniformValue<kTilePadding>(); }
+        auto GetTileSpacing() const noexcept
+        { return mClass->GetUniformValue<kTileSpacing>(); }
 
         auto GetTileSizeU() const noexcept
         {
@@ -329,11 +329,11 @@ namespace gfx
             return std::make_tuple(static_cast<unsigned>(offset.x),
                                    static_cast<unsigned>(offset.y));
         }
-        auto GetTilePaddingU() const noexcept
+        auto GetTileSpacingU() const noexcept
         {
-            auto padding = GetTilePadding();
-            return std::make_tuple(static_cast<unsigned>(padding.x),
-                                   static_cast<unsigned>(padding.y));
+            auto spacing = GetTileSpacing();
+            return std::make_tuple(static_cast<unsigned>(spacing.x),
+                                   static_cast<unsigned>(spacing.y));
         }
 
         size_t GetTileCount() const noexcept;

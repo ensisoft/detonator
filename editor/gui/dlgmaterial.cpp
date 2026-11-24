@@ -526,11 +526,11 @@ DlgTileChooser::DlgTileChooser(QWidget* parent, std::shared_ptr<const gfx::Mater
             return;
 
         const auto tile_offset  = mMaterial->GetUniformValue<gfx::kTileOffset>();
-        const auto tile_padding = mMaterial->GetUniformValue<gfx::kTilePadding>();
+        const auto tile_spacing = mMaterial->GetUniformValue<gfx::kTileSpacing>();
         const auto tile_size    = mMaterial->GetUniformValue<gfx::kTileSize>();
 
-        const auto tile_width  = tile_size.x + 2 * tile_padding.x;
-        const auto tile_height = tile_size.y + 2 * tile_padding.y;
+        const auto tile_width  = tile_size.x + tile_spacing.x;
+        const auto tile_height = tile_size.y + tile_spacing.y;
 
         mTileRows = (texture_height - tile_offset.y) / tile_height;
         mTileCols = (texture_width - tile_offset.x) / tile_width;

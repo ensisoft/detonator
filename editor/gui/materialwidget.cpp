@@ -1414,7 +1414,7 @@ void MaterialWidget::on_tileOffset_ValueChanged(const Vector2i*)
 {
     SetMaterialProperties();
 }
-void MaterialWidget::on_tilePadding_ValueChanged(const Vector2i*)
+void MaterialWidget::on_tileSpacing_ValueChanged(const Vector2i*)
 {
     SetMaterialProperties();
 }
@@ -1736,7 +1736,8 @@ void MaterialWidget::AddNewTextureSrcFromFile()
                                                          pack.tilemap.value_or(map).tile_height));
                         tilemap.SetTileOffset(glm::vec2(pack.tilemap.value_or(map).xoffset,
                                                            pack.tilemap.value_or(map).yoffset));
-                        tilemap.SetTilePadding(glm::vec2(pack.padding, pack.padding));
+                        tilemap.SetTileSpacing(glm::vec2(pack.tilemap.value_or(map).xspacing,
+                                                         pack.tilemap.value_or(map).yspacing));
                     }
                     const QFileInfo info(image);
                     image_file = info.absoluteFilePath();
@@ -2475,16 +2476,16 @@ void MaterialWidget::SetMaterialProperties()
         gfx::TilemapMaterialClass tilemap(*mMaterial);
         const glm::ivec2 tile_size = GetValue(mUI.tileSize);
         const glm::ivec2 tile_offset = GetValue(mUI.tileOffset);
-        const glm::ivec2 tile_padding = GetValue(mUI.tilePadding);
+        const glm::ivec2 tile_spacing = GetValue(mUI.tileSpacing);
         tilemap.SetTileSize(tile_size);
         tilemap.SetTileOffset(tile_offset);
-        tilemap.SetTilePadding(tile_padding);
+        tilemap.SetTileSpacing(tile_spacing);
     }
     else
     {
-        mMaterial->DeleteUniform("kTileSize");
-        mMaterial->DeleteUniform("kTileOffset");
-        mMaterial->DeleteUniform("kTilePadding");
+        mMaterial->DeleteUniform<gfx::kTileSize>();
+        mMaterial->DeleteUniform<gfx::kTileOffset>();
+        mMaterial->DeleteUniform<gfx::kTileSpacing>();
     }
 
     if (mMaterial->GetType() == gfx::MaterialClass::Type::Particle2D)
@@ -2641,7 +2642,7 @@ void MaterialWidget::ShowMaterialProperties()
     SetVisible(mUI.lblTileOffset,      false);
     SetVisible(mUI.tileOffset,         false);
     SetVisible(mUI.lblTilePadding,     false);
-    SetVisible(mUI.tilePadding,        false);
+    SetVisible(mUI.tileSpacing,        false);
 
     SetVisible(mUI.lblParticleStartColor,   false);
     SetVisible(mUI.lblParticleMidColor,     false);
@@ -2701,7 +2702,7 @@ void MaterialWidget::ShowMaterialProperties()
         const gfx::TilemapMaterialClass tilemap(*mMaterial);
         SetValue(mUI.tileSize,             glm::ivec2(tilemap.GetTileSize()));
         SetValue(mUI.tileOffset,           glm::ivec2(tilemap.GetTileOffset()));
-        SetValue(mUI.tilePadding,          glm::ivec2(tilemap.GetTilePadding()));
+        SetValue(mUI.tileSpacing,          glm::ivec2(tilemap.GetTileSpacing()));
     }
 
     // particle
@@ -2849,7 +2850,7 @@ void MaterialWidget::ShowMaterialProperties()
             SetVisible(mUI.lblTileOffset,       true);
             SetVisible(mUI.tileOffset,          true);
             SetVisible(mUI.lblTilePadding,      true);
-            SetVisible(mUI.tilePadding,         true);
+            SetVisible(mUI.tileSpacing,         true);
             SetVisible(mUI.lblActiveTextureMap, true);
             SetVisible(mUI.activeMap,           true);
             SetVisible(mUI.textureFilters,      true);
@@ -3540,8 +3541,8 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
 
             const gfx::TilemapMaterialClass tilemap(*mMaterial);
             tilemap.SetTileSize(glm::vec2 { 256.0f, 256.0f });
-            tilemap.SetTilePadding(glm::vec2 { 2.0f, 2.0f });
-            tilemap.SetTileOffset(glm::vec2 { 0.0f, 0.0f });
+            tilemap.SetTileSpacing(glm::vec2 { 4.0f, 4.0f });
+            tilemap.SetTileOffset(glm::vec2 { 2.0f, 2.0f });
             tilemap.SetSurfaceType(gfx::MaterialClass::SurfaceType::Opaque);
             tilemap.SetBaseColor(gfx::Color::White);
 
