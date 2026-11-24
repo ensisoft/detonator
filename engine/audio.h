@@ -117,7 +117,21 @@ namespace engine
         void SetMusicGain(float gain);
         // Schedule a sound effect for playback after 'when' milliseconds elapse.
         // Returns false if the audio effect could not be loaded.
+        // Note that sound effects are identified by the name of their audio graph
+        // so starting an effect again while the previous one is still playing
+        // replaces (cuts off) the previous one. Use PlayOneShot when the same effect
+        // needs to be able to overlap with itself.
         bool PlaySoundEffect(const GraphHandle& graph, unsigned when = 0);
+        // Fire and forget a sound effect. Every call starts a new independent
+        // instance of the effect that is given a unique name (the name of the
+        // audio graph followed by a unique running number) so that any number of
+        // instances of the same effect can play at the same time without replacing
+        // each other. The playback starts after 'when' milliseconds elapse.
+        // Returns the unique name of the instance which can be given to
+        // KillSoundEffect to stop that instance and which is also the track name
+        // in the audio events about the instance. The return value can be
+        // ignored. Returns an empty string if the audio effect could not be loaded.
+        std::string PlayOneShot(const GraphHandle& graph, unsigned when = 0);
         // Adjust the gain (volume) on the effects stream. There's no strict range
         // for the gain value, but you likely want to keep this around (0.0f, 1.0f)
         void SetSoundEffectGain(float gain);
@@ -136,6 +150,7 @@ namespace engine
     private:
         void OnAudioPlayerEvent(const audio::Player::SourceCompleteEvent& event, AudioEventQueue* events);
         void OnAudioPlayerEvent(const audio::Player::SourceEventEvent& event, AudioEventQueue* events);
+        bool StartSoundEffect(const GraphHandle& graph, const std::string& name, unsigned when);
     private:
         class AudioBuffer;
         const audio::Loader* mLoader = nullptr;

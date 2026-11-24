@@ -2189,9 +2189,25 @@ void InitLuaDoc()
                                            "Effect can be one of the following: 'FadeIn', 'FadeOut'",
                  "string", "graph_name", "string", "effect_name", "unsigned", "duration");
     DOC_METHOD_1("void", "SetMusicGain", "Set the overall music gain (volume adjustment) in the audio mixer.", "float", "gain");
-    DOC_METHOD_1("bool", "PlaySoundEffect", "Play a sound effect audio graph immediately. Returns true on successful playback or false on error.",
+    DOC_METHOD_1("bool", "PlaySoundEffect", "Play a sound effect audio graph immediately. Returns true on successful playback or false on error.<br>"
+                                            "The effect is identified by the name of the audio graph so playing it again while it's still playing "
+                                            "replaces the previous playback. Use PlayOneShot to let the effect overlap with itself.",
                  "audio.GraphClass|string", "graph|name");
     DOC_METHOD_2("bool", "PlaySoundEffect", "Play a sound effect audio graph after some delay (in milliseconds) elapses. Returns true on successful playback or false on error.",
+                 "audio.GraphClass|string", "graph|name", "unsigned", "delay");
+    DOC_METHOD_1("string", "PlayOneShot", "Fire and forget a sound effect audio graph immediately.<br>"
+                                          "Unlike PlaySoundEffect every call starts a new independent instance of the effect "
+                                          "which is given a unique name so any number of instances of the same effect can play "
+                                          "at the same time and none of them will replace (cut off) another one. "
+                                          "Use this for sounds that can be repeated quickly, such as a card being dealt or a gun being fired.<br>"
+                                          "Returns the unique name of the new instance or nil on error. "
+                                          "The name can be given to KillSoundEffect in order to stop that particular instance "
+                                          "and it's also the track name in the audio event when the instance is done. "
+                                          "The return value can be ignored.",
+                 "audio.GraphClass|string", "graph|name");
+    DOC_METHOD_2("string", "PlayOneShot", "Fire and forget a sound effect audio graph after some delay (in milliseconds) elapses.<br>"
+                                          "See the description of PlayOneShot above. "
+                                          "Returns the unique name of the new instance or nil on error.",
                  "audio.GraphClass|string", "graph|name", "unsigned", "delay");
     DOC_METHOD_1("void", "SetSoundEffectGain", "Set the overall sound effect gain (volume adjustment) in the audio mixer.", "float", "gain");
     DOC_METHOD_1("void", "EnableEffects", "Enable or disable actual sound effect playing. "

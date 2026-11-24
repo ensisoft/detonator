@@ -1939,6 +1939,45 @@ void BindGameLib(sol::state& L)
                 }
                 return engine.PlaySoundEffect(klass, 0);
             });
+    // fire and forget sound effect. returns the unique name of the new instance
+    // or nil on error.
+    const auto play_one_shot = [](AudioEngine& engine, std::shared_ptr<const audio::GraphClass> klass, unsigned when) -> sol::optional<std::string> {
+        if (!klass)
+        {
+            ERROR("Failed to play one shot audio effect. Audio graph is nil.");
+            return sol::nullopt;
+        }
+        auto id = engine.PlayOneShot(klass, when);
+        if (id.empty())
+            return sol::nullopt;
+        return id;
+    };
+    const auto play_one_shot_by_name = [](AudioEngine& engine, const std::string& name, unsigned when) -> sol::optional<std::string> {
+        const auto* lib = engine.GetClassLibrary();
+        auto klass = lib->FindAudioGraphClassByName(name);
+        if (!klass)
+        {
+            ERROR("Failed to play one shot audio effect. No such audio effect graph. [name='%1']", name);
+            return sol::nullopt;
+        }
+        auto id = engine.PlayOneShot(klass, when);
+        if (id.empty())
+            return sol::nullopt;
+        return id;
+    };
+    audio["PlayOneShot"] = sol::overload(
+        [play_one_shot](AudioEngine& engine, std::shared_ptr<const audio::GraphClass> klass, unsigned when) {
+            return play_one_shot(engine, std::move(klass), when);
+        },
+        [play_one_shot](AudioEngine& engine, std::shared_ptr<const audio::GraphClass> klass) {
+            return play_one_shot(engine, std::move(klass), 0);
+        },
+        [play_one_shot_by_name](AudioEngine& engine, const std::string& name, unsigned when) {
+            return play_one_shot_by_name(engine, name, when);
+        },
+        [play_one_shot_by_name](AudioEngine& engine, const std::string& name) {
+            return play_one_shot_by_name(engine, name, 0);
+        });
     audio["SetSoundEffectGain"]  = &AudioEngine::SetSoundEffectGain;
     audio["EnableEffects"]       = &AudioEngine::EnableEffects;
     audio["KillSoundEffect"]     = sol::overload(

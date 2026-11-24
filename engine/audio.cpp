@@ -283,9 +283,36 @@ bool AudioEngine::PlaySoundEffect(const GraphHandle& handle, unsigned when)
     if (!mEnableEffects)
         return true;
 
-    const auto name   = handle->GetName();
-    const auto paused = when != 0;
+    // the effect is identified by the name of its graph
+    return StartSoundEffect(handle, handle->GetName(), when);
+#else
+    return true;
+#endif
+}
 
+std::string AudioEngine::PlayOneShot(const GraphHandle& handle, unsigned when)
+{
+    TRACE_SCOPE("AudioEngine::PlayOneShot");
+
+#if defined(ENGINE_ENABLE_AUDIO)
+    // every instance gets its own unique name so that it doesn't replace
+    // any other (earlier) instance of the same effect in the mixer.
+    const auto name = handle->GetName() + "#" + std::to_string(++mEffectCounter);
+
+    if (!mEnableEffects)
+        return name;
+
+    if (!StartSoundEffect(handle, name, when))
+        return "";
+    return name;
+#else
+    return "";
+#endif
+}
+
+bool AudioEngine::StartSoundEffect(const GraphHandle& handle, const std::string& name, unsigned when)
+{
+#if defined(ENGINE_ENABLE_AUDIO)
     auto graph = std::make_unique<audio::Graph>(name, handle);
     audio::Graph::PrepareParams p;
     p.enable_pcm_caching = mEnableCaching;
