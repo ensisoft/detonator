@@ -47,6 +47,11 @@ namespace app
     //   delay <ms>               -- wait for the given number of milliseconds
     //   take-screenshot <id> <file>  -- take a screenshot of the resource and save to file
     //   list-resources <file>    -- export a JSON list of all resources (id, name, type) to file
+    //   start-game               -- launch the game in a play window inside the editor process
+    //   take-game-screenshot <file> -- save a PNG screenshot of the running game's play window
+    //   replay-events <file>     -- replay a JSON window event script (key/mouse events) in the running game.
+    //                               Playback is asynchronous, use 'delay' to wait for it to finish.
+    //   stop-game                -- close the play window and shut down the game
     class ClaudeScript
     {
     public:
@@ -60,6 +65,9 @@ namespace app
             AnyString id;
         };
         struct CloseResource {
+            AnyString id;
+        };
+        struct DeleteResource {
             AnyString id;
         };
         struct CloseAllResources {};
@@ -83,12 +91,21 @@ namespace app
         struct ListResources {
             AnyString file;
         };
+        struct StartGame {};
+        struct StopGame {};
+        struct ReplayGameEvents {
+            AnyString file;
+        };
+        struct TakeGameScreenshot {
+            AnyString file;
+        };
 
         using Command = std::variant<
             ImportResource,
             EditResource,
             FocusResource,
             CloseResource,
+            DeleteResource,
             CloseAllResources,
             Play,
             Pause,
@@ -99,7 +116,11 @@ namespace app
             ZoomIn,
             ZoomOut,
             SaveWorkspace,
-            ListResources>;
+            ListResources,
+            StartGame,
+            StopGame,
+            TakeGameScreenshot,
+            ReplayGameEvents>;
 
         // Parse the script file at the given path. Returns true if
         // the file was read and parsed without errors. On error the

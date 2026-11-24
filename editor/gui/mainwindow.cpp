@@ -2626,10 +2626,7 @@ void MainWindow::RefreshUI()
     {
         if (mPlayWindow->IsClosed())
         {
-            mPlayWindow->SaveState("play_window");
-            mPlayWindow->Shutdown();
-            mPlayWindow->close();
-            mPlayWindow.reset();
+            CloseGame();
         }
     }
 
@@ -3699,16 +3696,16 @@ void MainWindow::FloatTab(int index)
     FocusPreviousTab();
 }
 
-void MainWindow::LaunchGame(bool clean)
+bool MainWindow::LaunchGame(bool clean, bool robot_mode)
 {
     if (!mWorkspace)
-        return;
+        return false;
     else if (mPlayWindow)
-        return;
+        return false;
     else if (mGameProcess.IsRunning())
-        return;
+        return false;
     else if (mIPCHost)
-        return;
+        return false;
 
     const auto& settings = mWorkspace->GetProjectSettings();
     if (settings.GetApplicationLibrary().isEmpty())
@@ -3720,7 +3717,7 @@ void MainWindow::LaunchGame(bool clean)
                     "The game should be built into a library (a .dll or .so file).\n"
                     "You can change the application library in the workspace settings.");
         msg.exec();
-        return;
+        return false;
     }
 
     std::vector<MainWidget*> unsaved;
@@ -3729,7 +3726,7 @@ void MainWindow::LaunchGame(bool clean)
         auto* widget = static_cast<MainWidget*>(mUI.mainTab->widget(i));
         if (widget->HasUnsavedChanges())
         {
-            if (mSettings.save_automatically_on_play)
+            if (mSettings.save_automatically_on_play || robot_mode)
                 widget->Save();
             else unsaved.push_back(widget);
         }
@@ -3739,7 +3736,7 @@ void MainWindow::LaunchGame(bool clean)
         auto* widget = wnd->GetWidget();
         if (widget->HasUnsavedChanges())
         {
-            if (mSettings.save_automatically_on_play)
+            if (mSettings.save_automatically_on_play || robot_mode)
                 widget->Save();
             else unsaved.push_back(widget);
         }
@@ -3750,13 +3747,12 @@ void MainWindow::LaunchGame(bool clean)
     {
         DlgSave dlg(this, unsaved);
         if (dlg.exec() == QDialog::Rejected)
-            return;
+            return false;
         const bool save_automatically = dlg.SaveAutomatically();
         mSettings.save_automatically_on_play = save_automatically;
     }
 
-
-    if (settings.use_gamehost_process)
+    if (settings.use_gamehost_process && !robot_mode)
     {
         // todo: maybe save to some temporary location ?
         // Save workspace for the loading the initial content
@@ -3796,7 +3792,7 @@ void MainWindow::LaunchGame(bool clean)
         else
         {
             if (!mWorkspace->SaveWorkspace())
-                return;
+                return false;
         }
 
 
@@ -3805,7 +3801,7 @@ void MainWindow::LaunchGame(bool clean)
         app::IPCHost::CleanupSocket("gamestudio-local-socket");
         auto ipc = std::make_unique<app::IPCHost>();
         if (!ipc->Open("gamestudio-local-socket"))
-            return;
+            return false;
 
         connect(mWorkspace.get(), &app::Workspace::ResourceUpdated, ipc.get(),
                 &app::IPCHost::ResourceUpdated);
@@ -3845,6 +3841,9 @@ void MainWindow::LaunchGame(bool clean)
             // socket before closign the socket. todo: fix this, get rid of
             // the timer hack, add a socket connection state management.
             QTimer::singleShot(1000, this, [this]() {
+                // the host might already have been closed by CloseGame
+                if (!mIPCHost)
+                    return;
                 mIPCHost->Close();
                 mIPCHost.reset();
                 DEBUG("IPC Host socket close");
@@ -3882,9 +3881,13 @@ void MainWindow::LaunchGame(bool clean)
             auto window = std::make_unique<PlayWindow>(*mWorkspace);
             window->LoadState("play_window");
             window->ShowWithWAR();
-            window->LoadGame(clean);
-
+            const bool loaded = window->LoadGame(clean);
             mPlayWindow = std::move(window);
+            if (!loaded)
+                return false;
+
+            if (robot_mode)
+                mPlayWindow->SetRobotMode();
         }
         else
         {
@@ -3892,8 +3895,34 @@ void MainWindow::LaunchGame(bool clean)
             mPlayWindow->ActivateWindow();
         }
     }
+    return true;
 }
 
+bool MainWindow::CloseGame()
+{
+    if (mPlayWindow)
+    {
+        mPlayWindow->SaveState("play_window");
+        mPlayWindow->Shutdown();
+        mPlayWindow->close();
+        mPlayWindow.reset();
+        return true;
+    }
+    else if (mGameProcess.IsRunning() || mIPCHost)
+    {
+        // Process::Kill suppresses all the process callbacks including
+        // onFinished which is what normally closes the IPC host. So the
+        // IPC host must be cleaned up here or no new game can be launched.
+        mGameProcess.Kill();
+        if (mIPCHost)
+        {
+            mIPCHost->Close();
+            mIPCHost.reset();
+        }
+        return true;
+    }
+    return false;
+}
 
 void MainWindow::BuildRecentWorkspacesMenu()
 {
@@ -4675,6 +4704,14 @@ void MainWindow::ExecuteClaudeScript(float dt)
                 command->message = "Invalid resource ID";
             }
         }
+        else if (const auto* p = std::get_if<app::ClaudeScript::DeleteResource>(cmd))
+        {
+            if (!mWorkspace->DeleteResource(p->id))
+            {
+                command->status = Status::Error;
+                command->message = "Invalid resource ID";
+            }
+        }
         else if (const auto* p = std::get_if<app::ClaudeScript::CloseAllResources>(cmd))
         {
             CloseWorkspaceWindows();
@@ -4790,6 +4827,58 @@ void MainWindow::ExecuteClaudeScript(float dt)
         else if (std::get_if<app::ClaudeScript::SaveWorkspace>(cmd))
         {
             SaveWorkspace();
+        }
+        else if (std::get_if<app::ClaudeScript::StartGame>(cmd))
+        {
+            if (mPlayWindow)
+            {
+                command->status  = Status::Error;
+                command->message = "Game is already running";
+            }
+            else if (mGameProcess.IsRunning() || mIPCHost)
+            {
+                command->status  = Status::Error;
+                command->message = "A game is already running in a separate game host process, close it first";
+            }
+            else if (!LaunchGame(false, true))
+            {
+                command->status  = Status::Error;
+                command->message = "Game launch failed";
+            }
+        }
+        else if (std::get_if<app::ClaudeScript::StopGame>(cmd))
+        {
+            if (!CloseGame())
+            {
+                command->status  = Status::Error;
+                command->message = "Game is not running";
+            }
+        }
+        else if (const auto* p = std::get_if<app::ClaudeScript::ReplayGameEvents>(cmd))
+        {
+            if (!mPlayWindow)
+            {
+                command->status  = Status::Error;
+                command->message = "Game is not running";
+            }
+            else if (!mPlayWindow->ExecuteEventScript(p->file))
+            {
+                command->status  = Status::Error;
+                command->message = "Event script replay failed";
+            }
+        }
+        else if (const auto* p = std::get_if<app::ClaudeScript::TakeGameScreenshot>(cmd))
+        {
+            if (!mPlayWindow)
+            {
+                command->status  = Status::Error;
+                command->message = "Game is not running";
+            }
+            else if (!mPlayWindow->TakeScreenshot(app::ToUtf8(p->file)))
+            {
+                command->status  = Status::Error;
+                command->message = "Screenshot failed";
+            }
         }
         else if (const auto* p = std::get_if<app::ClaudeScript::ListResources>(cmd))
         {

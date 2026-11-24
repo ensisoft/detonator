@@ -231,7 +231,8 @@ namespace gui
         void DeployGameFile(const QString& file);
         bool CloseTab(int index, bool ask_for_save);
         void FloatTab(int index);
-        void LaunchGame(bool clean);
+        bool LaunchGame(bool clean, bool robot_mode = false);
+        bool CloseGame();
         void BuildRecentWorkspacesMenu();
         void SaveSettings();
         bool SaveState();

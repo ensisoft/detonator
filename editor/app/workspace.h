@@ -313,7 +313,7 @@ namespace app
         // and unsorted. Afterwards it will be sorted (ascending) based
         // on the item row numbers.
         void DeleteResources(const ModelIndexList& list, std::vector<QString>* dead_files = nullptr);
-        void DeleteResource(const AnyString& id, std::vector<QString>* dead_files = nullptr);
+        bool DeleteResource(const AnyString& id, std::vector<QString>* dead_files = nullptr);
 
         // Create duplicate copies of the selected resources.
         void DuplicateResources(const ModelIndexList& list, QModelIndexList* result = nullptr);

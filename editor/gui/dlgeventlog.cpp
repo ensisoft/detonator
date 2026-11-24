@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#define LOGTAG "gui"
+
 #include "config.h"
 
 #include "warnpush.h"
@@ -22,6 +24,8 @@
 #include "warnpop.h"
 
 #include "data/json.h"
+#include "editor/app/eventlog.h"
+#include "editor/app/format.h"
 #include "editor/app/window-eventlog.h"
 #include "editor/gui/dlgeventlog.h"
 #include "editor/gui/utility.h"
@@ -117,18 +121,62 @@ void DlgEventLog::Replay(wdk::WindowListener& listener, double time)
 
     if (mReplay->IsDone())
     {
-        SetVisible(mUI.progressBar, false);
-        SetEnabled(mUI.btnPlay, true);
-        SetEnabled(mUI.btnRecord, true);
-        SetEnabled(mUI.btnStop, false);
-        SetEnabled(mUI.btnOpen, true);
-        SetEnabled(mUI.btnSaveAs, true);
-        SetEnabled(mUI.btnSave, !mFileName.isEmpty());
+        if (mAutoClose)
+        {
+            mClosed = true;
+        }
+
+        if (!mAutoClose)
+        {
+            SetVisible(mUI.progressBar, false);
+            SetEnabled(mUI.btnPlay, true);
+            SetEnabled(mUI.btnRecord, true);
+            SetEnabled(mUI.btnStop, false);
+            SetEnabled(mUI.btnOpen, true);
+            SetEnabled(mUI.btnSaveAs, true);
+            SetEnabled(mUI.btnSave, !mFileName.isEmpty());
+        }
     }
     else
     {
         mUI.progressBar->setValue(mReplay->GetCurrentIndex());
     }
+}
+
+bool DlgEventLog::PlayScript(const app::AnyString& filename)
+{
+    data::JsonFile file;
+    auto [success, error] = file.Load(filename);
+    if (!success)
+    {
+        ERROR("Failed to load JSON file. [file='%1']", filename);
+        return false;
+    }
+
+    auto trace = std::make_unique<app::WindowEventLog>();
+    if (!trace->FromJson(file.GetRootObject()))
+    {
+        ERROR("Failed to parse JSON file. [file='%1']", filename);
+        return false;
+    }
+    mLog = std::move(trace);
+    mTableModel->SetLog(mLog.get());
+
+    SetValue(mUI.trace, tr("Event List %1").arg(mFileName));
+    SetEnabled(mUI.btnPlay, false);
+    SetEnabled(mUI.btnRecord, false);
+    SetEnabled(mUI.btnStop, false);
+    SetEnabled(mUI.btnOpen, false);
+    SetEnabled(mUI.btnSave, false);
+    SetEnabled(mUI.btnSaveAs, false);
+    SetEnabled(mUI.btnClose, false);
+    mFileName = filename;
+    mAutoClose = true;
+    // a dialog that is being reused for another script must not still
+    // look closed from the previous script or it gets deleted right away.
+    mClosed = false;
+    on_btnPlay_clicked();
+    return true;
 }
 
 void DlgEventLog::RecordEvent(const wdk::WindowEventKeyDown& key, double time)

@@ -63,11 +63,13 @@ namespace gui
 
     public:
         PlayWindow(app::Workspace& workspace, bool is_separate_process = false);
-       ~PlayWindow();
+       ~PlayWindow() override;
 
         // Returns true if the user has closed the window.
         bool IsClosed() const
         { return mClosed; }
+
+        void SetRobotMode() noexcept;
 
         // Iterate the app once.
         void RunGameLoopOnce();
@@ -92,6 +94,12 @@ namespace gui
 
         // Shut down the game and unload the library.
         void Shutdown();
+
+        // Take a screenshot of the game's rendering surface and write it into
+        // a PNG file. A relative filename is relative to the game's working dir.
+        bool TakeScreenshot(const app::AnyString& filename = "screenshot.png");
+
+        bool ExecuteEventScript(const app::AnyString& filename);
 
         // Load the previous window state including window position, widget visibility
         // status bar and dock widget state from the current workspace when possible.
@@ -233,6 +241,7 @@ namespace gui
 
         bool mReloadShaders = false;
         bool mReloadTextures = false;
+        bool mRobotMode = false;
     };
 
 } // namespace

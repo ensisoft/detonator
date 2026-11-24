@@ -2221,7 +2221,7 @@ void Workspace::DeleteResources(const ModelIndexList& list, std::vector<QString>
     }
 }
 
-void Workspace::DeleteResource(const AnyString& id, std::vector<QString>* dead_files)
+bool Workspace::DeleteResource(const AnyString& id, std::vector<QString>* dead_files)
 {
     for (size_t i=0; i<GetNumUserDefinedResources(); ++i)
     {
@@ -2229,9 +2229,10 @@ void Workspace::DeleteResource(const AnyString& id, std::vector<QString>* dead_f
         if (res.GetId() == id)
         {
             DeleteResources(i, dead_files);
-            return;
+            return true;
         }
     }
+    return false;
 }
 
 void Workspace::DuplicateResources(const ModelIndexList& list, QModelIndexList* result)

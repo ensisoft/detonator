@@ -27,6 +27,7 @@
 
 #include "wdk/events.h"
 #include "wdk/listener.h"
+#include "editor/app/types.h"
 
 namespace app {
     class WindowEventLog;
@@ -42,9 +43,11 @@ namespace gui
 
     public:
         DlgEventLog(QWidget* parent);
-       ~DlgEventLog();
+       ~DlgEventLog() override;
 
         void Replay(wdk::WindowListener& listener, double time);
+
+        bool PlayScript(const app::AnyString& filename);
 
         void RecordEvent(const wdk::WindowEventKeyDown& key, double time);
         void RecordEvent(const wdk::WindowEventKeyUp& key, double time);
@@ -76,6 +79,7 @@ namespace gui
         Ui::Dialog mUI;
     private:
         bool mClosed = false;
+        bool mAutoClose = false;
         std::unique_ptr<TableModel> mTableModel;
         std::unique_ptr<app::WindowEventLog> mLog;
         std::unique_ptr<app::EventLogPlayer> mReplay;

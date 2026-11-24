@@ -92,6 +92,15 @@ bool ClaudeScript::ReadScript(const QString& file)
             }
             mCommands.push_back(CloseResource { rest });
         }
+        else if (verb == "delete-resource")
+        {
+            if (rest.isEmpty())
+            {
+                ERROR("claude-script 'delete-resource' requires an ID argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(DeleteResource { rest });
+        }
         else if (verb == "close-all-resources")
         {
             mCommands.push_back(CloseAllResources{});
@@ -171,6 +180,32 @@ bool ClaudeScript::ReadScript(const QString& file)
             }
             mCommands.push_back(ListResources { rest });
         }
+        else if (verb == "start-game")
+        {
+            mCommands.push_back(StartGame {});
+        }
+        else if (verb == "stop-game")
+        {
+            mCommands.push_back(StopGame {});
+        }
+        else if (verb == "take-game-screenshot")
+        {
+            if (rest.isEmpty())
+            {
+                ERROR("claude-script 'take-game-screenshot' requires a file argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(TakeGameScreenshot { rest });
+        }
+        else if (verb == "replay-game-events")
+        {
+            if (rest.isEmpty())
+            {
+                ERROR("claude-script 'replay-events' requires a file argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(ReplayGameEvents { rest });
+        }
         else if (verb == "zoom-in")
         {
             unsigned steps = 1;
@@ -201,6 +236,7 @@ const char* ClaudeScript::GetCommandName(const Command& cmd) noexcept
     else if (std::get_if<EditResource>(&cmd))     return "edit-resource";
     else if (std::get_if<FocusResource>(&cmd))    return "focus-resource";
     else if (std::get_if<CloseResource>(&cmd))    return "close-resource";
+    else if (std::get_if<DeleteResource>(&cmd))   return "delete-resource";
     else if (std::get_if<CloseAllResources>(&cmd))return "close-all-resources";
     else if (std::get_if<Play>(&cmd))             return "play";
     else if (std::get_if<Pause>(&cmd))            return "pause";
@@ -212,6 +248,10 @@ const char* ClaudeScript::GetCommandName(const Command& cmd) noexcept
     else if (std::get_if<ZoomOut>(&cmd))          return "zoom-out";
     else if (std::get_if<SaveWorkspace>(&cmd))    return "save-workspace";
     else if (std::get_if<ListResources>(&cmd))    return "list-resources";
+    else if (std::get_if<StartGame>(&cmd))        return "start-game";
+    else if (std::get_if<StopGame>(&cmd))         return "stop-game";
+    else if (std::get_if<TakeGameScreenshot>(&cmd)) return "take-game-screenshot";
+    else if (std::get_if<ReplayGameEvents>(&cmd))     return "replay-game-events";
     else BUG("Unhandled claude script command name.");
 }
 

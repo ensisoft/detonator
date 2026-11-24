@@ -652,6 +652,15 @@ PlayWindow::~PlayWindow()
     DEBUG("Destroy PlayWindow");
 }
 
+void PlayWindow::SetRobotMode() noexcept
+{
+    SetEnabled(mUI.actionEventLog, false);
+    SetEnabled(mUI.actionClose, false);
+    SetEnabled(mUI.actionPause, false);
+    SetEnabled(mUI.actionStep, false);
+    mRobotMode = true;
+}
+
 void PlayWindow::RunGameLoopOnce()
 {
     if (!mEngine || !mInitDone)
@@ -1016,6 +1025,47 @@ void PlayWindow::Shutdown()
         mInteropRuntime.Reset();
     }
     mLibrary.unload();
+}
+
+bool PlayWindow::TakeScreenshot(const app::AnyString& filename)
+{
+    if (!mEngine || !mInitDone)
+        return false;
+    TemporaryCurrentDirChange cwd(mGameWorkingDir);
+    try
+    {
+        mContext.makeCurrent(mSurface);
+        mEngine->TakeScreenshot(filename);
+        INFO("Wrote screenshot '%1'", filename);
+    }
+    catch (const std::exception& e)
+    {
+        ERROR("Exception in Engine::TakeScreenshot.");
+        ERROR(e.what());
+        return false;
+    }
+    return true;
+}
+
+bool PlayWindow::ExecuteEventScript(const app::AnyString& filename)
+{
+    if (!mWinEventLog)
+    {
+        mWinEventLog.reset(new DlgEventLog(this));
+    }
+
+    QTimer::singleShot(50, this, [this]() {
+        // the event window closes itself when the script finishes and
+        // may have been deleted by NonGameTick before this timer fires.
+        if (!mWinEventLog)
+            return;
+        const auto width = this->width();
+        const auto pos = this->pos();
+        mWinEventLog->show();
+        mWinEventLog->move(QPoint(pos.x() + width + 20, pos.y()));
+    });
+
+    return mWinEventLog->PlayScript(filename);
 }
 
 void PlayWindow::LoadState(const QString& key_prefix, const QWidget* parent)
@@ -1527,33 +1577,30 @@ void PlayWindow::on_actionFullscreen_triggered()
 
 void PlayWindow::on_actionScreenshot_triggered()
 {
-    if (!mEngine || !mInitDone)
-        return;
-    TemporaryCurrentDirChange cwd(mGameWorkingDir);
-    try
-    {
-        mContext.makeCurrent(mSurface);
-        mEngine->TakeScreenshot("screenshot.png");
-        INFO("Wrote screenshot '%1'", "screenshot.png");
-    }
-    catch (const std::exception& e)
-    {
-        ERROR("Exception in Engine::TakeScreenshot.");
-        ERROR(e.what());
-    }
+    TakeScreenshot();
 }
 
 void PlayWindow::on_actionEventLog_triggered()
 {
+    if (mWinEventLog)
+    {
+        mWinEventLog->activateWindow();
+        return;
+    }
+
     if (!mWinEventLog)
     {
         mWinEventLog.reset(new DlgEventLog(this));
+    }
+
+    QTimer::singleShot(50, this, [this]() {
+        if (!mWinEventLog)
+            return;
         QByteArray geom;
+        mWinEventLog->show();
         if (mWorkspace.GetUserProperty("play_window_event_dlg_geom", &geom))
             mWinEventLog->restoreGeometry(geom);
-    }
-    if (!mWinEventLog->isVisible())
-        mWinEventLog->show();
+    });
 }
 
 void PlayWindow::on_actionReloadShaders_triggered()
