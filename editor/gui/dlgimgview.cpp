@@ -850,7 +850,7 @@ void DlgImgView::on_btnPackTiles_clicked()
         tilemap.yspacing    = tile_padding;
 
         ImagePack pack;
-        pack.image_file   = QFileInfo(filename).fileName();
+        pack.image_file   = QFileInfo(file).fileName();
         pack.padding      = tile_padding;
         pack.image_width  = ret.width;
         pack.image_height = ret.height;
@@ -860,7 +860,7 @@ void DlgImgView::on_btnPackTiles_clicked()
         pack.tilemap      = tilemap;
         pack.power_of_two_hint = power_of_two;
 
-        if (!WriteImagePack(filename + ".json", pack))
+        if (!WriteImagePack(file + ".json", pack))
         {
             QMessageBox msg(this);
             msg.setIcon(QMessageBox::Critical);
