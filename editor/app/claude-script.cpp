@@ -55,8 +55,24 @@ bool ClaudeScript::ReadScript(const QString& file)
         const int space = line.indexOf(' ');
         const QString verb = (space == -1) ? line : line.left(space);
         const QString rest = (space == -1) ? QString() : line.mid(space + 1).trimmed();
-
-        if (verb == "import-resource")
+        if (verb == "update-thinking-state")
+        {
+            const auto parts = rest.split(" ", Qt::SkipEmptyParts);
+            if (parts.isEmpty())
+            {
+                ERROR("claude-script 'update-thinking-state' requires state argument. [line=%1]", line_num);
+                return false;
+            }
+            const auto state = parts[0];
+            QString thought;
+            for (int i=1; i<parts.size(); ++i)
+            {
+                thought += parts[i];
+                thought += " ";
+            }
+            mCommands.push_back(ClaudeStateUpdate { state, thought });
+        }
+        else if (verb == "import-resource")
         {
             if (rest.isEmpty())
             {
@@ -232,26 +248,28 @@ bool ClaudeScript::ReadScript(const QString& file)
 // static
 const char* ClaudeScript::GetCommandName(const Command& cmd) noexcept
 {
-    if (std::get_if<ImportResource>(&cmd))        return "import-resource";
-    else if (std::get_if<EditResource>(&cmd))     return "edit-resource";
-    else if (std::get_if<FocusResource>(&cmd))    return "focus-resource";
-    else if (std::get_if<CloseResource>(&cmd))    return "close-resource";
-    else if (std::get_if<DeleteResource>(&cmd))   return "delete-resource";
-    else if (std::get_if<CloseAllResources>(&cmd))return "close-all-resources";
-    else if (std::get_if<Play>(&cmd))             return "play";
-    else if (std::get_if<Pause>(&cmd))            return "pause";
-    else if (std::get_if<Stop>(&cmd))             return "stop";
-    else if (std::get_if<Delay>(&cmd))            return "delay";
-    else if (std::get_if<TakeScreenshot>(&cmd))   return "take-screenshot";
-    else if (std::get_if<ExportResource>(&cmd))   return "export-resource";
-    else if (std::get_if<ZoomIn>(&cmd))           return "zoom-in";
-    else if (std::get_if<ZoomOut>(&cmd))          return "zoom-out";
-    else if (std::get_if<SaveWorkspace>(&cmd))    return "save-workspace";
-    else if (std::get_if<ListResources>(&cmd))    return "list-resources";
-    else if (std::get_if<StartGame>(&cmd))        return "start-game";
-    else if (std::get_if<StopGame>(&cmd))         return "stop-game";
-    else if (std::get_if<TakeGameScreenshot>(&cmd)) return "take-game-screenshot";
+    if (std::get_if<ImportResource>(&cmd))            return "import-resource";
+    else if (std::get_if<EditResource>(&cmd))         return "edit-resource";
+    else if (std::get_if<FocusResource>(&cmd))        return "focus-resource";
+    else if (std::get_if<CloseResource>(&cmd))        return "close-resource";
+    else if (std::get_if<DeleteResource>(&cmd))       return "delete-resource";
+    else if (std::get_if<CloseAllResources>(&cmd))    return "close-all-resources";
+    else if (std::get_if<Play>(&cmd))                 return "play";
+    else if (std::get_if<Pause>(&cmd))                return "pause";
+    else if (std::get_if<Stop>(&cmd))                 return "stop";
+    else if (std::get_if<Delay>(&cmd))                return "delay";
+    else if (std::get_if<TakeScreenshot>(&cmd))       return "take-screenshot";
+    else if (std::get_if<ExportResource>(&cmd))       return "export-resource";
+    else if (std::get_if<ZoomIn>(&cmd))               return "zoom-in";
+    else if (std::get_if<ZoomOut>(&cmd))              return "zoom-out";
+    else if (std::get_if<SaveWorkspace>(&cmd))        return "save-workspace";
+    else if (std::get_if<ListResources>(&cmd))        return "list-resources";
+    else if (std::get_if<StartGame>(&cmd))            return "start-game";
+    else if (std::get_if<StopGame>(&cmd))             return "stop-game";
+    else if (std::get_if<TakeGameScreenshot>(&cmd))   return "take-game-screenshot";
     else if (std::get_if<ReplayGameEvents>(&cmd))     return "replay-game-events";
+    else if (std::get_if<ClaudeStateUpdate>(&cmd))    return "claude-state-update";
+
     else BUG("Unhandled claude script command name.");
 }
 

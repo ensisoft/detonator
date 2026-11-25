@@ -255,6 +255,7 @@ namespace gui
         using ScriptGen = QString(*)(QString);
         void GenerateNewScript(const QString& script_name, const QString& arg_name, ScriptGen gen);
         void DrawResourcePreview(gfx::Painter& painter, double secs);
+        void DrawClaudeAnimation(gfx::Painter& painter, double secs);
         void NotifyClipboardChanged() const;
         void LoadClaudeScript();
         void ExecuteClaudeScript(float dt);
@@ -351,6 +352,13 @@ namespace gui
             app::Resource::Type type;
         };
         Preview mPreview;
+
+        struct Claude {
+            app::AnyString state;
+            app::AnyString thought;
+            double time = 0.0; // animation clock
+        };
+        Claude mClaudeState;
 
         FramelessWindow* mFramelessWindow = nullptr;
         QByteArray mDockState;

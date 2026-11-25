@@ -70,6 +70,10 @@ namespace app
         struct DeleteResource {
             AnyString id;
         };
+        struct ClaudeStateUpdate {
+            AnyString state;
+            AnyString thought;
+        };
         struct CloseAllResources {};
         struct Play {};
         struct Pause {};
@@ -107,6 +111,7 @@ namespace app
             CloseResource,
             DeleteResource,
             CloseAllResources,
+            ClaudeStateUpdate,
             Play,
             Pause,
             Stop,

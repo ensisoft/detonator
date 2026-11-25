@@ -48,6 +48,7 @@
 #include "graphics/material_instance.h"
 #include "graphics/simple_shape.h"
 #include "graphics/painter.h"
+#include "graphics/drawing.h"
 #include "editor/app/buffer.h"
 #include "editor/app/format.h"
 #include "editor/app/platform.h"
@@ -212,6 +213,8 @@ MainWindow::MainWindow(QApplication& app, base::ThreadPool* threadpool)
 
     mUI.preview->onPaintScene = std::bind(&MainWindow::DrawResourcePreview, this,
                                           std::placeholders::_1, std::placeholders::_2);
+    mUI.claude->onPaintScene = std::bind(&MainWindow::DrawClaudeAnimation, this,
+        std::placeholders::_1, std::placeholders::_2);
 
     UpdateMainToolbar();
     ShowHelpWidget();
@@ -268,6 +271,8 @@ MainWindow::MainWindow(QApplication& app, base::ThreadPool* threadpool)
     ActionEvent::GetReceiver() = this;
 
     SetVisible(mUI.uploads, false);
+    SetVisible(mUI.claudeDock, false);
+    SetValue(mUI.actionViewClaude, false);
 
     mSystemTrayIcon = new QSystemTrayIcon(this);
 }
@@ -275,6 +280,7 @@ MainWindow::MainWindow(QApplication& app, base::ThreadPool* threadpool)
 MainWindow::~MainWindow()
 {
     mUI.preview->Dispose();
+    mUI.claude->Dispose();
 }
 
 void MainWindow::LoadSettings()
@@ -398,6 +404,7 @@ void MainWindow::LoadLastState(FramelessWindow* window)
     const auto show_eventlog  = settings.GetValue("MainWindow", "show_event_log", true);
     const auto show_workspace = settings.GetValue("MainWindow", "show_workspace", true);
     const auto show_preview   = settings.GetValue("MainWindow", "show_preview", true);
+    const auto show_claude    = settings.GetValue("MainWindow", "show_claude", false);
     const auto& dock_state    = settings.GetValue("MainWindow", "toolbar_and_dock_state", QMainWindow::saveState());
     settings.GetValue("MainWindow", "recent_workspaces", &mRecentWorkspaces);
 
@@ -433,11 +440,13 @@ void MainWindow::LoadLastState(FramelessWindow* window)
     mUI.eventlogDock->setVisible(show_eventlog);
     mUI.workspaceDock->setVisible(show_workspace);
     mUI.previewDock->setVisible(show_preview);
+    mUI.claudeDock->setVisible(show_claude);
     mUI.actionViewToolbar->setChecked(show_toolbar);
     mUI.actionViewStatusbar->setChecked(show_statbar);
     mUI.actionViewEventlog->setChecked(show_eventlog);
     mUI.actionViewWorkspace->setChecked(show_workspace);
     mUI.actionViewPreview->setChecked(show_preview);
+    mUI.actionViewClaude->setChecked(show_claude);
 
     if (!dock_state.isEmpty())
         QMainWindow::restoreState(dock_state);
@@ -457,6 +466,7 @@ void MainWindow::LoadLastState(FramelessWindow* window)
     SetVisible(mUI.workspaceDock, false);
     SetVisible(mUI.eventlogDock,  false);
     SetVisible(mUI.previewDock,   false);
+    SetVisible(mUI.claudeDock,    false);
     SetEnabled(mUI.statusBarFrame, false);
 }
 
@@ -986,6 +996,7 @@ void MainWindow::CloseWorkspace()
     SetVisible(mUI.workspaceDock, false);
     SetVisible(mUI.eventlogDock,  false);
     SetVisible(mUI.previewDock,   false);
+    SetVisible(mUI.claudeDock,    false);
     SetEnabled(mUI.statusBarFrame, false);
 }
 
@@ -1094,6 +1105,7 @@ void MainWindow::RunGameLoopOnce()
     }
 
     mUI.preview->TriggerPaint();
+    mUI.claude->TriggerPaint();
 
     UpdateStats();
 
@@ -4015,6 +4027,7 @@ bool MainWindow::SaveState()
     settings.SetValue("MainWindow", "show_eventlog", mUI.eventlogDock->isVisible());
     settings.SetValue("MainWindow", "show_workspace", mUI.workspaceDock->isVisible());
     settings.SetValue("MainWindow", "show_preview", mUI.previewDock->isVisible());
+    settings.SetValue("MainWindow", "show_claude", mUI.claudeDock->isVisible());
     settings.SetValue("MainWindow", "current_workspace", (mWorkspace ? mWorkspace->GetDir() : ""));
     settings.SetValue("MainWindow", "toolbar_and_dock_state", QMainWindow::saveState());
     settings.SetValue("MainWindow", "recent_workspaces", mRecentWorkspaces);
@@ -4608,6 +4621,106 @@ void MainWindow::DrawResourcePreview(gfx::Painter& painter, double dt)
     }
 }
 
+void MainWindow::DrawClaudeAnimation(gfx::Painter& painter, double secs)
+{
+    mClaudeState.time += secs;
+
+    const float t = mClaudeState.time;
+    const float width  = mUI.claude->width();
+    const float height = mUI.claude->height();
+    if (width <= 0.0f || height <= 0.0f)
+        return;
+
+    const QString state = QString(mClaudeState.state).toLower().trimmed();
+
+    // original orb animation, a core with orbiting satellites.
+    // the motion and the color depend on the state.
+    enum class Mood { Idle, Thinking, Working, Done, Error };
+    Mood mood = Mood::Idle;
+    if (state == "thinking" || state == "planning")
+        mood = Mood::Thinking;
+    else if (state == "working" || state == "busy" || state == "running")
+        mood = Mood::Working;
+    else if (state == "done" || state == "success" || state == "ready")
+        mood = Mood::Done;
+    else if (state == "error" || state == "failed")
+        mood = Mood::Error;
+
+    gfx::Color4f color = gfx::Color4f(0.78f, 0.78f, 0.85f, 1.0f);
+    float spin = 0.4f;        // radians/sec of the satellites
+    float pulse_speed = 1.5f; // breathing speed
+    float pulse_amount = 0.05f;
+    float orbit = 1.0f;       // orbit radius relative to the core
+    unsigned satellites = 6;
+    float shake = 0.0f;
+    if (mood == Mood::Thinking)
+    {
+        color = gfx::Color4f(0.85f, 0.55f, 0.35f, 1.0f);
+        spin = 1.2f; pulse_speed = 3.0f; pulse_amount = 0.10f; satellites = 8;
+    }
+    else if (mood == Mood::Working)
+    {
+        color = gfx::Color4f(0.35f, 0.65f, 0.90f, 1.0f);
+        spin = 4.0f; pulse_speed = 6.0f; pulse_amount = 0.06f; satellites = 10;
+    }
+    else if (mood == Mood::Done)
+    {
+        color = gfx::Color4f(0.40f, 0.80f, 0.50f, 1.0f);
+        spin = 0.3f; pulse_speed = 1.0f; pulse_amount = 0.08f; orbit = 0.9f;
+    }
+    else if (mood == Mood::Error)
+    {
+        color = gfx::Color4f(0.90f, 0.35f, 0.35f, 1.0f);
+        spin = 0.0f; pulse_speed = 10.0f; pulse_amount = 0.03f;
+        shake = std::sin(t * 40.0f) * 0.02f;
+    }
+
+    // reserve the bottom part of the widget for text.
+    const float text_h  = std::min(height * 0.45f, 90.0f);
+    const float area_h  = std::max(height - text_h, 1.0f);
+    const float cx = width * 0.5f + shake * width;
+    const float cy = area_h * 0.5f;
+    const float size = std::min(width, area_h);
+    const float breath = 1.0f + std::sin(t * pulse_speed) * pulse_amount;
+    const float core_r = size * 0.16f * breath;
+    const float orbit_r = core_r * (2.0f * orbit) + std::sin(t * pulse_speed * 0.5f) * size * 0.01f;
+    const float sat_r = size * 0.04f;
+
+    // soft glow
+    for (int i=3; i>0; --i)
+    {
+        auto glow = color;
+        glow.SetAlpha(0.08f);
+        const float r = core_r * (1.0f + 0.35f * i);
+        gfx::FillShape(painter, gfx::FRect(cx-r, cy-r, r*2.0f, r*2.0f), gfx::Circle(), glow);
+    }
+    gfx::FillShape(painter, gfx::FRect(cx-core_r, cy-core_r, core_r*2.0f, core_r*2.0f), gfx::Circle(), color);
+
+    for (unsigned i=0; i<satellites; ++i)
+    {
+        const float angle = t * spin + (math::Pi * 2.0f * i) / satellites;
+        const float x = cx + std::cos(angle) * orbit_r;
+        const float y = cy + std::sin(angle) * orbit_r;
+        // satellites fade around the ring creating a comet like trail
+        auto c = color;
+        c.SetAlpha(0.35f + 0.65f * (float(i) / satellites));
+        const float r = sat_r * (0.6f + 0.4f * (float(i) / satellites));
+        gfx::FillShape(painter, gfx::FRect(x-r, y-r, r*2.0f, r*2.0f), gfx::Circle(), c);
+    }
+
+    const auto& palette = QApplication::palette();
+    const auto text_color = ToGfx(palette.color(QPalette::Text));
+    const auto font = "app://fonts/orbitron-medium.otf";
+    const app::AnyString label = state.isEmpty() ? QString("idle") : state;
+    gfx::DrawTextRect(painter, label, font, 16,
+                      gfx::FRect(0.0f, area_h, width, text_h * 0.3f), color,
+                      gfx::TextAlign::AlignVCenter | gfx::TextAlign::AlignHCenter);
+    gfx::DrawTextRect(painter, mClaudeState.thought, font, 12,
+                      gfx::FRect(8.0f, area_h + text_h * 0.3f, width - 16.0f, text_h * 0.7f), text_color,
+                      gfx::TextAlign::AlignTop | gfx::TextAlign::AlignHCenter,
+                      gfx::TextProp::None, 1.3f);
+}
+
 void MainWindow::NotifyClipboardChanged() const
 {
     for (int i=0; i<GetCount(mUI.mainTab); ++i)
@@ -4666,7 +4779,12 @@ void MainWindow::ExecuteClaudeScript(float dt)
         command->status = Status::Success;
 
         const auto* cmd = &command->command;
-        if (const auto* p = std::get_if<app::ClaudeScript::ImportResource>(cmd))
+        if (const auto* p = std::get_if<app::ClaudeScript::ClaudeStateUpdate>(cmd))
+        {
+            mClaudeState.thought = p->thought;
+            mClaudeState.state = p->state;
+        }
+        else if (const auto* p = std::get_if<app::ClaudeScript::ImportResource>(cmd))
         {
             std::vector<std::unique_ptr<app::Resource>> resources;
             if (!app::Workspace::ImportResourcesFromJson(p->file, resources))

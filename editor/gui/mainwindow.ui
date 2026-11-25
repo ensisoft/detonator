@@ -1432,6 +1432,7 @@
     <addaction name="actionViewEventlog"/>
     <addaction name="actionViewWorkspace"/>
     <addaction name="actionViewPreview"/>
+    <addaction name="actionViewClaude"/>
     <addaction name="separator"/>
     <addaction name="menuEvent_log"/>
    </widget>
@@ -1739,6 +1740,27 @@
     <layout class="QVBoxLayout" name="verticalLayout_8">
      <item>
       <widget class="gui::GfxWidget" name="preview"/>
+     </item>
+    </layout>
+   </widget>
+  </widget>
+  <widget class="QDockWidget" name="claudeDock">
+   <property name="floating">
+    <bool>false</bool>
+   </property>
+   <property name="features">
+    <set>QDockWidget::DockWidgetFloatable|QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetVerticalTitleBar</set>
+   </property>
+   <property name="windowTitle">
+    <string>Claude</string>
+   </property>
+   <attribute name="dockWidgetArea">
+    <number>1</number>
+   </attribute>
+   <widget class="QWidget" name="dockWidgetContents_claude">
+    <layout class="QVBoxLayout" name="verticalLayout_claude">
+     <item>
+      <widget class="gui::GfxWidget" name="claude"/>
      </item>
     </layout>
    </widget>
@@ -2702,6 +2724,20 @@
     <string>Toggle preview window on or off</string>
    </property>
   </action>
+  <action name="actionViewClaude">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Claude</string>
+   </property>
+   <property name="toolTip">
+    <string>Toggle claude window on or off</string>
+   </property>
+  </action>
   <action name="actionTabClose">
    <property name="icon">
     <iconset resource="../resource/resource.qrc">
@@ -2834,6 +2870,22 @@
     <hint type="destinationlabel">
      <x>128</x>
      <y>346</y>
+    </hint>
+   </hints>
+  </connection>
+  <connection>
+   <sender>actionViewClaude</sender>
+   <signal>toggled(bool)</signal>
+   <receiver>claudeDock</receiver>
+   <slot>setVisible(bool)</slot>
+   <hints>
+    <hint type="sourcelabel">
+     <x>-1</x>
+     <y>-1</y>
+    </hint>
+    <hint type="destinationlabel">
+     <x>140</x>
+     <y>1021</y>
     </hint>
    </hints>
   </connection>
