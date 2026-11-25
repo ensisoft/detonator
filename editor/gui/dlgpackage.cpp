@@ -317,6 +317,8 @@ void DlgPackage::on_btnStart_clicked()
     if (success)
     {
         DlgComplete dlg(this, mWorkspace, options, artifacts, mSettings);
+        dlg.EnableNativeLaunch(mUI.btnNative->isChecked());
+        dlg.EnableWebLaunch(mUI.btnHtml5->isChecked());
         dlg.exec();
     }
     else

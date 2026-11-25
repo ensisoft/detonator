@@ -41,6 +41,8 @@ namespace gui
                     const app::Workspace::ReleaseArtifactsList& artifacts,
                     const gui::AppSettings& settings);
        ~DlgComplete() override;
+        void EnableNativeLaunch(bool enable);
+        void EnableWebLaunch(bool enable);
 
     private slots:
         void on_btnOpenFolder_clicked();

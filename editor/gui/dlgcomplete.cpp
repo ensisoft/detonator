@@ -85,6 +85,15 @@ DlgComplete::~DlgComplete()
         mGame.Kill();
 }
 
+void DlgComplete::EnableNativeLaunch(bool enable)
+{
+    SetEnabled(mUI.btnPlayNative, enable);
+}
+void DlgComplete::EnableWebLaunch(bool enable)
+{
+    SetEnabled(mUI.btnPlayBrowser, enable);
+}
+
 void DlgComplete::on_btnOpenFolder_clicked()
 {
     app::OpenFolder(mPackage.directory);
