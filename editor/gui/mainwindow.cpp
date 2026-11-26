@@ -2806,58 +2806,7 @@ void MainWindow::RefreshUI()
         }
     }
 
-    if (mFileUploads.empty())
-    {
-        SetVisible(mUI.uploads, false);
-        return;
-    }
-
-    SetVisible(mUI.uploads, true);
-
-    auto it = mFileUploads.begin();
-    while (it != mFileUploads.end())
-    {
-        auto* reply = it->first;
-        if (reply->isFinished())
-        {
-            reply->deleteLater();
-            it = mFileUploads.erase(it);
-        }
-        else
-        {
-            ++it;
-        }
-    }
-    // ok, so the byte measuring doesn't work...
-    // const auto p = (double)mBytesSent / (double)mBytesQueued;
-    QSignalBlocker s(mUI.uploads);
-    mUI.uploads->setMinimum(0);
-    mUI.uploads->setMaximum(mFilesQueued);
-    mUI.uploads->setValue(mFilesCompleted);
-
-    if (!mFileUploads.empty())
-        return;
-
-    NOTE("Uploads completed!");
-    if (mUploadErrors)
-    {
-        mSystemTrayIcon->showMessage("Failed to deploy game",
-            "All the pending file uploads to deploy your game have been completed\n"
-            "but unfortunately there were some errors.\n"
-            "Please see the log for more details.");
-        ERROR("Game failed to deploy, some files could not be uploaded.");
-        ERROR("Please see the log for more details.");
-    }
-    else
-    {
-        mSystemTrayIcon->showMessage("Your game is ready to play!",
-        "All game files have been uploaded to your server successfully\n"
-        "and your game is ready to play. Have fun!");
-        INFO("Your game is ready to play and all files have been deployed.");
-    }
-    mUploadErrors = false;
-    mBytesSent = 0;
-    mBytesQueued = 0;
+    TickUploads();
 }
 
 void MainWindow::ShowNote(const app::Event& event)
@@ -3575,12 +3524,6 @@ bool MainWindow::eventFilter(QObject* destination, QEvent* event)
 
 void MainWindow::DeployGameFile(const QString& filepath)
 {
-    const auto& apiKey = mSettings.web_server_key;
-    const auto& webUrl = mSettings.web_server_api;
-    const auto& subDir = mWorkspace->GetProjectSettings().game_name; // todo:
-
-
-
     QFile file(filepath);
     if (!file.open(QIODevice::ReadOnly))
     {
@@ -3588,55 +3531,50 @@ void MainWindow::DeployGameFile(const QString& filepath)
         return;
     }
     const QFileInfo info(filepath);
-    const auto fileName = info.fileName();
 
-    QByteArray fileData = file.readAll();
+    QByteArray buffer = file.readAll();
     file.close();
 
-    QUrl url(webUrl);
-    QUrlQuery query;
-    query.addQueryItem("subdir", subDir);
-    query.addQueryItem("filename", fileName);
-    url.setQuery(query);
-    DEBUG("Uploading game deployment file. [file='%1', url='%2]", filepath, url.toString());
+    constexpr auto ChunkSize = 512u*1024u; // 512kb chunks
+    const auto filename = info.fileName();
+    const auto file_size = buffer.size();
 
-    // --- REQUEST ---
-    QNetworkRequest request(url);
-    request.setRawHeader("X-Api-Key", apiKey.toUtf8());
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
-    QNetworkReply *reply = mNetworkBugManager.put(request, fileData);
+    if (file_size == 0)
+    {
+        WARN("Refusing to deploy a game file with no data. [file='%1']", filepath);
+        return;
+    }
 
-    FileDeployment upload;
-    upload.fileName = fileName;
-    upload.file_size = info.size();
-    upload.sent_bytes = 0;
-    upload.errors = false;
-    upload.complete = false;
-    mFileUploads.insert({reply, upload});
-    mBytesQueued += info.size();
-    mFilesQueued++;
+    const auto& apiKey = mSettings.web_server_key;
+    const auto& webUrl = mSettings.web_server_api;
+    const auto& subDir = mWorkspace->GetProjectSettings().game_name; // todo:
 
-    connect(reply, &QNetworkReply::finished, [this, reply]() {
-        if (reply->error() == QNetworkReply::NoError)
-        {
-            INFO("File upload completed successfully. [file='%1]", mFileUploads[reply].fileName);
-            DEBUG("%1", reply->readAll().toStdString());
-        }
-        else
-        {
-            ERROR("File upload failed. [file='%1', error='%2]]", mFileUploads[reply].fileName, reply->errorString());
-            ERROR("%1", reply->readAll().toStdString());
-            mFileUploads[reply].errors = true;
-            mUploadErrors = true;
-        }
-        mFileUploads[reply].complete = true;
-        mFilesCompleted++;
-    });
-    connect(reply, &QNetworkReply::uploadProgress, [this, reply](qint64 bytesSent, qint64 bytesTotal) {
-        mFileUploads[reply].sent_bytes = bytesSent;
-        mBytesSent += bytesSent;
-    });
+    const auto num_chunks = (file_size + ChunkSize -1) / ChunkSize;
+    for (unsigned i=0; i<num_chunks; ++i)
+    {
+        const auto chunk_offset = i * ChunkSize;
+        const auto chunk_size = std::min(ChunkSize, file_size - chunk_offset);
+        FileDeployment upload;
+        upload.file_buffer = buffer.mid(static_cast<int>(chunk_offset), static_cast<int>(chunk_size));
+        upload.file_chunk_size = chunk_size;
+        upload.file_chunk_offset = chunk_offset;
+        upload.filename = filename;
 
+        QUrlQuery query;
+        query.addQueryItem("subdir", subDir);
+        query.addQueryItem("filename", filename);
+        query.addQueryItem("offset", app::toString(chunk_offset));
+
+        QUrl url(webUrl);
+        url.setQuery(query);
+        upload.request = QNetworkRequest(url);
+        upload.request.setRawHeader("X-Api-Key", apiKey.toUtf8());
+        upload.request.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
+
+        mFileUploads.push_back(upload);
+        mUploadsQueued++;
+        DEBUG("Added new game deployment file chunk. [file='%1', offset=%2]", filepath, chunk_offset);
+    }
 }
 
 bool MainWindow::CloseTab(int index, bool ask_for_save)
@@ -5037,6 +4975,86 @@ void MainWindow::ExecuteClaudeScript(float dt)
         QFile::remove(command_file);
         DEBUG("Claude-script done, deleted file. [file='%1']", command_file);
     }
+}
+
+void MainWindow::TickUploads()
+{
+    if (mFileUploads.empty())
+        return;
+
+    auto* upload = &mFileUploads[0];
+    if (upload->reply)
+    {
+        auto* reply = upload->reply;
+        if (reply->isFinished())
+        {
+            auto chunk_error = false;
+            auto chunk_name = QString();
+
+            if (reply->error() == QNetworkReply::NoError)
+            {
+                INFO("File upload completed successfully. [file='%1]", upload->filename);
+                DEBUG("%1", reply->readAll().toStdString());
+            }
+            else
+            {
+                ERROR("File upload failed. [file='%1', error='%2]]", upload->filename, reply->errorString());
+                ERROR("%1", reply->readAll().toStdString());
+                mUploadErrors = true;
+                chunk_error = true;
+                chunk_name = upload->filename;
+            }
+            reply->deleteLater();
+            mFileUploads.pop_front();
+            mUploadsComplete++;
+
+            if (chunk_error)
+            {
+               const auto items_removed = base::EraseRemove(mFileUploads, [&chunk_name](const auto& chunk) {
+                    return chunk.filename == chunk_name;
+                });
+                mUploadsComplete += items_removed;
+            }
+
+            if (mFileUploads.empty())
+            {
+                NOTE("Game deployment is complete.");
+                if (mUploadErrors)
+                {
+                    mSystemTrayIcon->showMessage("Failed to deploy game",
+                        "All the pending file uploads to deploy your game have been completed\n"
+                        "but unfortunately there were some errors.\n"
+                        "Please see the log for more details.");
+                    ERROR("Game failed to deploy, some files could not be uploaded.");
+                    ERROR("Please see the log for more details.");
+                }
+                else
+                {
+                    mSystemTrayIcon->showMessage("Your game is ready to play!",
+                        "All game files have been uploaded to your server successfully\n"
+                        "and your game is ready to play. Have fun!");
+                    INFO("Your game is ready to play and all files have been deployed.");
+                }
+                SetVisible(mUI.uploads, false);
+                mUploadsComplete = 0;
+                mUploadsQueued   = 0;
+                mUploadErrors    = false;
+                return;
+            }
+        }
+    }
+    else
+    {
+        upload->reply = mNetworkBugManager.put(upload->request, upload->file_buffer);
+        upload->file_buffer.clear();
+    }
+
+    QSignalBlocker s(mUI.uploads);
+    mUI.uploads->setMinimum(0);
+    mUI.uploads->setMaximum(mUploadsQueued);
+    mUI.uploads->setValue(mUploadsComplete);
+    mUI.uploads->setVisible(true);
+    mUI.uploads->setTextVisible(true);
 }
 
 } // namespace

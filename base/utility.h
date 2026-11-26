@@ -24,6 +24,7 @@
 #include <memory> // for unique_ptr
 #include <string>
 #include <vector>
+#include <deque>
 #include <iosfwd>
 #include <algorithm>
 #include <iterator>
@@ -242,12 +243,22 @@ std::vector<T> CombineVectors(std::vector<T>&& first, std::vector<T>&& second)
 
 
 template<typename T, typename Predicate> inline
-void EraseRemove(std::vector<T>& vector, Predicate pred)
+size_t EraseRemove(std::vector<T>& vector, Predicate predicate)
 {
+    const auto size = vector.size();
     // remove shuffles the values in the vector such that the
     // removed items are at the end of the vector and the iterator
     // returned is the first item in the sequence of removed items
-    vector.erase(std::remove_if(vector.begin(), vector.end(), pred), vector.end());
+    vector.erase(std::remove_if(vector.begin(), vector.end(), std::move(predicate)), vector.end());
+    return size - vector.size();
+}
+
+template<typename T, typename Predicate>
+size_t EraseRemove(std::deque<T>& deque, Predicate predicate)
+{
+    const auto size = deque.size();
+    deque.erase(std::remove_if(deque.begin(), deque.end(), std::move(predicate)), deque.end());
+    return size - deque.size();
 }
 
 template<typename K, typename T>

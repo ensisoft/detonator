@@ -34,7 +34,7 @@
 #include <vector>
 #include <memory>
 #include <stack>
-#include <unordered_map>
+#include <deque>
 
 #include "base/threadpool.h"
 #include "engine/frametimer.h"
@@ -259,6 +259,7 @@ namespace gui
         void NotifyClipboardChanged() const;
         void LoadClaudeScript();
         void ExecuteClaudeScript(float dt);
+        void TickUploads();
 
     private:
         bool event(QEvent* event)  override;
@@ -364,20 +365,22 @@ namespace gui
         QByteArray mDockState;
 
         struct FileDeployment {
-            QString fileName;
-            quint64 file_size = 0;
+            QNetworkRequest request;
+            QNetworkReply* reply = nullptr;
+            QString filename;
+            QByteArray file_buffer;
+            quint64 file_chunk_offset = 0;
+            quint64 file_chunk_size = 0;
             quint64 sent_bytes = 0;
-            bool errors =false;
+            bool errors = false;
             bool complete = false;
         };
         bool mUploadErrors = false;
         QSystemTrayIcon* mSystemTrayIcon = nullptr;
         QNetworkAccessManager mNetworkBugManager;
-        std::unordered_map<QNetworkReply*, FileDeployment> mFileUploads;
-        quint64 mBytesQueued = 0;
-        quint64 mBytesSent = 0;
-        int mFilesQueued = 0;
-        int mFilesCompleted = 0;
+        std::deque<FileDeployment> mFileUploads;
+        int mUploadsQueued = 0;
+        int mUploadsComplete = 0;
     };
 
 } // namespace
