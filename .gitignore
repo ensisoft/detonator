@@ -6,3 +6,4 @@ emsdk
 editor/dist
 graphics/test/dist/Delta*
 graphics/test/dist/Result*
+www/secret.php
