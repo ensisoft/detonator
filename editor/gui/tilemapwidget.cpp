@@ -3087,7 +3087,7 @@ Hit 'Save' to save the map.
     if (GetValue(mUI.chkShowOrigin))
     {
         gfx::Transform model_to_world;
-        DrawBasisVectors(tile_painter, model_to_world);
+        DrawBasisVectors(tile_painter, model_to_world, glm::vec2(xs*zoom, ys*zoom));
     }
 
     if (GetValue(mUI.chkShowViewport))

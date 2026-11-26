@@ -2527,7 +2527,7 @@ void AnimationTrackWidget::PaintScene(gfx::Painter& painter, double secs)
     if (GetValue(mUI.chkShowOrigin))
     {
         gfx::Transform view;
-        DrawBasisVectors(entity_painter, view);
+        DrawBasisVectors(entity_painter, view, glm::vec2(xs*zoom, ys*zoom));
     }
 
     // viewport

@@ -178,8 +178,11 @@ void DrawDir(gfx::Painter& painter, const glm::vec2& pos, float angle)
     painter.Draw(gfx::Arrow(), transform, gfx::CreateMaterialFromColor(gfx::Color::DarkYellow));
 }
 
-void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans)
+void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans, const glm::vec2& zoom)
 {
+    trans.Push();
+    trans.Scale(1.0f/zoom.x, 1.0f/zoom.y);
+
     // draw the X vector
     trans.Push();
         trans.Scale(100.0f, 5.0f);
@@ -201,13 +204,21 @@ void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans)
         trans.Translate(-1.25f, -1.25f);
         painter.Draw(gfx::RoundRectangle(), trans, gfx::CreateMaterialFromColor(gfx::Color::Yellow));
     trans.Pop();
+
+    trans.Pop();
 }
 
-void DrawBasisVectors(gfx::Transform& model, std::vector<engine::DrawPacket>& packets)
+void DrawBasisVectors(gfx::Transform& model, std::vector<engine::DrawPacket>& packets, const glm::vec2& zoom)
 {
     static auto green = std::make_shared<gfx::MaterialInstance>(gfx::CreateMaterialClassFromColor(gfx::Color::Green));
     static auto red   = std::make_shared<gfx::MaterialInstance>(gfx::CreateMaterialClassFromColor(gfx::Color::Red));
     static auto arrow = std::make_shared<gfx::Arrow>();
+
+    const auto xvector = glm::length(model * glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    const auto yvector = glm::length(model * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+
+    model.Push();
+    model.Scale(1.0f/xvector/zoom.x, 1.0f/yvector/zoom.y);
 
     // draw the X vector
     {
@@ -242,6 +253,8 @@ void DrawBasisVectors(gfx::Transform& model, std::vector<engine::DrawPacket>& pa
             packets.push_back(std::move(packet));
         model.Pop();
     }
+
+    model.Pop();
 }
 
 void DrawSelectionBox(gfx::Transform& model, std::vector<engine::DrawPacket>& packets, const gfx::FRect& rect)

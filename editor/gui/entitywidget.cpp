@@ -1317,10 +1317,16 @@ public:
     {
         if (!mEngaged)
         {
+            const auto& pos = engine::ProjectPoint(entity.GetProjMatrix(),
+                                                   entity.GetViewMatrix(),
+                                                   painter.GetProjMatrix(),
+                                                   painter.GetViewMatrix(),
+                                                   glm::vec3(mCurrent.x, mCurrent.y, 0.0f));
+
             gfx::FRect rect(0.0f, 0.0f, 200.0f, 20.0f);
-            rect.Translate(mCurrent.x, mCurrent.y);
+            rect.Translate(pos.x, pos.y);
             rect.Translate(20.0f, 20.0f);
-            ShowMessage("Click + hold to draw!", rect, entity);
+            ShowMessage("Click + hold to draw!", rect, painter);
             return;
         }
 
@@ -1441,10 +1447,16 @@ public:
     {
         if (!mEngaged)
         {
+            const auto& pos = engine::ProjectPoint(entity.GetProjMatrix(),
+                                                   entity.GetViewMatrix(),
+                                                   painter.GetProjMatrix(),
+                                                   painter.GetViewMatrix(),
+                                                   glm::vec3(mCurrent.x, mCurrent.y, 0.0f));
+
             gfx::FRect rect(0.0f, 0.0f, 200.0f, 20.0f);
-            rect.Translate(mCurrent.x, mCurrent.y);
+            rect.Translate(pos.x, pos.y);
             rect.Translate(20.0f, 20.0f);
-            ShowMessage("Click + hold to draw!", rect, entity);
+            ShowMessage("Click + hold to draw!", rect, painter);
             return;
         }
 
@@ -1569,14 +1581,20 @@ public:
         mCurrent = mouse_pos;
     }
 
-    void Render(gfx::Painter&, gfx::Painter& entity) const override
+    void Render(gfx::Painter& painter, gfx::Painter& entity) const override
     {
         if (!mEngaged)
         {
+            const auto& pos = engine::ProjectPoint(entity.GetProjMatrix(),
+                                                   entity.GetViewMatrix(),
+                                                   painter.GetProjMatrix(),
+                                                   painter.GetViewMatrix(),
+                                                   glm::vec3(mCurrent.x, mCurrent.y, 0.0f));
+
             gfx::FRect rect(0.0f, 0.0f, 200.0f, 20.0f);
-            rect.Translate(mCurrent.x, mCurrent.y);
+            rect.Translate(pos.x, pos.y);
             rect.Translate(20.0f, 20.0f);
-            ShowMessage("Click + hold to draw!", rect, entity);
+            ShowMessage("Click + hold to draw!", rect, painter);
             return;
         }
 
@@ -5486,6 +5504,7 @@ void EntityWidget::PaintScene(gfx::Painter& painter, double /*secs*/)
     entity_painter.SetSurfaceSize(width, height);
 
     DrawHook draw_hook(GetCurrentNode());
+    draw_hook.SetViewZoom(glm::vec2(xs * zoom, ys*zoom));
     draw_hook.SetDrawVectors(true);
     draw_hook.SetDrawSelectionBox(true);
     draw_hook.SetIsPlaying(mPlayState == PlayState::Playing);
@@ -5752,7 +5771,7 @@ void EntityWidget::PaintScene(gfx::Painter& painter, double /*secs*/)
     if (GetValue(mUI.chkShowOrigin))
     {
         gfx::Transform view;
-        DrawBasisVectors(entity_painter, view);
+        DrawBasisVectors(entity_painter, view, glm::vec2(xs*zoom, ys*zoom));
     }
 
     if (GetValue(mUI.chkShowViewport))

@@ -73,8 +73,8 @@ void DrawDot(gfx::Painter& painter, const glm::vec2& pos);
 void DrawDir(gfx::Painter& painter, const glm::vec2& pos, const glm::vec2& dir);
 void DrawDir(gfx::Painter& painter, const glm::vec2& pos, float angle);
 void DrawCursorHotspot(gfx::Painter& painter, const glm::vec2& pos);
-void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans);
-void DrawBasisVectors(gfx::Transform& trans, std::vector<engine::DrawPacket>& packets);
+void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans, const glm::vec2& zoom);
+void DrawBasisVectors(gfx::Transform& trans, std::vector<engine::DrawPacket>& packets, const glm::vec2& zoom);
 void DrawSelectionBox(gfx::Transform& trans, std::vector<engine::DrawPacket>& packets, const gfx::FRect& rect);
 void DrawInvisibleItemBox(gfx::Transform& trans, std::vector<engine::DrawPacket>& packets, const gfx::FRect& rect);
 void DrawLightIndicator(gfx::Transform& trans, std::vector<engine::DrawPacket>& packets, const gfx::FRect& rect,
@@ -315,6 +315,8 @@ public:
     { mPlaying = on_off; }
     void SetViewMatrix(const glm::mat4& view) noexcept
     { mView = view; }
+    void SetViewZoom(const glm::vec2& zoom) noexcept
+    { mViewZoom = zoom; }
     void SetTilemap(const game::Tilemap* map) noexcept
     { mMap = map; }
     void SetSceneProjection(game::SceneProjection projection) noexcept
@@ -419,7 +421,7 @@ public:
         {
             DrawSelectionBox(model, packets, bounds);
             if (mDrawVectors)
-                DrawBasisVectors(model, packets);
+                DrawBasisVectors(model, packets, mViewZoom);
         }
         else if (!placement.TestFlag(game::EntityPlacement::Flags::VisibleInGame))
         {
@@ -512,7 +514,7 @@ private:
             DrawSelectionBox(trans, packets, rect);
 
         if (mDrawVectors)
-            DrawBasisVectors(trans, packets);
+            DrawBasisVectors(trans, packets, mViewZoom);
 
         DrawGizmo(node, rect, trans, packets);
 
@@ -579,6 +581,7 @@ private:
     TransformHandle3D mHandle = TransformHandle3D::None;
     game::SceneProjection mProjection = game::SceneProjection::AxisAlignedOrthographic;
     glm::mat4 mView = glm::mat4(1.0f);
+    glm::vec2 mViewZoom = {1.0f, 1.0f};
 
     struct TileHighlight {
         unsigned row = 0;

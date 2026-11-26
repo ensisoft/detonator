@@ -2279,6 +2279,7 @@ void SceneWidget::PaintScene(gfx::Painter& painter, double /*secs*/)
         draw_hook.SetDrawSelectionBox(true);
         draw_hook.SetTilemap(mTilemap.get());
         draw_hook.SetSceneProjection(scene_projection);
+        draw_hook.SetViewZoom(glm::vec2(xs*zoom,ys*zoom));
 
         const auto camera_position = glm::vec2{mState.camera_offset_x, mState.camera_offset_y};
         const auto camera_scale    = glm::vec2{xs, ys};
@@ -2399,7 +2400,7 @@ void SceneWidget::PaintScene(gfx::Painter& painter, double /*secs*/)
     if (GetValue(mUI.actionShowOrigin))
     {
         gfx::Transform view;
-        DrawBasisVectors(scene_painter, view);
+        DrawBasisVectors(scene_painter, view, glm::vec2(xs*zoom, ys*zoom));
     }
 
     if (GetValue(mUI.actionShowViewport))

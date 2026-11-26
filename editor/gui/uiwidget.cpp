@@ -2356,7 +2356,7 @@ void UIWidget::PaintScene(gfx::Painter& painter, double sec)
     }
     if (GetValue(mUI.chkShowOrigin) && mPlayState == PlayState::Stopped)
     {
-        DrawBasisVectors(painter , view);
+        DrawBasisVectors(painter , view, glm::vec2(xs*zoom, ys*zoom));
     }
 
     if (mState.window->GetNumWidgets() == 0)
