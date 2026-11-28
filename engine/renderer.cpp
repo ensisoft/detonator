@@ -2243,7 +2243,8 @@ void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
         {
             // the tiles index value is an index into the tile map
             // sprite palette.
-            const auto palette_index = ptr->GetTile(row, col).index;
+            const auto& tile = ptr->GetTile(row, col);
+            const auto palette_index = tile.index;
             // special index max means "no value". this is needed in order
             // to be able to have "holes" in some layer and let the layer
             // below show through. could have used zero but that would
@@ -2251,11 +2252,12 @@ void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
             if (palette_index == LayerTraits::MaxPaletteIndex)
                 continue;
 
-            gfx::TileBillboard::Tile tile;
-            tile.pos.x  = static_cast<float>(col);
-            tile.pos.y  = static_cast<float>(row);
-            tile.pos.z  = static_cast<float>(klass.GetDepth());
-            tile.data.x = static_cast<float>(klass.GetPaletteMaterialTileIndex(palette_index));
+            gfx::TileBillboard::Tile billboard;
+            billboard.pos.x  = static_cast<float>(col);
+            billboard.pos.y  = static_cast<float>(row);
+            billboard.pos.z  = static_cast<float>(klass.GetDepth());
+            billboard.data.x = static_cast<float>(klass.GetPaletteMaterialTileIndex(palette_index));
+            billboard.data.y = detail::GetTileDataFloat(tile);
 
             auto tiles = std::make_unique<gfx::TileBillboard>();
             tiles->SetTileWorldSize(layer_tile_size);
@@ -2263,7 +2265,7 @@ void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
             tiles->SetTileRenderHeight(tile_height_render_units);
             tiles->SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
             tiles->SetProjection(tile_batch_projection);
-            tiles->AddTile(tile);
+            tiles->AddTile(billboard);
 
             DrawPacket packet;
             packet.source       = DrawPacket::Source::Map;

@@ -284,6 +284,14 @@ namespace game
             return (val - min_val) / range;
         }
 
+        template<typename TileType>
+        inline float GetTileDataFloat(const TileType& tile)
+        {
+            return static_cast<float>(tile.data);
+        }
+        inline float GetTileDataFloat(const Render_Tile&)
+        { return 0.0f; }
+
         inline std::tuple<int32_t, int32_t> GetTileDataRange(TilemapLayerType type)
         {
             switch (type)

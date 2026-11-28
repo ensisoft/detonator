@@ -33,10 +33,13 @@ uniform float kAlphaCutoff;
 // Current material time in seconds.
 uniform float kTime;
 
-// Specific tile index or 0.0 to use the per vertex tile data.
-// This is used to visualize the tile in cases where there's
-// no actual tile vertex data.
-uniform float kTileIndex;
+#ifndef GEOMETRY_IS_TILE_BILLBOARD
+  // Specific tile index or 0.0 to use the per vertex tile data.
+  // This is used to visualize the tile in cases where there's
+  // no actual tile vertex data.
+  uniform float kTileIndex;
+  uniform float kTileData;
+#endif
 
 // Tile size (width, height) in pixels (texels).
 uniform vec2 kTileSize;
@@ -54,14 +57,23 @@ uniform vec2 kTileSpacing;
   in vec2 vTileData;
 #endif
 
-float GetTileIndex() {
+uint GetTileIndex() {
     // to help debugging the material in the editor we're checking the flag
     // here whether we're editing or not and then either return a tile index
     // based on a uniform or a "real" tile index based on tile data.
-#ifdef GEOMETRY_IS_TILE_BILLBOARD
-    return vTileData.x;
+#if defined(GEOMETRY_IS_TILE_BILLBOARD)
+    return uint(vTileData.x);
+#else
+    return uint(kTileIndex);
 #endif
-    return kTileIndex;
+}
+
+int GetTileData() {
+#if defined(GEOMETRY_IS_TILE_BILLBOARD)
+    return int(vTileData.y);
+#else
+    return int(kTileData);
+#endif
 }
 
 #ifndef CUSTOM_FRAGMENT_MAIN
@@ -92,18 +104,18 @@ void FragmentShaderMain() {
     vec2 tile_map_size = texture_box_size - tile_texture_offset;
     vec2 tile_map_dims = (tile_map_size + tile_texture_padding) / tile_texture_box_size; // rows and cols
 
-    int tile_index = int(GetTileIndex());
-    int tile_cols = int(round(tile_map_dims.x));
-    int tile_rows = int(round(tile_map_dims.y));
-    int tile_row = tile_index / tile_cols;
-    int tile_col = tile_index - (tile_row * tile_cols);
+    uint tile_index = GetTileIndex();
+    uint tile_cols = uint(round(tile_map_dims.x));
+    uint tile_rows = uint(round(tile_map_dims.y));
+    uint tile_row = tile_index / tile_cols;
+    uint tile_col = tile_index - (tile_row * tile_cols);
 
-    if (tile_cols == 0) {
+    if (tile_cols == uint(0)) {
         fs_out.color = vec4(1.0, 0.0, 0.0, 1.0);
         return;
     }
 
-    if (tile_rows == 0) {
+    if (tile_rows == uint(0)) {
         fs_out.color = vec4(0.0, 1.0, 0.0, 1.0);
         return;
     }
