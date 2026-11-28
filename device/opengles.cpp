@@ -1091,6 +1091,36 @@ public:
                 baseFormat = GL_RGBA;
                 type = GL_FLOAT;
                 break;
+            case dev::TextureFormat::R8UI:
+                sizeFormat = GL_R8UI;
+                baseFormat = GL_RED_INTEGER;
+                type = GL_UNSIGNED_BYTE;
+                break;
+            case dev::TextureFormat::R8I:
+                sizeFormat = GL_R8I;
+                baseFormat = GL_RED_INTEGER;
+                type = GL_BYTE;
+                break;
+            case dev::TextureFormat::RG8UI:
+                sizeFormat = GL_RG8UI;
+                baseFormat = GL_RG_INTEGER;
+                type = GL_UNSIGNED_BYTE;
+                break;
+            case dev::TextureFormat::RG8I:
+                sizeFormat = GL_RG8I;
+                baseFormat = GL_RG_INTEGER;
+                type = GL_BYTE;
+                break;
+            case dev::TextureFormat::RGBA8UI:
+                sizeFormat = GL_RGBA8UI;
+                baseFormat = GL_RGBA_INTEGER;
+                type = GL_UNSIGNED_BYTE;
+                break;
+            case dev::TextureFormat::RGBA8I:
+                sizeFormat = GL_RGBA8I;
+                baseFormat = GL_RGBA_INTEGER;
+                type = GL_BYTE;
+                break;
             default:
                 BUG("Unknown texture format.");
                 break;
@@ -1122,6 +1152,10 @@ public:
                 {
                     ERROR("Trying to create a float32 texture without support for float32 textures.");
                 }
+            }
+            else if (dev::IsIntegerFormat(format))
+            {
+                ERROR("Trying to create an integer texture without support for these textures.");
             }
         }
         TextureFormat ret;
@@ -1739,6 +1773,10 @@ public:
         ASSERT(texture.texture_width);
         ASSERT(texture.texture_height);
 
+        // integer textures can't be filtered so mips are meaningless.
+        if (IsIntegerFormat(texture.format))
+            return GraphicsDevice::MipStatus::UnsupportedFormat;
+
         if (mContext->GetVersion() == dev::Context::Version::WebGL_1)
         {
             if (!base::IsPowerOfTwo(texture.texture_width) || !base::IsPowerOfTwo(texture.texture_height))
@@ -1808,6 +1846,14 @@ public:
         auto internal_texture_y_wrap = GetEnum(texture_y_wrap);
 
         auto& texture_state = mTextureState[texture.handle];
+
+        // integer textures are not filterable. sampling an integer texture with
+        // anything else than nearest filtering and no mips makes the texture incomplete.
+        if (IsIntegerFormat(texture.format))
+        {
+            internal_texture_min_filter = GL_NEAREST;
+            internal_texture_mag_filter = GL_NEAREST;
+        }
 
         // do some validation and warning logging if there's something that is wrong.
         if (internal_texture_min_filter == GL_NEAREST_MIPMAP_NEAREST ||

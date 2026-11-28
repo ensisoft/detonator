@@ -99,6 +99,7 @@ bool DeviceTexture::GenerateMips()
 {
     ASSERT(mTexture.IsValid());
     ASSERT(mTexture.texture_width && mTexture.texture_height);
+    ASSERT(!dev::IsIntegerFormat(mTexture.format));
 
     if (mHasMips)
         return true;

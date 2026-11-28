@@ -107,11 +107,35 @@ namespace dev
         RGBA,
         // Floating point 4 channel linear.
         RGBA32f,
+        // 1 channel of 8bit unsigned integer. Requires OpenGL ES3 / WebGL 2
+        R8UI,
+        // 1 channel of 8bit signed integer. Requires OpenGL ES3 / WebGL 2
+        R8I,
+        // 2 channels of 8bit unsigned integers. Requires OpenGL ES3 / WebGL 2
+        RG8UI,
+        // 2 channels of 8bit signed integers. Requires OpenGL ES3 / WebGL 2
+        RG8I,
+        // 4 channels of 8bit unsigned integers. Requires OpenGL ES3 / WebGL 2
+        RGBA8UI,
+        // 4 channels of 8bit signed integers. Requires OpenGL ES3 / WebGL 2
+        RGBA8I,
         // 8bit linear alpha mask
         AlphaMask,
         // 32bit floating point depth texture.
         DepthComponent32f
     };
+
+    inline auto IsIntegerFormat(TextureFormat format) noexcept
+    {
+        if (format == TextureFormat::R8UI ||
+            format == TextureFormat::R8I ||
+            format == TextureFormat::RG8UI ||
+            format == TextureFormat::RG8I ||
+            format == TextureFormat::RGBA8UI ||
+            format == TextureFormat::RGBA8I)
+            return true;
+        return false;
+    }
 
     // Texture minifying filter is used whenever the
     // pixel being textured maps to an area greater than
@@ -138,6 +162,8 @@ namespace dev
         // Use the default filtering set for the device.
         Default
     };
+
+
 
     // Texture magnifying filter is used whenever the
     // pixel being textured maps to an area less than
