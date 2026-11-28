@@ -2122,7 +2122,7 @@ uniform vec2 kNoiseRect;
 
 // tile data only exists when rendering a tile batch
 #ifdef GEOMETRY_IS_TILE_BILLBOARD
-  in vec2 vTileData;
+  flat in vec2 vTileData;
 #endif
 
 void FragmentShaderMain() {

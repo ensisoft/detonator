@@ -54,7 +54,7 @@ uniform vec2 kTileSpacing;
 // @varyings
 // Incoming per vertex tile data.
 #ifdef GEOMETRY_IS_TILE_BILLBOARD
-  in vec2 vTileData;
+  flat in vec2 vTileData;
 #endif
 
 uint GetTileIndex() {

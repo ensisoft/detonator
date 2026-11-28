@@ -18,7 +18,7 @@ uniform vec3 kTilePointOffset;
 uniform vec2 kTileRenderSize;
 
 // @varyings
-out vec2 vTileData;
+flat out vec2 vTileData;
 out vec2 vTexCoord;
 
 void VertexShaderMain() {

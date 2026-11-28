@@ -17,7 +17,7 @@ uniform vec3 kTilePointOffset;
 uniform vec2 kTileRenderSize;
 
 // @varyings
-out vec2 vTileData;
+flat out vec2 vTileData;
 
 void VertexShaderMain() {
     // transform tile row,col index into a tile position in units in the x,y plane,
