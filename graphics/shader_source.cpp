@@ -140,6 +140,8 @@ namespace {
             return t::Sampler2D;
         else if (str == "sampler2DArray")
             return t::Sampler2DArray;
+        else if (str == "usampler2D")
+            return t::USampler2D;
 
         return std::nullopt;
     }
@@ -190,6 +192,8 @@ namespace {
             return "sampler2D";
         else if (type == T::Sampler2DArray)
             return "sampler2DArray";
+        else if (type == T::USampler2D)
+            return "usampler2D";
        BUG("Bug on shader type string.");
     }
 
@@ -244,7 +248,8 @@ std::vector<ShaderSource::ShaderBlock> ShaderSource::ListUniformBlocks() const
             else if (decl.decl_type == ShaderDataDeclarationType::Uniform)
             {
                 if (decl.data_type == ShaderDataType::Sampler2D ||
-                    decl.data_type == ShaderDataType::Sampler2DArray)
+                    decl.data_type == ShaderDataType::Sampler2DArray ||
+                    decl.data_type == ShaderDataType::USampler2D)
                     blocks.push_back(block);
             }
         }
@@ -745,16 +750,20 @@ bool ShaderSource::LoadRawSource(const std::string& source)
                 ERROR_RETURN(false, "Failed to parse GLSL declaration '%1'", trimmed);
 
             const auto declaration = decl_type.value();
+            // a uniform declaration can have a precision qualifier before the type,
+            // for example 'uniform highp sampler2DArray name;'
+            bool has_precision_qualifier = false;
             if (declaration == ShaderDataDeclarationType::Uniform && parts.size() == 4)
             {
                 const auto& maybe_precision = GetToken(parts, 1);
-                const auto& maybe_sampler = GetToken(parts, 2);
-                if ((maybe_sampler == "sampler2DArray") &&
-                    (maybe_precision == "highp" || maybe_precision == "mediump" || maybe_precision == "lowp"))
-                {
-                    data_type = ShaderDataType::Sampler2DArray;
-                    decl_name = GetTokenName(GetToken(parts, 3));
-                }
+                has_precision_qualifier = (maybe_precision == "highp" ||
+                                           maybe_precision == "mediump" ||
+                                           maybe_precision == "lowp");
+            }
+            if (has_precision_qualifier)
+            {
+                data_type = DataTypeFromString(GetToken(parts, 2));
+                decl_name = GetTokenName(GetToken(parts, 3));
             }
             else
             {

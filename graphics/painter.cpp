@@ -326,6 +326,8 @@ ProgramPtr Painter::GetProgram(const ShaderProgram& program,
                         info.type = Shader::UniformType::Sampler2D;
                     else if (uniform_block.data_decl->data_type == ShaderSource::ShaderDataType::Sampler2DArray)
                         info.type = Shader::UniformType::Sampler2DArray;
+                    else if (uniform_block.data_decl->data_type == ShaderSource::ShaderDataType::USampler2D)
+                        info.type = Shader::UniformType::USampler2D;
                 } else BUG("Missing shader data type.");
 
                 args.uniform_info.push_back(std::move(info));
@@ -404,6 +406,8 @@ ProgramPtr Painter::GetProgram(const ShaderProgram& program,
                         info.type = Shader::UniformType::Sampler2D;
                     else if (uniform_block.data_decl->data_type == ShaderSource::ShaderDataType::Sampler2DArray)
                         info.type = Shader::UniformType::Sampler2DArray;
+                    else if (uniform_block.data_decl->data_type == ShaderSource::ShaderDataType::USampler2D)
+                        info.type = Shader::UniformType::USampler2D;
                 } else BUG("Missing shader data type.");
 
                 args.uniform_info.push_back(std::move(info));

@@ -219,11 +219,12 @@ void DeviceProgram::ValidateProgramState(const ProgramState& state) const
         }
 
         if (info.type == Shader::UniformType::Sampler2D ||
-            info.type == Shader::UniformType::Sampler2DArray)
+            info.type == Shader::UniformType::Sampler2DArray ||
+            info.type == Shader::UniformType::USampler2D)
         {
             // texture units can be shared between program samplers only if the
             // program samplers have the same type.
-            // In other words binding sampler2D and Sampler2DArray to unit X is
+            // In other words binding sampler2D and Sampler2DArray (or USampler2D) to unit X is
             // illegal since the samplers are different type.
             // but binding sampler2D and another sampler2D to unit X is OK since
             // they have the same sampler type.

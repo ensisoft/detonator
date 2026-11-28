@@ -30,7 +30,8 @@ namespace gfx
         enum class UniformType {
             UniformBlock,
             Sampler2D,
-            Sampler2DArray
+            Sampler2DArray,
+            USampler2D
         };
 
         struct UniformInfo {
