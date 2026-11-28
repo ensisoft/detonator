@@ -131,7 +131,7 @@ namespace game
         };
         template<>
         struct TilemapLayerTraits<Render_Data_Tile_SInt4> {
-            static constexpr auto LayerType = TilemapLayerType::Render_DataUInt4;
+            static constexpr auto LayerType = TilemapLayerType::Render_DataSInt4;
             static constexpr auto MaxPaletteIndex = 0xf;
             static constexpr int32_t MaxValue =  0x7;
             static constexpr int32_t MinValue = -0x8;
@@ -159,7 +159,7 @@ namespace game
         };
         template<>
         struct TilemapLayerTraits<Render_Data_Tile_SInt24> {
-            static constexpr auto LayerType = TilemapLayerType::Render_DataUInt24;
+            static constexpr auto LayerType = TilemapLayerType::Render_DataSInt24;
             static constexpr auto MaxPaletteIndex = 0xff;
             static constexpr int32_t MaxValue = 0x7fffff;
             static constexpr int32_t MinValue = -0x800000;
