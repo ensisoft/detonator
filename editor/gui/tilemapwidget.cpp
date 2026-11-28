@@ -1395,7 +1395,7 @@ void TilemapWidget::on_mapTileSize_valueChanged(int)
 {
     SetMapProperties();
 }
-void TilemapWidget::on_mapHeight_valueChanged(int)
+void TilemapWidget::on_mapDimensions_ValueChanged(const Vector2i*)
 {
     if (mState.klass->GetNumLayers())
     {
@@ -1403,33 +1403,17 @@ void TilemapWidget::on_mapHeight_valueChanged(int)
     }
     else
     {
-        mState.klass->SetMapHeight(GetValue(mUI.mapHeight));
-    }
-}
-void TilemapWidget::on_mapWidth_valueChanged(int)
-{
-    if (mState.klass->GetNumLayers())
-    {
-        SetEnabled(mUI.btnApplyMapSize, true);
-    }
-    else
-    {
-        mState.klass->SetMapWidth(GetValue(mUI.mapWidth));
+        const glm::ivec2 size = GetValue(mUI.mapDimensions);
+        mState.klass->SetMapWidth(size.x);
+        mState.klass->SetMapHeight(size.y);
     }
 }
 
-void TilemapWidget::on_tileScaleX_valueChanged(double)
+void TilemapWidget::on_tileScale_ValueChanged(const Vector2*)
 {
-    mState.klass->SetTileRenderWidthScale(GetValue(mUI.tileScaleX));
-
-    for (auto& widget : mPaletteMaterialWidgets)
-    {
-        widget->SetMaterialPreviewScale(GetMaterialPreviewScale(*mState.klass));
-    }
-}
-void TilemapWidget::on_tileScaleY_valueChanged(double)
-{
-    mState.klass->SetTileRenderHeightScale(GetValue(mUI.tileScaleY));
+    const glm::vec2 scale = GetValue(mUI.tileScale);
+    mState.klass->SetTileRenderWidthScale(scale.x);
+    mState.klass->SetTileRenderHeightScale(scale.y);
 
     for (auto& widget : mPaletteMaterialWidgets)
     {
@@ -1439,8 +1423,9 @@ void TilemapWidget::on_tileScaleY_valueChanged(double)
 
 void TilemapWidget::on_btnApplyMapSize_clicked()
 {
-    const unsigned new_map_width = GetValue(mUI.mapWidth);
-    const unsigned new_map_height = GetValue(mUI.mapHeight);
+    const glm::ivec2 new_map_size = GetValue(mUI.mapDimensions);
+    const unsigned new_map_width = new_map_size.x;
+    const unsigned new_map_height = new_map_size.y;
     const unsigned old_map_width = mState.klass->GetMapWidth();
     const unsigned old_map_height = mState.klass->GetMapHeight();
     if ((new_map_width != old_map_width) ||
@@ -2367,8 +2352,9 @@ void TilemapWidget::SetMapProperties()
     mState.klass->SetTileHeight(GetValue(mUI.mapTileSize));
     mState.klass->SetTileDepth(GetValue(mUI.mapTileSize));
     mState.klass->SetPerspective(GetValue(mUI.cmbPerspective));
-    mState.klass->SetTileRenderWidthScale(GetValue(mUI.tileScaleX));
-    mState.klass->SetTileRenderHeightScale(GetValue(mUI.tileScaleY));
+    const glm::vec2 tile_scale = GetValue(mUI.tileScale);
+    mState.klass->SetTileRenderWidthScale(tile_scale.x);
+    mState.klass->SetTileRenderHeightScale(tile_scale.y);
     mState.klass->SetRenderLayer(GetValue(mUI.renderLayer));
 }
 
@@ -2396,10 +2382,8 @@ void TilemapWidget::DisplayMapProperties()
     SetValue(mUI.mapID,          mState.klass->GetId());
     SetValue(mUI.cmbPerspective, mState.klass->GetPerspective());
     SetValue(mUI.mapTileSize,    mState.klass->GetTileWidth());
-    SetValue(mUI.mapWidth,       mState.klass->GetMapWidth());
-    SetValue(mUI.mapHeight,      mState.klass->GetMapHeight());
-    SetValue(mUI.tileScaleX,     mState.klass->GetTileRenderWidthScale());
-    SetValue(mUI.tileScaleY,     mState.klass->GetTileRenderHeightScale());
+    SetValue(mUI.mapDimensions,  glm::ivec2(mState.klass->GetMapWidth(), mState.klass->GetMapHeight()));
+    SetValue(mUI.tileScale,      glm::vec2(mState.klass->GetTileRenderWidthScale(), mState.klass->GetTileRenderHeightScale()));
     SetValue(mUI.renderLayer,    mState.klass->GetRenderLayer());
     SetValue(mUI.mapSize,        Bytes{total});
 }

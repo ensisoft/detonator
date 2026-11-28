@@ -81,10 +81,8 @@ namespace gui
         void on_mapName_textChanged();
         void on_cmbPerspective_currentIndexChanged(int);
         void on_mapTileSize_valueChanged(int);
-        void on_mapHeight_valueChanged(int);
-        void on_mapWidth_valueChanged(int);
-        void on_tileScaleX_valueChanged(double);
-        void on_tileScaleY_valueChanged(double);
+        void on_mapDimensions_ValueChanged(const Vector2i*);
+        void on_tileScale_ValueChanged(const Vector2*);
         void on_btnApplyMapSize_clicked();
         void on_actionSave_triggered();
         void on_actionNewLayer_triggered();
