@@ -549,6 +549,62 @@ void FragmentShaderMain() {
 
 }
 
+void unit_test_flat_varying_bug()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // flat in/out declarations have the interpolation qualifier before
+    // the in/out keyword which needs to be handled when parsing the declaration.
+    {
+        gfx::ShaderSource source;
+        source.SetType(gfx::ShaderSource::Type::Vertex);
+        TEST_REQUIRE(source.LoadRawSource(R"(
+#version 300 es
+in vec2 aTileData;
+flat out vec2 vTileData;
+void VertexShaderMain() {
+}
+)"));
+
+        TEST_REQUIRE(source.HasVarying("vTileData"));
+        TEST_REQUIRE(source.FindShaderBlock("vTileData")->data == "flat out vec2 vTileData;");
+        TEST_REQUIRE(source.FindShaderBlock("vTileData")->data_decl->data_type == gfx::ShaderSource::ShaderDataType::Vec2f);
+        TEST_REQUIRE(source.FindShaderBlock("vTileData")->data_decl->decl_type == gfx::ShaderSource::ShaderDataDeclarationType::Varying);
+
+        const auto& src = source.GetSource();
+        TEST_REQUIRE(CleanStr(src) == CleanStr(R"(
+#version 300 es
+in vec2 aTileData;
+flat out vec2 vTileData;
+void VertexShaderMain() {
+}
+)"));
+    }
+
+    {
+        gfx::ShaderSource source;
+        source.SetType(gfx::ShaderSource::Type::Fragment);
+        TEST_REQUIRE(source.LoadRawSource(R"(
+#version 300 es
+flat in vec2 vTileData;
+void FragmentShaderMain() {
+}
+)"));
+
+        TEST_REQUIRE(source.HasVarying("vTileData"));
+        TEST_REQUIRE(source.FindShaderBlock("vTileData")->data == "flat in vec2 vTileData;");
+        TEST_REQUIRE(source.FindShaderBlock("vTileData")->data_decl->data_type == gfx::ShaderSource::ShaderDataType::Vec2f);
+        TEST_REQUIRE(source.FindShaderBlock("vTileData")->data_decl->decl_type == gfx::ShaderSource::ShaderDataDeclarationType::Varying);
+
+        const auto& src = source.GetSource();
+        TEST_REQUIRE(CleanStr(src) == CleanStr(R"(
+#version 300 es
+flat in vec2 vTileData;
+void FragmentShaderMain() {
+}
+)"));
+    }
+}
 
 EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
@@ -562,6 +618,7 @@ int test_main(int argc, char* argv[])
     unit_test_uniform_blocks();
 
     unit_test_sampler2DArray_bug();
+    unit_test_flat_varying_bug();
     return 0;
 }
 ) // EXPORT_TEST_MAIN

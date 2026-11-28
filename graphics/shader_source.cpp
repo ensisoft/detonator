@@ -722,12 +722,23 @@ bool ShaderSource::LoadRawSource(const std::string& source)
                  base::StartsWith(trimmed, "uniform") ||
                  base::StartsWith(trimmed, "varying") ||
                  base::StartsWith(trimmed, "in ") || // SPACE HERE on purpose to distinguish from int
-                 base::StartsWith(trimmed, "out"))
+                 base::StartsWith(trimmed, "out") ||
+                 base::StartsWith(trimmed, "flat in") ||
+                 base::StartsWith(trimmed, "flat out"))
         {
             std::optional<ShaderDataDeclarationType> decl_type;
             std::optional<ShaderDataType> data_type;
             std::optional<std::string> decl_name;
-            const auto& parts = base::SplitString(trimmed);
+            auto parts = base::SplitString(trimmed);
+
+            // the interpolation qualifier comes before the in/out keyword. strip it
+            // for parsing and for choosing the shader block group.
+            std::string declaration_line = trimmed;
+            if (parts[0] == "flat")
+            {
+                parts.erase(parts.begin());
+                declaration_line = base::TrimString(declaration_line.substr(4));
+            }
 
             decl_type = DeclTypeFromString(GetToken(parts, 0), mType);
             if (!decl_type.has_value())
@@ -762,13 +773,13 @@ bool ShaderSource::LoadRawSource(const std::string& source)
             block.type = ShaderBlockType::ShaderDataDeclaration;
             block.data = line;
             block.data_decl = decl;
-            if (base::StartsWith(trimmed, "attribute"))
+            if (base::StartsWith(declaration_line, "attribute"))
                 mShaderBlocks["attributes"].push_back(std::move(block));
-            else if (base::StartsWith(trimmed, "uniform"))
+            else if (base::StartsWith(declaration_line, "uniform"))
                 mShaderBlocks["uniforms"].push_back(std::move(block));
-            else if (base::StartsWith(trimmed, "varying"))
+            else if (base::StartsWith(declaration_line, "varying"))
                 mShaderBlocks["varyings"].push_back(std::move(block));
-            else if (base::StartsWith(trimmed, "in "))
+            else if (base::StartsWith(declaration_line, "in "))
             {
                 if (mType == Type::Vertex)
                     mShaderBlocks["attributes"].push_back(std::move(block));
@@ -776,7 +787,7 @@ bool ShaderSource::LoadRawSource(const std::string& source)
                     mShaderBlocks["varyings"].push_back(std::move(block));
                 else ERROR_RETURN(false, "Failed to parse GLSL declaration '%1.", trimmed);
             }
-            else if (base::StartsWith(trimmed, "out"))
+            else if (base::StartsWith(declaration_line, "out"))
             {
                 if (mType == Type::Vertex)
                     mShaderBlocks["varyings"].push_back(std::move(block));
