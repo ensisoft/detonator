@@ -18,9 +18,8 @@
 
 #include "base/hash.h"
 #include "base/format.h"
-#include "graphics/tilebatch.h"
-
-#include "device.h"
+#include "graphics/device.h"
+#include "graphics/tilebillboard.h"
 #include "graphics/program.h"
 #include "graphics/shader_code.h"
 #include "graphics/shader_source.h"
@@ -29,7 +28,7 @@
 namespace gfx
 {
 
-bool TileBatch::ApplyDynamicState(const Environment& env, const DrawCall& draw, const DrawGeometryHandle& geometry,
+bool TileBillboard::ApplyDynamicState(const Environment& env, const DrawCall& draw, const DrawGeometryHandle& geometry,
     Device&, ProgramState& program, RasterState& raster) const
 {
     const auto pixel_scale = std::min(env.pixel_ratio.x, env.pixel_ratio.y);
@@ -53,15 +52,15 @@ bool TileBatch::ApplyDynamicState(const Environment& env, const DrawCall& draw, 
     //    square when projected.
     //
     glm::vec3 tile_point_offset = {0.0f, 0.0f, 0.0f};
-    if (mProjection == Projection::AxisAligned && shape == TileShape::Square)
+    if (mProjection == Projection::AxisAligned && shape == TileGeometry::Point)
         tile_point_offset = mTileWorldSize * glm::vec3{0.5f, 0.5f, 0.0f};
-    else if ((mProjection == Projection::Dimetric || mProjection == Projection::Isometric) && shape == TileShape::Rectangle)
+    else if ((mProjection == Projection::Dimetric || mProjection == Projection::Isometric) && shape == TileGeometry::Quad)
         tile_point_offset = mTileWorldSize * glm::vec3{1.0f, 1.0f, 0.0f};  // bottom right corner is the basis for the billboard
-    else if (mProjection == Projection::AxisAligned && shape == TileShape::Rectangle)
+    else if (mProjection == Projection::AxisAligned && shape == TileGeometry::Quad)
         tile_point_offset = mTileWorldSize * glm::vec3{0.5f, 1.0f, 0.0f}; // middle of the bottom edge
 
     glm::vec2 tile_render_size = mTileRenderSize;
-    if (shape == TileShape::Square)
+    if (shape == TileGeometry::Point)
         tile_render_size *= pixel_scale;
 
     program.SetUniform("kTileWorldSize", mTileWorldSize);
@@ -75,7 +74,7 @@ bool TileBatch::ApplyDynamicState(const Environment& env, const DrawCall& draw, 
     return true;
 }
 
-ShaderSource TileBatch::GetShader(const Environment& env, const Device& device) const
+ShaderSource TileBillboard::GetShader(const Environment& env, const Device& device) const
 {
     // the shader uses dummy varyings vParticleAlpha, vParticleRandomValue
     // and vTexCoord. Even though we're now rendering GL_POINTS this isn't
@@ -88,48 +87,48 @@ ShaderSource TileBatch::GetShader(const Environment& env, const Device& device) 
     source.SetType(ShaderSource::Type::Vertex);
     source.SetVersion(ShaderSource::Version::GLSL_300);
     source.AddDebugInfo("Tile shape", base::ToString(shape));
-    if (shape == TileShape::Square)
+    if (shape == TileGeometry::Point)
     {
         source.LoadRawSource(glsl::vertex_2d_point_tile);
-        source.AddShaderSourceUri("shaders/vertex_tilebatch_point_shader.glsl");
+        source.AddShaderSourceUri("shaders/vertex_tilebillboard_point_shader.glsl");
     }
-    else if (shape == TileShape::Rectangle)
+    else if (shape == TileGeometry::Quad)
     {
         source.LoadRawSource(glsl::vertex_2d_quad_tile);
-        source.AddShaderSourceUri("shaders/vertex_tilebatch_quad_shader.glsl");
+        source.AddShaderSourceUri("shaders/vertex_tilebillboard_quad_shader.glsl");
     }
     else BUG("Missing tile batch shader source.");
 
     return source;
 }
 
-std::string TileBatch::GetShaderId(const Environment& env) const
+std::string TileBillboard::GetShaderId(const Environment& env) const
 {
     std::size_t hash = 0;
 
     const auto shape = ResolveTileShape();
-    if (shape == TileShape::Square)
+    if (shape == TileGeometry::Point)
         hash = base::hash_combine(hash, "point-tile-shader");
-    else if (shape == TileShape::Rectangle)
+    else if (shape == TileGeometry::Quad)
         hash = base::hash_combine(hash, "quad-tile-shader");
     else BUG("Missing tile batch shader id.");
 
     return std::to_string(hash);
 }
 
-std::string TileBatch::GetShaderName(const Environment& env) const
+std::string TileBillboard::GetShaderName(const Environment& env) const
 {
     const auto shape = ResolveTileShape();
 
-    if (shape == TileShape::Square)
+    if (shape == TileGeometry::Point)
         return "2D Point Tile Shader";
-    else if (shape == TileShape::Rectangle)
+    else if (shape == TileGeometry::Quad)
         return "2D Quad Tile Shader";
 
     BUG("Missing tile batch shader name.");
 }
 
-DrawGeometryHandle TileBatch::GetGeometry(const Environment& env, Device& device) const
+DrawGeometryHandle TileBillboard::GetGeometry(const Environment& env, Device& device) const
 {
     auto buffer = Construct(env);
 
@@ -141,10 +140,10 @@ DrawGeometryHandle TileBatch::GetGeometry(const Environment& env, Device& device
     return device.CreateGeometry("tile-buffer", std::move(args));
 }
 
-DrawGeometryBuffer TileBatch::Construct(const Environment& env) const
+DrawGeometryBuffer TileBillboard::Construct(const Environment& env) const
 {
     const auto shape = ResolveTileShape();
-    if (shape == TileShape::Square)
+    if (shape == TileGeometry::Point)
     {
         using TileVertex = Tile;
         using DataType = VertexLayout::Attribute::DataType;
@@ -158,7 +157,7 @@ DrawGeometryBuffer TileBatch::Construct(const Environment& env) const
         buffer.AddDrawCmd(Geometry::DrawType::Points);
         return std::move(buffer);
     }
-    else if (shape == TileShape::Rectangle)
+    else if (shape == TileGeometry::Quad)
     {
         struct TileVertex {
             Vec3 position;
@@ -198,23 +197,23 @@ DrawGeometryBuffer TileBatch::Construct(const Environment& env) const
     return DrawGeometryBuffer::Null;
 }
 
-Drawable::DrawPrimitive TileBatch::GetDrawPrimitive() const
+Drawable::DrawPrimitive TileBillboard::GetDrawPrimitive() const
 {
     const auto shape = ResolveTileShape();
-    if (shape == TileShape::Square)
+    if (shape == TileGeometry::Point)
         return DrawPrimitive::Points;
-    else if (shape == TileShape::Rectangle)
+    else if (shape == TileGeometry::Quad)
         return DrawPrimitive::Triangles;
 
     BUG("Unknown tile batch tile shape");
 }
 
-Drawable::Type TileBatch::GetType() const
+Drawable::Type TileBillboard::GetType() const
 {
-    return Type::TileBatch;
+    return Type::TileBillboard;
 }
 
-SpatialMode TileBatch::GetSpatialMode() const
+SpatialMode TileBillboard::GetSpatialMode() const
 {
     return SpatialMode::Flat2D;
 }

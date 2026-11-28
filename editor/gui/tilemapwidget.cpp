@@ -36,7 +36,7 @@
 #include "graphics/simple_shape.h"
 #include "graphics/material_class_api.h"
 #include "graphics/material_uniform.h"
-#include "graphics/tilebatch.h"
+#include "graphics/tilebillboard.h"
 #include "editor/app/format.h"
 #include "editor/app/eventlog.h"
 #include "editor/app/workspace.h"
@@ -403,24 +403,24 @@ public:
             if (!visual_tile.material)
                 continue;
 
-            gfx::TileBatch::Tile tile;
+            gfx::TileBillboard::Tile tile;
             tile.pos.y  = selected_tile.y;
             tile.pos.x  = selected_tile.x;
             tile.pos.z  = mLayer.GetDepth();
             tile.data.x = visual_tile.tile_index;
 
-            gfx::TileBatch batch;
+            gfx::TileBillboard batch;
             batch.AddTile(tile);
             batch.SetTileWorldSize(tile_size);
             batch.SetTileRenderWidth(render_size.x * tile_render_width_scale);
             batch.SetTileRenderHeight(render_size.y * tile_render_height_scale);
-            batch.SetTileShape(gfx::TileBatch::TileShape::Automatic);
+            batch.SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
             if (perspective == game::Tilemap::Perspective::AxisAligned)
-                batch.SetProjection(gfx::TileBatch::Projection::AxisAligned);
+                batch.SetProjection(gfx::TileBillboard::Projection::AxisAligned);
             else if (perspective == game::Tilemap::Perspective::Dimetric)
-                batch.SetProjection(gfx::TileBatch::Projection::Dimetric);
+                batch.SetProjection(gfx::TileBillboard::Projection::Dimetric);
             else if (perspective == game::Tilemap::Perspective::Isometric)
-                batch.SetProjection(gfx::TileBatch::Projection::Isometric);
+                batch.SetProjection(gfx::TileBillboard::Projection::Isometric);
             else BUG("missing tile projection.");
 
             // draw the tile batch
@@ -686,24 +686,24 @@ public:
                 const auto materialId = layer->GetEffectiveMaterialId(tile_data.palette_index);
                 const auto tile_index = layer->GetPaletteMaterialTileIndex(tile_data.palette_index);
 
-                gfx::TileBatch::Tile tile;
+                gfx::TileBillboard::Tile tile;
                 tile.pos.y = tile_row;
                 tile.pos.x = tile_col;
                 tile.pos.z = mLayer.GetDepth();
                 tile.data.x = tile_index;
 
-                gfx::TileBatch batch;
+                gfx::TileBillboard batch;
                 batch.AddTile(tile);
                 batch.SetTileWorldSize(tile_size);
                 batch.SetTileRenderWidth(render_size.x * tile_render_width_scale);
                 batch.SetTileRenderHeight(render_size.y * tile_render_height_scale);
-                batch.SetTileShape(gfx::TileBatch::TileShape::Automatic);
+                batch.SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
                 if (perspective == game::Tilemap::Perspective::AxisAligned)
-                    batch.SetProjection(gfx::TileBatch::Projection::AxisAligned);
+                    batch.SetProjection(gfx::TileBillboard::Projection::AxisAligned);
                 else if (perspective == game::Tilemap::Perspective::Dimetric)
-                    batch.SetProjection(gfx::TileBatch::Projection::Dimetric);
+                    batch.SetProjection(gfx::TileBillboard::Projection::Dimetric);
                 else if (perspective == game::Tilemap::Perspective::Isometric)
-                    batch.SetProjection(gfx::TileBatch::Projection::Isometric);
+                    batch.SetProjection(gfx::TileBillboard::Projection::Isometric);
                 else BUG("missing tile projection.");
 
                 if (!tile_data.material_instance ||
@@ -2780,7 +2780,7 @@ void TilemapWidget::PaintScene(gfx::Painter& painter, double sec)
                 if (!mState.selection.HasSelection() || !mLayer)
                     return;
 
-                const auto* batch = dynamic_cast<const gfx::TileBatch*>(packet.drawable.get());
+                const auto* batch = dynamic_cast<const gfx::TileBillboard*>(packet.drawable.get());
 
                 const auto layer_index = mState.map->FindLayerIndex(mLayer);
                 if (packet.map_layer != layer_index)
@@ -2815,17 +2815,17 @@ void TilemapWidget::PaintScene(gfx::Painter& painter, double sec)
                     }
                     else if (packet.domain == engine::DrawPacket::Domain::Scene)
                     {
-                        gfx::TileBatch tiles;
+                        gfx::TileBillboard tiles;
                         tiles.AddTile(tile);
                         tiles.SetTileWorldSize(batch->GetTileWorldSize());
                         tiles.SetTileRenderSize(batch->GetTileRenderSize());
-                        tiles.SetTileShape(gfx::TileBatch::TileShape::Rectangle);
+                        tiles.SetTileShape(gfx::TileBillboard::TileGeometry::Quad);
                         if (perspective == game::Tilemap::Perspective::AxisAligned)
-                            tiles.SetProjection(gfx::TileBatch::Projection::AxisAligned);
+                            tiles.SetProjection(gfx::TileBillboard::Projection::AxisAligned);
                         else if (perspective == game::Tilemap::Perspective::Dimetric)
-                            tiles.SetProjection(gfx::TileBatch::Projection::Dimetric);
+                            tiles.SetProjection(gfx::TileBillboard::Projection::Dimetric);
                         else if (perspective == game::Tilemap::Perspective::Isometric)
-                            tiles.SetProjection(gfx::TileBatch::Projection::Isometric);
+                            tiles.SetProjection(gfx::TileBillboard::Projection::Isometric);
                         else BUG("unknown projection");
 
                         //DrawEdges(painter, mWindowPainter, tiles, *packet.material, packet.transform, mState.klass->GetId());
@@ -2843,7 +2843,7 @@ void TilemapWidget::PaintScene(gfx::Painter& painter, double sec)
                 if (packet_layer->GetResolution() != selection.GetResolution())
                     return true;
 
-                const auto* tile_batch = dynamic_cast<const gfx::TileBatch*>(packet.drawable.get());
+                const auto* tile_batch = dynamic_cast<const gfx::TileBillboard*>(packet.drawable.get());
                 const auto layer_index = mState.map->FindLayerIndex(mLayer);
 
 

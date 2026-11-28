@@ -36,7 +36,7 @@
 #include "graphics/simple_shape.h"
 #include "graphics/particle_engine.h"
 #include "graphics/polygon_mesh.h"
-#include "graphics/tilebatch.h"
+#include "graphics/tilebillboard.h"
 #include "graphics/debug_drawable.h"
 #include "graphics/effect_drawable.h"
 #include "graphics/text_material.h"
@@ -2226,13 +2226,13 @@ void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
     const auto tile_width_render_units = tile_render_size.x * tile_render_width_scale + settings.tile_size_fudge;
     const auto tile_height_render_units = tile_render_size.y * tile_render_height_scale + settings.tile_size_fudge;
 
-    auto tile_batch_projection = gfx::TileBatch::Projection::AxisAligned;
+    auto tile_batch_projection = gfx::TileBillboard::Projection::AxisAligned;
     if (map_view == game::Tilemap::Perspective::AxisAligned)
-        tile_batch_projection = gfx::TileBatch::Projection::AxisAligned;
+        tile_batch_projection = gfx::TileBillboard::Projection::AxisAligned;
     else if (map_view == game::Tilemap::Perspective::Dimetric)
-        tile_batch_projection = gfx::TileBatch::Projection::Dimetric;
+        tile_batch_projection = gfx::TileBillboard::Projection::Dimetric;
     else if (map_view == game::Tilemap::Perspective::Isometric)
-        tile_batch_projection = gfx::TileBatch::Projection::Isometric;
+        tile_batch_projection = gfx::TileBillboard::Projection::Isometric;
     else BUG("unknown projection");
 
     const auto& klass = layer.GetClass();
@@ -2251,17 +2251,17 @@ void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
             if (palette_index == LayerTraits::MaxPaletteIndex)
                 continue;
 
-            gfx::TileBatch::Tile tile;
+            gfx::TileBillboard::Tile tile;
             tile.pos.x  = static_cast<float>(col);
             tile.pos.y  = static_cast<float>(row);
             tile.pos.z  = static_cast<float>(klass.GetDepth());
             tile.data.x = static_cast<float>(klass.GetPaletteMaterialTileIndex(palette_index));
 
-            auto tiles = std::make_unique<gfx::TileBatch>();
+            auto tiles = std::make_unique<gfx::TileBillboard>();
             tiles->SetTileWorldSize(layer_tile_size);
             tiles->SetTileRenderWidth(tile_width_render_units);
             tiles->SetTileRenderHeight(tile_height_render_units);
-            tiles->SetTileShape(gfx::TileBatch::TileShape::Automatic);
+            tiles->SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
             tiles->SetProjection(tile_batch_projection);
             tiles->AddTile(tile);
 
@@ -2331,16 +2331,16 @@ void Renderer::PrepareMapDataLayerDrawPackets(const game::Tilemap& map,
             const auto a = 1.0f;
             const gfx::Color4f color(r, g, b, a);
 
-            gfx::TileBatch::Tile tile;
+            gfx::TileBillboard::Tile tile;
             tile.pos.x = static_cast<float>(col);
             tile.pos.y = static_cast<float>(row);
             tile.pos.z = static_cast<float>(layer.GetDepth());
 
-            auto tiles = std::make_unique<gfx::TileBatch>();
+            auto tiles = std::make_unique<gfx::TileBillboard>();
             tiles->SetTileWorldSize(layer_tile_size);
             tiles->SetTileRenderSize(layer_tile_size);
-            tiles->SetTileShape(gfx::TileBatch::TileShape::Rectangle);
-            tiles->SetProjection(gfx::TileBatch::Projection::AxisAligned);
+            tiles->SetTileShape(gfx::TileBillboard::TileGeometry::Quad);
+            tiles->SetProjection(gfx::TileBillboard::Projection::AxisAligned);
             tiles->AddTile(tile);
 
             DrawPacket packet;

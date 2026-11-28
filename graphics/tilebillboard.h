@@ -31,11 +31,11 @@
 
 namespace gfx
 {
-   class TileBatch : public Drawable
+   class TileBillboard : public Drawable
     {
     public:
-        enum class TileShape {
-            Automatic, Square, Rectangle
+        enum class TileGeometry {
+            Automatic, Point, Quad
         };
         enum class Projection {
             Isometric, Dimetric, AxisAligned
@@ -47,11 +47,11 @@ namespace gfx
             // y = arbitrary data from the tile map
             Vec2 data;
         };
-        TileBatch() = default;
-        explicit TileBatch(const std::vector<Tile>& tiles)
+        TileBillboard() = default;
+        explicit TileBillboard(const std::vector<Tile>& tiles)
           : mTiles(tiles)
         {}
-        explicit TileBatch(std::vector<Tile>&& tiles) noexcept
+        explicit TileBillboard(std::vector<Tile>&& tiles) noexcept
           : mTiles(std::move(tiles))
         {}
 
@@ -70,55 +70,56 @@ namespace gfx
         DrawPrimitive GetDrawPrimitive() const override;
         SpatialMode GetSpatialMode() const override;
 
-        inline void AddTile(const Tile& tile)
+        void AddTile(const Tile& tile)
         { mTiles.push_back(tile); }
-        inline void ClearTiles() noexcept
+        void ClearTiles() noexcept
         { mTiles.clear(); }
-        inline size_t GetNumTiles() const noexcept
+        size_t GetNumTiles() const noexcept
         { return mTiles.size(); }
-        inline const Tile& GetTile(size_t index) const noexcept
+        const Tile& GetTile(size_t index) const noexcept
         { return mTiles[index]; }
-        inline Tile& GetTile(size_t index) noexcept
+        Tile& GetTile(size_t index) noexcept
         { return mTiles[index]; }
-        inline glm::vec3 GetTileWorldSize() const noexcept
+        glm::vec3 GetTileWorldSize() const noexcept
         { return mTileWorldSize; }
-        inline glm::vec2 GetTileRenderSize() const noexcept
+        glm::vec2 GetTileRenderSize() const noexcept
         { return mTileRenderSize; }
+        auto GetTileGeometry() const noexcept
+        { return mGeometry; }
 
         // Set the tile width in tile world units.
-        inline void SetTileWorldWidth(float width) noexcept
+        void SetTileWorldWidth(float width) noexcept
         { mTileWorldSize.x = width; }
-        inline void SetTileWorldHeight(float height) noexcept
+        void SetTileWorldHeight(float height) noexcept
         { mTileWorldSize.y = height; }
-        inline void SetTileWorldDepth(float depth) noexcept
+        void SetTileWorldDepth(float depth) noexcept
         { mTileWorldSize.z = depth; }
-        inline void SetTileWorldSize(const glm::vec3& size) noexcept
+        void SetTileWorldSize(const glm::vec3& size) noexcept
         { mTileWorldSize = size; }
-        inline void SetTileRenderWidth(float width) noexcept
+        void SetTileRenderWidth(float width) noexcept
         { mTileRenderSize.x = width; }
-        inline void SetTileRenderHeight(float height) noexcept
+        void SetTileRenderHeight(float height) noexcept
         { mTileRenderSize.y = height; }
-        inline void SetTileRenderSize(const glm::vec2& size) noexcept
+        void SetTileRenderSize(const glm::vec2& size) noexcept
         { mTileRenderSize = size; }
-        inline void SetProjection(Projection projection) noexcept
+        void SetProjection(Projection projection) noexcept
         { mProjection = projection; }
+        void SetTileShape(TileGeometry shape) noexcept
+        { mGeometry = shape; }
 
-        TileShape ResolveTileShape() const noexcept
+        TileGeometry ResolveTileShape() const noexcept
         {
-            if (mShape == TileShape::Automatic) {
+            if (mGeometry == TileGeometry::Automatic) {
                 if (math::equals(mTileRenderSize.x, mTileRenderSize.y))
-                    return TileShape::Square;
-                else return TileShape::Rectangle;
+                    return TileGeometry::Point;
+                else return TileGeometry::Quad;
             }
-            return mShape;
+            return mGeometry;
         }
-        inline TileShape GetTileShape() const noexcept
-        { return mShape; }
-        inline void SetTileShape(TileShape shape) noexcept
-        { mShape = shape; }
+
     private:
         Projection mProjection = Projection::AxisAligned;
-        TileShape mShape = TileShape::Automatic;
+        TileGeometry mGeometry = TileGeometry::Automatic;
         std::vector<Tile> mTiles;
         glm::vec3 mTileWorldSize = {0.0f, 0.0f, 0.0f};
         glm::vec2 mTileRenderSize = {0.0f, 0.0f};

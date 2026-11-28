@@ -171,7 +171,7 @@ namespace gfx
         // Particles with per particle data.
         Particles,
         // Tiles with per tile data.
-        TileBatch
+        TileBillboard
     };
 
     enum class UniformType {

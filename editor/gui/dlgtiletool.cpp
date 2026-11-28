@@ -18,7 +18,7 @@
 
 #include "game/enum.h"
 #include "graphics/simple_shape.h"
-#include "graphics/tilebatch.h"
+#include "graphics/tilebillboard.h"
 #include "graphics/guidegrid.h"
 #include "graphics/material_instance.h"
 #include "engine/camera.h"
@@ -350,24 +350,24 @@ void DlgTileTool::PaintScene(gfx::Painter& painter, double)
             const auto materialId = mLayer->GetEffectiveMaterialId(tile_data.palette_index);
             const auto tile_index = mLayer->GetPaletteMaterialTileIndex(tile_data.palette_index);
 
-            gfx::TileBatch::Tile tile;
+            gfx::TileBillboard::Tile tile;
             tile.pos.x = col - (tool->width / 2.0f);
             tile.pos.y = row - (tool->height / 2.0f);
             tile.pos.z = 0;
             tile.data.x = tile_index;
 
-            gfx::TileBatch batch;
+            gfx::TileBillboard batch;
             batch.AddTile(tile);
             batch.SetTileWorldSize(tile_size);
             batch.SetTileRenderWidth(render_size.x * tile_render_width_scale);
             batch.SetTileRenderHeight(render_size.y * tile_render_height_scale);
-            batch.SetTileShape(gfx::TileBatch::TileShape::Automatic);
+            batch.SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
             if (perspective == game::Tilemap::Perspective::AxisAligned)
-                batch.SetProjection(gfx::TileBatch::Projection::AxisAligned);
+                batch.SetProjection(gfx::TileBillboard::Projection::AxisAligned);
             else if (perspective == game::Tilemap::Perspective::Dimetric)
-                batch.SetProjection(gfx::TileBatch::Projection::Dimetric);
+                batch.SetProjection(gfx::TileBillboard::Projection::Dimetric);
             else if (perspective == game::Tilemap::Perspective::Isometric)
-                batch.SetProjection(gfx::TileBatch::Projection::Isometric);
+                batch.SetProjection(gfx::TileBillboard::Projection::Isometric);
             else BUG("missing tile projection.");
 
             // re-create the material if the tool's material setting has changed.

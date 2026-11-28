@@ -64,7 +64,7 @@ namespace gfx
         enum class Type {
             ParticleEngine,
             Polygon,
-            TileBatch,
+            TileBillboard,
             LineBatch2D,
             LineBatch3D,
             SimpleShape,

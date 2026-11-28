@@ -34,8 +34,8 @@ DrawCategory DrawableClass::MapDrawableCategory(Type type) noexcept
 {
     if (type == Type::ParticleEngine)
         return DrawCategory::Particles;
-    else if (type == Type::TileBatch)
-        return DrawCategory::TileBatch;
+    else if (type == Type::TileBillboard)
+        return DrawCategory::TileBillboard;
     else if (type == Type::SimpleShape ||
              type == Type::Polygon ||
              type == Type::DebugDrawable ||

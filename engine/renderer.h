@@ -32,7 +32,6 @@
 #include "base/bitflag.h"
 #include "graphics/fwd.h"
 #include "graphics/drawable.h"
-#include "graphics/tilebatch.h"
 #include "graphics/color4f.h"
 #include "graphics/types.h"
 #include "game/enum.h"

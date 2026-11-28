@@ -49,11 +49,11 @@ namespace gfx::glsl {
     };
 
     const char* vertex_2d_point_tile = {
-#include "shaders/vertex_tilebatch_point_shader.glsl"
+#include "shaders/vertex_tilebillboard_point_shader.glsl"
     };
 
     const char* vertex_2d_quad_tile = {
-#include "shaders/vertex_tilebatch_quad_shader.glsl"
+#include "shaders/vertex_tilebillboard_quad_shader.glsl"
     };
 
     const char* vertex_main_generic = {

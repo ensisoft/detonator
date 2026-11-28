@@ -2121,7 +2121,7 @@ uniform vec2 kNoiseRect;
 #endif
 
 // tile data only exists when rendering a tile batch
-#ifdef GEOMETRY_IS_TILES
+#ifdef GEOMETRY_IS_TILE_BILLBOARD
   in vec2 vTileData;
 #endif
 

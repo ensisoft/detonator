@@ -377,8 +377,8 @@ ShaderSource MaterialClass::GetShader(const State& state, const Device& device) 
 
     if (state.draw_category == DrawCategory::Particles)
         source.AddPreprocessorDefinition("GEOMETRY_IS_PARTICLES");
-    else if (state.draw_category == DrawCategory::TileBatch)
-        source.AddPreprocessorDefinition("GEOMETRY_IS_TILES");
+    else if (state.draw_category == DrawCategory::TileBillboard)
+        source.AddPreprocessorDefinition("GEOMETRY_IS_TILE_BILLBOARD");
     else if (state.draw_category == DrawCategory::Basic)
         source.AddPreprocessorDefinition("GEOMETRY_IS_BASIC");
     else BUG("Bug on draw category");

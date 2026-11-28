@@ -56,7 +56,7 @@
 #include "graphics/curve.h"
 #include "graphics/wavefront_mesh.h"
 #include "graphics/particle_engine.h"
-#include "graphics/tilebatch.h"
+#include "graphics/tilebillboard.h"
 #include "graphics/linebatch.h"
 #include "graphics/guidegrid.h"
 #include "graphics/debug_drawable.h"
@@ -519,7 +519,7 @@ private:
 };
 
 
-class TileBatchTest : public GraphicsTest
+class TileBillboardTest : public GraphicsTest
 {
 public:
     void Start() override
@@ -624,7 +624,7 @@ public:
         // the tiles are laid out in the texture.
 
         {
-            gfx::TileBatch tiles;
+            gfx::TileBillboard tiles;
             tiles.SetTileWorldWidth(64.0f);
             tiles.SetTileWorldHeight(64.0f);
             tiles.SetTileRenderWidth(64.0f);
@@ -633,7 +633,7 @@ public:
             {
                 for (unsigned col=0; col<4; ++col)
                 {
-                    gfx::TileBatch::Tile tile;
+                    gfx::TileBillboard::Tile tile;
                     tile.pos.y  = static_cast<float>(row);
                     tile.pos.x  = static_cast<float>(col);
                     tile.data.x = static_cast<float>(row * 4 + col); // tile index.
@@ -647,7 +647,7 @@ public:
         }
 
         {
-            gfx::TileBatch tiles;
+            gfx::TileBillboard tiles;
             tiles.SetTileWorldWidth(64.0f);
             tiles.SetTileWorldHeight(64.0f);
             tiles.SetTileRenderWidth(64.0f);
@@ -656,7 +656,7 @@ public:
             {
                 for (unsigned col=0; col<4; ++col)
                 {
-                    gfx::TileBatch::Tile tile;
+                    gfx::TileBillboard::Tile tile;
                     tile.pos.y  = static_cast<float>(row);
                     tile.pos.x  = static_cast<float>(col);
                     tile.data.x = static_cast<float>(row * 4 + col); // tile index.
@@ -670,7 +670,7 @@ public:
         }
 
         {
-            gfx::TileBatch tiles;
+            gfx::TileBillboard tiles;
             tiles.SetTileWorldWidth(64.0f);
             tiles.SetTileWorldHeight(64.0f);
             tiles.SetTileRenderWidth(64.0f);
@@ -679,7 +679,7 @@ public:
             {
                 for (unsigned col=0; col<4; ++col)
                 {
-                    gfx::TileBatch::Tile tile;
+                    gfx::TileBillboard::Tile tile;
                     tile.pos.y  = static_cast<float>(row);
                     tile.pos.x  = static_cast<float>(col);
                     tile.data.x = static_cast<float>(row * 4 + col); // tile index.
@@ -693,7 +693,7 @@ public:
         }
 
         {
-            gfx::TileBatch tiles;
+            gfx::TileBillboard tiles;
             tiles.SetTileWorldWidth(64.0f);
             tiles.SetTileWorldHeight(64.0f);
             tiles.SetTileRenderWidth(64.0f);
@@ -702,7 +702,7 @@ public:
             {
                 for (unsigned col=0; col<4; ++col)
                 {
-                    gfx::TileBatch::Tile tile;
+                    gfx::TileBillboard::Tile tile;
                     tile.pos.y  = static_cast<float>(row);
                     tile.pos.x  = static_cast<float>(col);
                     tile.data.x = static_cast<float>((row * 4 + col + row) % 4); // tile index.
@@ -717,7 +717,7 @@ public:
 
     }
     std::string GetName() const override
-    { return "TileBatchTest"; }
+    { return "TileBillboardTest"; }
 
     bool DoesUpdate() const override
     {
@@ -4754,7 +4754,7 @@ int main(int argc, char* argv[])
     tests.emplace_back(new StencilCoverTest);
     tests.emplace_back(new StencilExposeTest);
     tests.emplace_back(new PolygonTest);
-    tests.emplace_back(new TileBatchTest);
+    tests.emplace_back(new TileBillboardTest);
     tests.emplace_back(new TileOverdrawTest);
     tests.emplace_back(new JankTest);
     tests.emplace_back(new MegaParticleTest);

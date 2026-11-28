@@ -24,6 +24,7 @@
 #include "base/test_help.h"
 #include "device/device.h"
 #include "graphics/drawable.h"
+#include "graphics/tilebillboard.h"
 #include "graphics/material.h"
 #include "graphics/material_class.h"
 #include "graphics/painter.h"
@@ -1073,7 +1074,7 @@ void unit_test_axis_aligned_map()
 
         for (size_t i=0; i<hook.batches.size(); ++i)
         {
-            const auto* tiles = dynamic_cast<const gfx::TileBatch*>(hook.batches[i].drawable.get());
+            const auto* tiles = dynamic_cast<const gfx::TileBillboard*>(hook.batches[i].drawable.get());
             TEST_REQUIRE(tiles->GetTileRenderSize() == glm::vec2(50.0f, 50.0f));
         }
 
@@ -1088,7 +1089,7 @@ void unit_test_axis_aligned_map()
 
         for (size_t i=0; i<hook.batches.size(); ++i)
         {
-            const auto* tiles = dynamic_cast<const gfx::TileBatch*>(hook.batches[i].drawable.get());
+            const auto* tiles = dynamic_cast<const gfx::TileBillboard*>(hook.batches[i].drawable.get());
             TEST_REQUIRE(tiles->GetTileRenderSize() == glm::vec2(100.0f, 50.0f));
         }
 
@@ -1102,7 +1103,7 @@ void unit_test_axis_aligned_map()
 
         for (size_t i=0; i<hook.batches.size(); ++i)
         {
-            const auto* tiles = dynamic_cast<const gfx::TileBatch*>(hook.batches[i].drawable.get());
+            const auto* tiles = dynamic_cast<const gfx::TileBillboard*>(hook.batches[i].drawable.get());
             TEST_REQUIRE(tiles->GetTileRenderSize() == glm::vec2(50.0f, 100.0f));
         }
     }

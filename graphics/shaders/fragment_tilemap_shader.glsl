@@ -50,7 +50,7 @@ uniform vec2 kTileSpacing;
 
 // @varyings
 // Incoming per vertex tile data.
-#ifdef GEOMETRY_IS_TILES
+#ifdef GEOMETRY_IS_TILE_BILLBOARD
   in vec2 vTileData;
 #endif
 
@@ -58,7 +58,7 @@ float GetTileIndex() {
     // to help debugging the material in the editor we're checking the flag
     // here whether we're editing or not and then either return a tile index
     // based on a uniform or a "real" tile index based on tile data.
-#ifdef GEOMETRY_IS_TILES
+#ifdef GEOMETRY_IS_TILE_BILLBOARD
     return vTileData.x;
 #endif
     return kTileIndex;
