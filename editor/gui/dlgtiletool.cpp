@@ -16,12 +16,14 @@
 
 #define LOGTAG "gui"
 
+#include "config.h"
+
 #include "game/enum.h"
+#include "engine/camera.h"
 #include "graphics/simple_shape.h"
 #include "graphics/tilebillboard.h"
 #include "graphics/guidegrid.h"
 #include "graphics/material_instance.h"
-#include "engine/camera.h"
 #include "editor/gui/dlgtiletool.h"
 #include "editor/gui/dlgmaterial.h"
 #include "editor/gui/utility.h"
@@ -63,6 +65,8 @@ DlgTileTool::DlgTileTool(const app::Workspace* workspace,
     PopulateFromEnum<TileToolShape>(mUI.cmbToolShape);
 
     SetRange(mUI.dataValue, -0x800000, 0xffffff); // min is 24 bit signed and max is 24bit unsigned
+
+    UpdatePaletteList();
 
     connect(&mTimer, &QTimer::timeout, mUI.widget, &GfxWidget::TriggerPaint);
     connect(this, &QDialog::finished, mUI.widget, &GfxWidget::Dispose);
@@ -180,7 +184,7 @@ void DlgTileTool::on_btnCancel_clicked()
     reject();
 }
 
-void DlgTileTool::on_paletteIndex_valueChanged(int)
+void DlgTileTool::on_paletteIndex_currentIndexChanged(int)
 {
     ModifyCurrentTile();
 }
@@ -200,11 +204,7 @@ void DlgTileTool::on_cmbToolShape_currentIndexChanged(int)
     ModifyCurrentTool();
 }
 
-void DlgTileTool::on_toolWidth_valueChanged(int)
-{
-    ModifyCurrentTool();
-}
-void DlgTileTool::on_toolHeight_valueChanged(int)
+void DlgTileTool::on_toolSize_ValueChanged(const Vector2i*)
 {
     ModifyCurrentTool();
 }
@@ -223,24 +223,16 @@ void DlgTileTool::on_widgetColor_colorChanged(QColor color)
     mUI.widget->SetClearColor(ToGfx(color));
 }
 
-void DlgTileTool::on_tileCol_valueChanged(int)
+void DlgTileTool::on_tileCoord_ValueChanged(const Vector2i*)
 {
     if (const auto* tool = GetCurrentTool())
     {
-        int value = GetValue(mUI.tileCol);
-        if (value >= tool->width)
-            SetValue(mUI.tileCol, tool->width-1);
-
-        ShowCurrentTile();
-    }
-}
-void DlgTileTool::on_tileRow_valueChanged(int)
-{
-    if (const auto* tool = GetCurrentTool())
-    {
-        int value = GetValue(mUI.tileRow);
-        if (value >= tool->height)
-            SetValue(mUI.tileRow, tool->height-1);
+        const glm::ivec2 coord = GetValue(mUI.tileCoord);
+        // the coordinate must be inside the brush
+        const glm::ivec2 clamped(std::min(coord.x, int(tool->width)  - 1),
+                                 std::min(coord.y, int(tool->height) - 1));
+        if (clamped != coord)
+            SetValue(mUI.tileCoord, clamped);
 
         ShowCurrentTile();
     }
@@ -405,8 +397,9 @@ void DlgTileTool::PaintScene(gfx::Painter& painter, double)
 
     // visualize the currently selected tile
     {
-        const unsigned current_tile_col = GetValue(mUI.tileCol);
-        const unsigned current_tile_row = GetValue(mUI.tileRow);
+        const glm::ivec2 current_tile = GetValue(mUI.tileCoord);
+        const unsigned current_tile_col = current_tile.x;
+        const unsigned current_tile_row = current_tile.y;
         gfx::Transform transform;
         transform.Resize(tile_width_units, tile_height_units);
         transform.Translate(-tile_grid_width * 0.5f, -tile_grid_height * 0.5f);
@@ -439,12 +432,12 @@ bool DlgTileTool::KeyPress(QKeyEvent* event)
     auto move_selection = [this](int dx, int dy) {
         if (auto* tool = GetCurrentTool())
         {
-            int col = GetValue(mUI.tileCol);
-            int row = GetValue(mUI.tileRow);
-            if (col + dx >= 0 && col + dx < int(tool->width))
-                SetValue(mUI.tileCol, col + dx);
-            if (row + dy >= 0 && row + dy < int(tool->height))
-                SetValue(mUI.tileRow, row + dy);
+            glm::ivec2 coord = GetValue(mUI.tileCoord);
+            if (coord.x + dx >= 0 && coord.x + dx < int(tool->width))
+                coord.x += dx;
+            if (coord.y + dy >= 0 && coord.y + dy < int(tool->height))
+                coord.y += dy;
+            SetValue(mUI.tileCoord, coord);
             ShowCurrentTile();
         }
     };
@@ -486,8 +479,7 @@ void DlgTileTool::MousePress(QMouseEvent* event)
     unsigned tile_row = 0;
     if  (GetTileUnderMouse(&tile_col, &tile_row))
     {
-        SetValue(mUI.tileCol, tile_col);
-        SetValue(mUI.tileRow, tile_row);
+        SetValue(mUI.tileCoord, glm::ivec2(tile_col, tile_row));
         ShowCurrentTile();
     }
 }
@@ -498,8 +490,7 @@ void DlgTileTool::MouseDoubleClick(QMouseEvent* mickey)
     unsigned tile_row = 0;
     if (GetTileUnderMouse(&tile_col, &tile_row))
     {
-        SetValue(mUI.tileCol, tile_col);
-        SetValue(mUI.tileRow, tile_row);
+        SetValue(mUI.tileCoord, glm::ivec2(tile_col, tile_row));
     }
 }
 
@@ -511,16 +502,14 @@ void DlgTileTool::ShowCurrentTool()
         SetEnabled(mUI.toolName,                 true);
         SetEnabled(mUI.cmbToolFunction,          true);
         SetEnabled(mUI.cmbToolShape,             true);
-        SetEnabled(mUI.toolWidth,                true);
-        SetEnabled(mUI.toolHeight,               true);
+        SetEnabled(mUI.toolSize,                 true);
         SetEnabled(mUI.material,                 true);
         SetEnabled(mUI.data,                     true);
 
         SetValue(mUI.toolName,         tool->name);
         SetValue(mUI.cmbToolFunction,  tool->tool);
         SetValue(mUI.cmbToolShape,     tool->shape);
-        SetValue(mUI.toolWidth,        tool->width);
-        SetValue(mUI.toolHeight,       tool->height);
+        SetValue(mUI.toolSize,         glm::ivec2(tool->width, tool->height));
     }
     else
     {
@@ -529,16 +518,14 @@ void DlgTileTool::ShowCurrentTool()
         SetEnabled(mUI.toolName,                 false);
         SetEnabled(mUI.cmbToolFunction,          false);
         SetEnabled(mUI.cmbToolShape,             false);
-        SetEnabled(mUI.toolWidth,                false);
-        SetEnabled(mUI.toolHeight,               false);
+        SetEnabled(mUI.toolSize,                 false);
         SetEnabled(mUI.material,                 false);
         SetEnabled(mUI.data,                     false);
 
         SetValue(mUI.toolName, QString(""));
         SetValue(mUI.cmbToolFunction, -1);
         SetValue(mUI.cmbToolShape,    -1);
-        SetValue(mUI.toolWidth,        0);
-        SetValue(mUI.toolHeight,       0);
+        SetValue(mUI.toolSize,         glm::ivec2(0, 0));
     }
 }
 
@@ -546,7 +533,8 @@ void DlgTileTool::ShowCurrentTile()
 {
     if (const auto* tile = GetCurrentTile())
     {
-        SetValue(mUI.paletteIndex, tile->palette_index);
+        // if the palette entry doesn't exist (anymore) nothing is selected.
+        SetIndex(mUI.paletteIndex, mUI.paletteIndex->findData(QVariant(static_cast<unsigned>(tile->palette_index))));
         SetValue(mUI.dataValue, tile->data_value);
         SetValue(mUI.material, tile->apply_material);
         SetValue(mUI.data, tile->apply_value);
@@ -554,7 +542,7 @@ void DlgTileTool::ShowCurrentTile()
     }
     else
     {
-        SetValue(mUI.paletteIndex, 0);
+        SetIndex(mUI.paletteIndex, -1);
         SetValue(mUI.dataValue, 0);
         SetValue(mUI.material, false);
         SetValue(mUI.data,  false);
@@ -580,8 +568,9 @@ TileTool::Tile* DlgTileTool::GetCurrentTile()
 {
     if (auto* tool = GetCurrentTool())
     {
-        const unsigned col = GetValue(mUI.tileCol);
-        const unsigned row = GetValue(mUI.tileRow);
+        const glm::ivec2 coord = GetValue(mUI.tileCoord);
+        const unsigned col = coord.x;
+        const unsigned row = coord.y;
         ASSERT(col < tool->width);
         ASSERT(row < tool->height);
         auto& tile = tool->tiles[row * tool->width + col];
@@ -648,8 +637,9 @@ void DlgTileTool::ModifyCurrentTool()
 
         tool->name   = GetValue(mUI.toolName);
         tool->tool   = GetValue(mUI.cmbToolFunction);
-        tool->width  = GetValue(mUI.toolWidth);
-        tool->height = GetValue(mUI.toolHeight);
+        const glm::ivec2 size = GetValue(mUI.toolSize);
+        tool->width  = size.x;
+        tool->height = size.y;
         tool->shape  = GetValue(mUI.cmbToolShape);
         if (previous_width == tool->width && previous_height == tool->height)
             return;
@@ -677,12 +667,10 @@ void DlgTileTool::ModifyCurrentTool()
                 }
             }
         }
-        const auto tile_col = GetValue(mUI.tileCol);
-        const auto tile_row = GetValue(mUI.tileRow);
-        if (tile_col >= tool->width)
-            SetValue(mUI.tileCol, tool->width - 1);
-        if (tile_row >= tool->height)
-            SetValue(mUI.tileRow, tool->height - 1);
+        glm::ivec2 coord = GetValue(mUI.tileCoord);
+        coord.x = std::min(coord.x, int(tool->width)  - 1);
+        coord.y = std::min(coord.y, int(tool->height) - 1);
+        SetValue(mUI.tileCoord, coord);
     }
 }
 
@@ -690,10 +678,41 @@ void DlgTileTool::ModifyCurrentTile()
 {
     if (auto* tile = GetCurrentTile())
     {
-        tile->palette_index = GetValue(mUI.paletteIndex);
+        const auto palette_combo_index = mUI.paletteIndex->currentIndex();
+        if (palette_combo_index != -1)
+            tile->palette_index = mUI.paletteIndex->itemData(palette_combo_index).toUInt();
         tile->data_value    = GetValue(mUI.dataValue);
         tile->apply_material = GetValue(mUI.material);
         tile->apply_value    = GetValue(mUI.data);
+    }
+}
+
+// Populate the palette index combobox with the palette entries that
+// exist in the layer palette.
+void DlgTileTool::UpdatePaletteList()
+{
+    QSignalBlocker blocker(mUI.paletteIndex);
+    mUI.paletteIndex->clear();
+
+    const auto palette_type = mLayer->GetPaletteType();
+    const auto max_index = mLayer->GetMaxPaletteIndex();
+    for (unsigned palette_index=0; palette_index<max_index; ++palette_index)
+    {
+        if (!mLayer->HasPaletteIndex(palette_index))
+            continue;
+
+        QString text = app::toString("#%1", palette_index);
+        if (palette_type == game::TilemapPaletteType::Tilemap)
+        {
+            text = app::toString("#%1 (Tile %2)", palette_index, mLayer->GetPaletteMaterialTileIndex(palette_index));
+        }
+        else if (palette_type == game::TilemapPaletteType::MultiMaterial)
+        {
+            const auto& material_id = mLayer->GetPaletteMaterialId(palette_index);
+            if (const auto material = mWorkspace->FindMaterialClassById(material_id))
+                text = app::toString("#%1 (%2)", palette_index, material->GetName());
+        }
+        mUI.paletteIndex->addItem(text, palette_index);
     }
 }
 

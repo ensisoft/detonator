@@ -2115,6 +2115,8 @@ inline bool MustHaveNumber(QComboBox* box)
 }
 
 bool SetImage(QLabel* label, const gfx::IBitmap& bitmap);
+// Convert a bitmap to a pixmap. Returns a null pixmap on failure.
+QPixmap ToPixmap(const gfx::IBitmap& bitmap);
 
 QPixmap ToGrayscale(QPixmap pixmap);
 

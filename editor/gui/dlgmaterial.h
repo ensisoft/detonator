@@ -115,6 +115,10 @@ namespace gui
         {
             mTileIndex = index;
         }
+        // Limit the tiles that are shown to the tiles in the set (tile indices).
+        // The selected tile is changed to the first available tile if the
+        // current selection is not in the set.
+        void SetFilterSet(const std::unordered_set<unsigned>& set);
 
     private slots:
         void on_btnAccept_clicked();
@@ -134,6 +138,8 @@ namespace gui
     private:
         std::shared_ptr<const gfx::MaterialClass> mMaterial;
         unsigned mTileIndex = 0;
+        // the tile indices of the tiles that are shown (in the display order)
+        std::vector<unsigned> mTiles;
         unsigned mScrollOffsetRow = 0;
         unsigned mNumVisibleRows = 0;
         unsigned mTileRows = 0;

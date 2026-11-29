@@ -72,7 +72,7 @@
             <x>0</x>
             <y>0</y>
             <width>379</width>
-            <height>971</height>
+            <height>983</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="mapScrollLayout">
@@ -229,6 +229,12 @@
               <layout class="QGridLayout" name="gridLayout_6">
                <item row="0" column="0">
                 <widget class="QLabel" name="label_9">
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
                  <property name="text">
                   <string>Perspective</string>
                  </property>
@@ -356,18 +362,9 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="tilePaletteIndex">
-            <property name="specialValueText">
-             <string/>
-            </property>
-            <property name="minimum">
-             <number>0</number>
-            </property>
-            <property name="maximum">
-             <number>255</number>
-            </property>
-            <property name="value">
-             <number>0</number>
+           <widget class="QComboBox" name="tilePaletteIndex">
+            <property name="toolTip">
+             <string>Palette entry of the selected tiles</string>
             </property>
            </widget>
           </item>

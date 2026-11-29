@@ -124,60 +124,25 @@
           <item>
            <widget class="QGroupBox" name="groupBox_4">
             <property name="title">
-             <string>Brush size in tiles (width x height)</string>
+             <string>Brush size in tiles (width, height)</string>
             </property>
             <property name="flat">
              <bool>true</bool>
             </property>
             <layout class="QHBoxLayout" name="horizontalLayout">
              <item>
-              <widget class="QSpinBox" name="toolWidth">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
+              <widget class="gui::Vector2i" name="toolSize">
+               <property name="toolTip">
+                <string>Brush size in tiles</string>
                </property>
-               <property name="suffix">
-                <string> tiles</string>
-               </property>
-               <property name="minimum">
+               <property name="min" stdset="0">
                 <number>1</number>
                </property>
-               <property name="maximum">
+               <property name="max" stdset="0">
                 <number>1024</number>
                </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="label_15">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <property name="text">
-                <string>x</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QSpinBox" name="toolHeight">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-               <property name="suffix">
+               <property name="suffix" stdset="0">
                 <string> tiles</string>
-               </property>
-               <property name="minimum">
-                <number>1</number>
-               </property>
-               <property name="maximum">
-                <number>1024</number>
                </property>
               </widget>
              </item>
@@ -205,23 +170,22 @@
           <item>
            <widget class="QGroupBox" name="groupBox_8">
             <property name="title">
-             <string>Tile coordinate in brush</string>
+             <string>Tile coordinate in brush (x, y)</string>
             </property>
             <property name="flat">
              <bool>true</bool>
             </property>
             <layout class="QHBoxLayout" name="horizontalLayout_2">
              <item>
-              <widget class="QSpinBox" name="tileCol">
-               <property name="prefix">
-                <string>x = </string>
+              <widget class="gui::Vector2i" name="tileCoord">
+               <property name="toolTip">
+                <string>Coordinate of the tile in the brush</string>
                </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QSpinBox" name="tileRow">
-               <property name="prefix">
-                <string>y = </string>
+               <property name="min" stdset="0">
+                <number>0</number>
+               </property>
+               <property name="max" stdset="0">
+                <number>1023</number>
                </property>
               </widget>
              </item>
@@ -243,7 +207,7 @@
              <item>
               <layout class="QGridLayout" name="gridLayout">
                <item row="0" column="0" colspan="2">
-                <widget class="QSpinBox" name="paletteIndex">
+                <widget class="QComboBox" name="paletteIndex">
                  <property name="sizePolicy">
                   <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
                    <horstretch>0</horstretch>
@@ -251,10 +215,7 @@
                   </sizepolicy>
                  </property>
                  <property name="toolTip">
-                  <string>TIlemap material tile index</string>
-                 </property>
-                 <property name="prefix">
-                  <string>Palette index </string>
+                  <string>Palette entry of the tile. Lists the entries that are in the layer palette</string>
                  </property>
                 </widget>
                </item>
@@ -664,6 +625,11 @@
    <header>color_selector.hpp</header>
   </customwidget>
   <customwidget>
+   <class>gui::Vector2i</class>
+   <extends>QWidget</extends>
+   <header>vector2.h</header>
+  </customwidget>
+  <customwidget>
    <class>gui::GfxWidget</class>
    <extends>QWidget</extends>
    <header>gfxwidget.h</header>
@@ -677,11 +643,9 @@
   <tabstop>toolName</tabstop>
   <tabstop>cmbToolFunction</tabstop>
   <tabstop>cmbToolShape</tabstop>
-  <tabstop>toolWidth</tabstop>
-  <tabstop>toolHeight</tabstop>
-  <tabstop>tileCol</tabstop>
-  <tabstop>tileRow</tabstop>
-  <tabstop>material</tabstop>
+  <tabstop>toolSize</tabstop>
+    <tabstop>tileCoord</tabstop>
+    <tabstop>material</tabstop>
   <tabstop>paletteIndex</tabstop>
   <tabstop>data</tabstop>
   <tabstop>dataValue</tabstop>

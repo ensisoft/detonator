@@ -534,6 +534,10 @@ DlgTileChooser::DlgTileChooser(QWidget* parent, std::shared_ptr<const gfx::Mater
 
         mTileRows = (texture_height - tile_offset.y + tile_spacing.y) / tile_height;
         mTileCols = (texture_width - tile_offset.x + tile_spacing.x) / tile_width;
+
+        // by default all the tiles are shown.
+        for (unsigned i=0; i<mTileRows * mTileCols; ++i)
+            mTiles.push_back(i);
     }
 
     SetValue(mUI.groupBox, app::toString("Tile Material '%1'", mMaterial->GetName()));
@@ -544,6 +548,18 @@ DlgTileChooser::DlgTileChooser(QWidget* parent, std::shared_ptr<const gfx::Mater
         mUI.widget->activateWindow();
         mUI.widget->setFocus();
     });
+}
+
+void DlgTileChooser::SetFilterSet(const std::unordered_set<unsigned>& set)
+{
+    mTiles.clear();
+    for (unsigned i=0; i<mTileRows * mTileCols; ++i)
+    {
+        if (base::Contains(set, i))
+            mTiles.push_back(i);
+    }
+    if (!mTiles.empty() && std::find(mTiles.begin(), mTiles.end(), mTileIndex) == mTiles.end())
+        mTileIndex = mTiles[0];
 }
 
 void DlgTileChooser::on_btnAccept_clicked()
@@ -578,10 +594,12 @@ void DlgTileChooser::PaintScene(gfx::Painter& painter, double secs)
     const auto yoffset  = -int(mScrollOffsetRow) * (BoxHeight + BoxMargin);
     unsigned index = 0;
 
-    const auto tile_count = mTileRows * mTileCols;
+    const auto tile_count = mTiles.size();
 
     for (index=0; index<tile_count; ++index)
     {
+        // index is the display position and the tile index is the actual tile.
+        const auto tile_index = mTiles[index];
         const auto col = index % num_visible_cols;
         const auto row = index / num_visible_cols;
         const auto xpos = xoffset + col * (BoxWidth + BoxMargin);
@@ -596,10 +614,10 @@ void DlgTileChooser::PaintScene(gfx::Painter& painter, double secs)
 
         gfx::MaterialInstance material(mMaterial);
         material.SetRuntime(mUI.widget->GetTime());
-        material.SetUniform("kTileIndex", (float)index);
+        material.SetUniform("kTileIndex", (float)tile_index);
         gfx::FillRect(painter, rect, material);
 
-        if (index != mTileIndex)
+        if (tile_index != mTileIndex)
             continue;
 
         gfx::DrawRectOutline(painter, rect, gfx::Color::Green, 2.0f);
@@ -642,12 +660,10 @@ void DlgTileChooser::MousePress(QMouseEvent* mickey)
     const auto row = (widget_ypos + yoffset) / (BoxHeight + BoxMargin);
     const auto index = row * num_cols + col;
 
-    const auto tile_count = mTileRows * mTileCols;
-
-    if (index >= tile_count)
+    if (index >= mTiles.size())
         return;
 
-    mTileIndex = index;
+    mTileIndex = mTiles[index];
 }
 
 void DlgTileChooser::MouseDoubleClick(QMouseEvent* mickey)
@@ -695,14 +711,16 @@ bool DlgTileChooser::KeyPress(QKeyEvent* event)
         return true;
     }
 
-    const auto tile_count = mTileRows * mTileCols;
+    const auto tile_count = mTiles.size();
     if (tile_count == 0)
         return true;
 
-    auto index = mTileIndex;
-
-    if (index == tile_count)
-        mScrollOffsetRow = 0;
+    // navigate using the display position of the selected tile
+    unsigned index = 0;
+    {
+        const auto it = std::find(mTiles.begin(), mTiles.end(), mTileIndex);
+        index = it == mTiles.end() ? 0 : std::distance(mTiles.begin(), it);
+    }
 
     const auto BoxWidth  = GetBoxWidth(mPreviewScale);
     const auto BoxHeight = GetBoxHeight(mPreviewScale);
@@ -744,7 +762,7 @@ bool DlgTileChooser::KeyPress(QKeyEvent* event)
         mScrollOffsetRow = row;
 
     ASSERT(index < tile_count);
-    mTileIndex = index;
+    mTileIndex = mTiles[index];
     return true;
 }
 

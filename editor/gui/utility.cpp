@@ -55,10 +55,10 @@ void PopulateUIStyles(const QString& dir, const QString& uri, QComboBox* cmb)
 
 namespace gui {
 
-bool SetImage(QLabel* label, const gfx::IBitmap& bitmap)
+QPixmap ToPixmap(const gfx::IBitmap& bitmap)
 {
     if (!bitmap.IsValid())
-        return false;
+        return QPixmap();
     const auto width  = bitmap.GetWidth();
     const auto height = bitmap.GetHeight();
     const auto depth  = bitmap.GetDepthBits();
@@ -88,9 +88,17 @@ bool SetImage(QLabel* label, const gfx::IBitmap& bitmap)
         img = QImage((const uchar*)bitmap.GetDataPtr(), width, height, width * 3, QImage::Format_RGB888);
     else if (depth == 32)
         img = QImage((const uchar*)bitmap.GetDataPtr(), width, height, width * 4, QImage::Format_RGBA8888);
-    else return false;
+    else return QPixmap();
     QPixmap pix;
     pix.convertFromImage(img);
+    return pix;
+}
+
+bool SetImage(QLabel* label, const gfx::IBitmap& bitmap)
+{
+    const auto& pix = ToPixmap(bitmap);
+    if (pix.isNull())
+        return false;
     SetImage(label, pix);
     return true;
 }

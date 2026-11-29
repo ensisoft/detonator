@@ -666,7 +666,6 @@ public:
 
         const auto* layer = mState.klass->FindLayerById(mTool->layer);
         ASSERT(layer);
-        const auto max_index = layer->GetMaxPaletteIndex();
 
         for (unsigned row=0; row<mTool->height; ++row)
         {
@@ -681,7 +680,7 @@ public:
                 const auto& tile_data = mTool->tiles[row * mTool->width + col];
                 if (!tile_data.apply_material)
                     continue;
-                if (tile_data.palette_index == max_index)
+                if (!layer->HasPaletteIndex(tile_data.palette_index))
                     continue;
 
                 const auto materialId = layer->GetEffectiveMaterialId(tile_data.palette_index);
@@ -887,8 +886,6 @@ TilemapWidget::TilemapWidget(app::Workspace* workspace)
     {
         auto* widget = new PaletteMaterial(mState.workspace, this);
         widget->SetPaletteIndex(i);
-        widget->SetTileIndex(i);
-        widget->SetOcclusion(game::TileOcclusion::None);
         widget->SetPaletteType(game::TilemapPaletteType::MultiMaterial);
         widget->SetLabel(QString("#%1").arg(i));
         widget->SetMaterialPreviewScale(Size2Df(1.0f, 1.0f));
@@ -897,6 +894,7 @@ TilemapWidget::TilemapWidget(app::Workspace* workspace)
         mUI.layout->addWidget(widget);
         mPaletteMaterialWidgets.push_back(widget);
         connect(widget, &PaletteMaterial::ValueChanged, this, &TilemapWidget::PaletteMaterialChanged);
+        connect(widget, &PaletteMaterial::DeleteEntry, this, &TilemapWidget::PaletteMaterialDeleted);
     }
 
     UpdateMaterialLists();
@@ -1796,12 +1794,11 @@ void TilemapWidget::on_cmbTilemap_currentIndexChanged(int)
 
     ModifyCurrentLayer();
 
-    for (auto* widget : mPaletteMaterialWidgets)
+    for (size_t i=0; i<mPaletteMaterialWidgets.size(); ++i)
     {
+        auto* widget = mPaletteMaterialWidgets[i];
         widget->ClearPreview();
-        widget->SetDrawable("");
-        widget->SetMaterial("");
-        widget->SetOcclusion(game::TileOcclusion::None);
+        widget->ClearValues();
     }
     const auto max_count = std::min(tile_count, max_palette_size);
 
@@ -1811,10 +1808,16 @@ void TilemapWidget::on_cmbTilemap_currentIndexChanged(int)
         layer->SetPaletteOcclusion(game::TileOcclusion::None, palette_index);
         layer->SetPaletteDrawableId("", palette_index);
         layer->SetPaletteMaterialTileIndex(tile_index, palette_index);
+
+        // the palette entry exists now.
+        auto* widget = mPaletteMaterialWidgets[palette_index];
+        widget->SetTilemapEntry("", tile_index, game::TileOcclusion::None);
     }
 
-    RefreshPreviews(false);
+    UpdateLayerPalette();
     UpdateLayerPaletteUsage();
+    RefreshPreviews(false);
+    DisplaySelection();
 }
 
 void TilemapWidget::on_layerDepth_valueChanged(int)
@@ -1845,27 +1848,63 @@ void TilemapWidget::on_chkLayerReadOnly_stateChanged(int)
     ModifyCurrentLayer();
 }
 
-void TilemapWidget::on_tilePaletteIndex_valueChanged(int)
+void TilemapWidget::on_tilePaletteIndex_currentIndexChanged(int index)
 {
+    if (index == -1)
+        return;
     if (!mState.selection.HasSelection())
         return;
 
-    auto* klass = GetCurrentLayer();
     auto* layer = GetCurrentLayerInstance();
-    if (!klass || !layer || !layer->HasRenderComponent())
+    if (!layer || !layer->HasRenderComponent())
         return;
 
-    const auto& selection = mState.selection;
-    const auto palette_index = (int8_t)GetValue(mUI.tilePaletteIndex);
+    // the list has the palette entries that exist plus the special
+    // value that means that the tile has nothing.
+    const auto palette_index = static_cast<uint8_t>(mUI.tilePaletteIndex->itemData(index).toUInt());
 
+    const auto& selection = mState.selection;
     for (unsigned i=0; i<selection.GetTileCount(); ++i)
     {
         const auto& tile = selection.GetTile(i);
         ASSERT(layer->SetTilePaletteIndex(palette_index, tile.y, tile.x));
     }
+}
 
-    InitializePaletteEntry(*klass, palette_index);
-    DisplaySelection();
+// Populate the tile palette index combobox with the valid palette indices
+// i.e. the palette entries that exist in the current layer and the special
+// value that means that the tile has nothing.
+void TilemapWidget::UpdateTilePaletteList()
+{
+    QSignalBlocker blocker(mUI.tilePaletteIndex);
+    mUI.tilePaletteIndex->clear();
+
+    const auto* layer = GetCurrentLayer();
+    if (!layer || !layer->HasRenderComponent())
+        return;
+
+    const auto palette_type = layer->GetPaletteType();
+    const auto nothing_index = layer->GetMaxPaletteIndex();
+    mUI.tilePaletteIndex->addItem("Nothing", nothing_index);
+
+    for (unsigned palette_index=0; palette_index<nothing_index; ++palette_index)
+    {
+        if (!layer->HasPaletteIndex(palette_index))
+            continue;
+
+        QString text = app::toString("#%1", palette_index);
+        if (palette_type == game::TilemapPaletteType::Tilemap)
+        {
+            text = app::toString("#%1 (Tile %2)", palette_index, layer->GetPaletteMaterialTileIndex(palette_index));
+        }
+        else if (palette_type == game::TilemapPaletteType::MultiMaterial)
+        {
+            const auto& material_id = layer->GetPaletteMaterialId(palette_index);
+            if (const auto material = mState.workspace->FindMaterialClassById(material_id))
+                text = app::toString("#%1 (%2)", palette_index, material->GetName());
+        }
+        mUI.tilePaletteIndex->addItem(text, palette_index);
+    }
 }
 
 void TilemapWidget::SelectSelectedTileMaterial()
@@ -1912,16 +1951,27 @@ void TilemapWidget::SelectSelectedTileMaterial()
     const auto palette_type = layer->GetPaletteType();
     if (palette_type == game::TilemapLayer::PaletteType::MultiMaterial)
     {
+        // list the materials that are in the layer palette. The user can only
+        // select a material that already exists in the palette and the material
+        // then maps to the palette index.
         std::unordered_set<std::string> filter_set;
-        for (const auto* widget : mPaletteMaterialWidgets)
+        std::unordered_map<std::string, size_t> material_to_palette_index;
+        for (size_t palette_index=0; palette_index<klass->GetMaxPaletteIndex(); ++palette_index)
         {
-            const auto palette_index = widget->GetPaletteIndex();
-            const auto materialId = widget->GetMaterialId();
-            if (materialId.IsEmpty())
+            if (!klass->HasPaletteIndex(palette_index))
                 continue;
-            else if (!mState.workspace->IsValidMaterial(materialId))
+            const auto& materialId = klass->GetPaletteMaterialId(palette_index);
+            if (materialId.empty() || !mState.workspace->IsValidMaterial(materialId))
                 continue;
             filter_set.insert(materialId);
+            // when multiple palette entries have the same material use the first.
+            material_to_palette_index.insert({materialId, palette_index});
+        }
+        if (filter_set.empty())
+        {
+            NOTE("The layer palette doesn't have any materials.");
+            WARN("Cannot open material chooser since the layer palette doesn't have any materials. [name='%1']", klass->GetName());
+            return;
         }
 
         DlgMaterial dlg(this, mState.workspace, false);
@@ -1945,17 +1995,10 @@ void TilemapWidget::SelectSelectedTileMaterial()
             return;
         }
 
-        unsigned palette_index = 0;
-        for (const auto* widget : mPaletteMaterialWidgets)
-        {
-            if (widget->GetMaterialId() == materialId)
-            {
-                palette_index = widget->GetPaletteIndex();
-                break;
-            }
-        }
-
-        InitializePaletteEntry(*klass, palette_index);
+        // the dialog only lists materials that are in the palette.
+        const auto* palette_index_ptr = base::SafeFind(material_to_palette_index, std::string(materialId));
+        ASSERT(palette_index_ptr);
+        const auto palette_index = *palette_index_ptr;
 
         // assign the palette index to the selected tiles.
         for (unsigned i=0; i<selection.GetTileCount(); ++i)
@@ -1975,7 +2018,29 @@ void TilemapWidget::SelectSelectedTileMaterial()
             return;
         }
 
+        // list the tiles that are in the layer palette. The user can only select
+        // a tile that already exists in the palette and the tile then maps to the
+        // palette index.
+        std::unordered_set<unsigned> filter_set;
+        std::unordered_map<unsigned, size_t> tile_to_palette_index;
+        for (size_t palette_index=0; palette_index<klass->GetMaxPaletteIndex(); ++palette_index)
+        {
+            if (!klass->HasPaletteIndex(palette_index))
+                continue;
+            const unsigned tile_index = klass->GetPaletteMaterialTileIndex(palette_index);
+            filter_set.insert(tile_index);
+            // when multiple palette entries have the same tile use the first.
+            tile_to_palette_index.insert({tile_index, palette_index});
+        }
+        if (filter_set.empty())
+        {
+            NOTE("The layer palette doesn't have any tiles.");
+            WARN("Cannot open tile chooser since the layer palette doesn't have any tiles. [name='%1']", klass->GetName());
+            return;
+        }
+
         DlgTileChooser dlg(this, tilemap);
+        dlg.SetFilterSet(filter_set);
         if (current_palette_index != klass->GetMaxPaletteIndex())
             dlg.SetTileIndex(klass->GetPaletteMaterialTileIndex(current_palette_index));
 
@@ -1985,26 +2050,16 @@ void TilemapWidget::SelectSelectedTileMaterial()
                 mUI.widget->SetFocus();
             return;
         }
-        const auto tile_index = dlg.GetTileIndex();
-        auto palette_index = klass->FindTileIndexInPalette(tile_index);
-        if (palette_index == game::TilemapLayerClass::InvalidPaletteIndex)
-        {
-            palette_index = klass->FindNextAvailablePaletteIndex();
-            if (palette_index == game::TilemapLayerClass::InvalidPaletteIndex)
-            {
-                NOTE("The current tilemap layer palette is full!");
-                WARN("The current tilemap layer palette is full. [name='%1']", klass->GetName());
-                if (did_have_focus)
-                    mUI.widget->SetFocus();
-                return;
-            }
-            auto* palette_widget = mPaletteMaterialWidgets[palette_index];
-            palette_widget->SetTileIndex(tile_index);
-            InitializePaletteEntry(*klass, palette_index);
 
-            RefreshPreviews(false);
-            UpdateLayerPaletteUsage();
+        // the dialog only lists tiles that are in the palette.
+        const auto* palette_index_ptr = base::SafeFind(tile_to_palette_index, dlg.GetTileIndex());
+        if (!palette_index_ptr)
+        {
+            if (did_have_focus)
+                mUI.widget->SetFocus();
+            return;
         }
+        const auto palette_index = *palette_index_ptr;
 
         // assign the palette index to the selected tiles.
         for (unsigned i=0; i<selection.GetTileCount(); ++i)
@@ -2148,21 +2203,6 @@ void TilemapWidget::StartTool(const QString& id)
 
     if (tool->tool == ToolFunction::TileBrush)
     {
-        const auto tile_tool = mTools[tool_index];
-        const auto palette_type = layer_class->GetPaletteType();
-        if (palette_type == game::TilemapPaletteType::Tilemap)
-        {
-            for (unsigned row=0; row<tile_tool->height; ++row)
-            {
-                for (unsigned col=0; col<tile_tool->width; ++col)
-                {
-                    const auto& tile = tile_tool->tiles[row * tile_tool->width + col];
-                    const auto palette_index = tile.palette_index;
-                    InitializePaletteEntry(*layer_class, palette_index);
-                }
-            }
-        }
-
         auto mouse_tool = std::make_unique<TileBrushTool>(mTools[tool_index], mState, *layer_instance);
         mouse_tool->SetTileCol(tile_col);
         mouse_tool->SetTileRow(tile_row);
@@ -2307,45 +2347,98 @@ void TilemapWidget::PaletteMaterialChanged(const PaletteMaterial* widget)
     if (auto* layer = GetCurrentLayer())
     {
         const auto palette_type = layer->GetPaletteType();
-
         const auto palette_index = widget->GetPaletteIndex();
-        layer->SetPaletteDrawableId(widget->GetDrawableId(), palette_index);
-        layer->SetPaletteOcclusion(widget->GetOcclusion(), palette_index);
-        if (palette_type == game::TilemapPaletteType::MultiMaterial)
-            layer->SetPaletteMaterialId(widget->GetMaterialId(), palette_index);
-        else if (palette_type == game::TilemapPaletteType::Tilemap)
-            layer->SetPaletteMaterialTileIndex(widget->GetTileIndex(), palette_index);
+        const auto entry_existed = layer->HasPaletteIndex(palette_index);
 
         if (palette_type == game::TilemapPaletteType::MultiMaterial)
         {
-            const auto& materialId = widget->GetMaterialId();
-            if (materialId.IsEmpty())
+            layer->SetPaletteDrawableId(widget->GetDrawableId(), palette_index);
+            layer->SetPaletteOcclusion(widget->GetOcclusion(), palette_index);
+            layer->SetPaletteMaterialId(widget->GetMaterialId(), palette_index);
+
+            // changing a value on a widget that has no palette entry creates the
+            // entry so the rest of the values need to be shown too.
+            if (!entry_existed)
             {
-                auto* inst = GetCurrentLayerInstance();
-                bool palette_entry_used = false;
-                for (unsigned row=0; row<inst->GetHeight(); ++row)
-                {
-                    for (unsigned col=0; col<inst->GetWidth(); ++col)
-                    {
-                        uint8_t tile_palette_index = 0;
-                        ASSERT(inst->GetTilePaletteIndex(&tile_palette_index, row, col));
-                        if (tile_palette_index == palette_index)
-                        {
-                            palette_entry_used = true;
-                            break;
-                        }
-                    }
-                }
-                if (!palette_entry_used)
-                {
-                    layer->DeletePaletteIndex(palette_index);
-                    UpdateLayerPaletteUsage();
-                }
+                auto* palette_widget = mPaletteMaterialWidgets[palette_index];
+                palette_widget->SetMultiMaterialEntry(
+                    layer->GetPaletteMaterialId(palette_index),
+                    layer->GetPaletteDrawableId(palette_index),
+                    layer->GetPaletteOcclusion(palette_index));
+            }
+        }
+        else if (palette_type == game::TilemapPaletteType::Tilemap)
+        {
+            layer->SetPaletteDrawableId(widget->GetDrawableId(), palette_index);
+            layer->SetPaletteOcclusion(widget->GetOcclusion(), palette_index);
+            layer->SetPaletteMaterialTileIndex(widget->GetTileIndex(), palette_index);
+
+            // changing a value on a widget that has no palette entry creates the
+            // entry so the rest of the values need to be shown too.
+            if (!entry_existed)
+            {
+                auto* palette_widget = mPaletteMaterialWidgets[palette_index];
+                palette_widget->SetTilemapMaterialId(layer->GetTilemapMaterialId());
+                palette_widget->SetTilemapEntry(
+                    layer->GetPaletteDrawableId(palette_index),
+                    layer->GetPaletteMaterialTileIndex(palette_index),
+                    layer->GetPaletteOcclusion(palette_index));
             }
         }
 
         UpdateLayerPaletteUsage();
+        RefreshPreviews(false);
+        DisplaySelection();
     }
+}
+
+void TilemapWidget::PaletteMaterialDeleted(const PaletteMaterial* widget)
+{
+    auto* layer = GetCurrentLayer();
+    auto* inst  = GetCurrentLayerInstance();
+    if (!layer || !inst)
+        return;
+
+    const auto palette_index = widget->GetPaletteIndex();
+    if (!layer->HasPaletteIndex(palette_index))
+        return;
+
+    // find the tiles that are using the palette entry.
+    std::vector<Tile> used_tiles;
+    for (unsigned row=0; row<inst->GetHeight(); ++row)
+    {
+        for (unsigned col=0; col<inst->GetWidth(); ++col)
+        {
+            uint8_t tile_palette_index = 0;
+            ASSERT(inst->GetTilePaletteIndex(&tile_palette_index, row, col));
+            if (tile_palette_index == palette_index)
+                used_tiles.push_back({col, row});
+        }
+    }
+    if (!used_tiles.empty())
+    {
+        QMessageBox msg(this);
+        msg.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        msg.setIcon(QMessageBox::Icon::Question);
+        msg.setText(app::toString("Palette entry #%1 is used by %2 tiles in the layer.\n"
+                                  "The tiles will be cleared if the entry is deleted.\n"
+                                  "Are you sure you want to delete it?", palette_index, used_tiles.size()));
+        msg.setWindowTitle("Delete Palette Entry");
+        if (msg.exec() == QMessageBox::No)
+            return;
+
+        // set the tiles to nothing.
+        const auto nothing_index = inst->GetMaxPaletteIndex();
+        for (const auto& tile : used_tiles)
+        {
+            ASSERT(inst->SetTilePaletteIndex(nothing_index, tile.row, tile.col));
+        }
+    }
+
+    layer->DeletePaletteIndex(palette_index);
+    mPaletteMaterialWidgets[palette_index]->ClearValues();
+    UpdateLayerPaletteUsage();
+    DisplaySelection();
 }
 
 void TilemapWidget::DisplayCurrentCameraLocation()
@@ -2483,8 +2576,7 @@ void TilemapWidget::DisplayLayerProperties()
         {
             widget->SetPaletteType(game::TilemapPaletteType::MultiMaterial);
             widget->ClearPreview();
-            widget->ResetMaterial();
-            widget->ResetDrawable();
+            widget->ClearValues();
             widget->setEnabled(false);
         }
         UpdateLayerPaletteUsage();
@@ -2493,8 +2585,10 @@ void TilemapWidget::DisplayLayerProperties()
 
 void TilemapWidget::DisplaySelection()
 {
+    UpdateTilePaletteList();
+
     SetValue(mUI.tileValue, 0);
-    SetValue(mUI.tilePaletteIndex, 0);
+    SetIndex(mUI.tilePaletteIndex, -1);
     SetEnabled(mUI.selection, false);
     SetEnabled(mUI.tileValue, false);
     SetEnabled(mUI.tilePaletteIndex, false);
@@ -2517,7 +2611,9 @@ void TilemapWidget::DisplaySelection()
 
         uint8_t palette_index = 0;
         ASSERT(layer->GetTilePaletteIndex(&palette_index, tile.y, tile.x));
-        SetValue(mUI.tilePaletteIndex, palette_index);
+        // select the palette entry of the tile. If the tile has a palette
+        // index that doesn't exist then nothing is selected.
+        SetIndex(mUI.tilePaletteIndex, mUI.tilePaletteIndex->findData(QVariant(static_cast<unsigned>(palette_index))));
     }
     if (layer->HasDataComponent())
     {
@@ -2542,6 +2638,7 @@ void TilemapWidget::UpdateLayerPalette()
     for (auto* widget : mPaletteMaterialWidgets)
     {
         widget->setEnabled(false);
+        widget->setVisible(false);
     }
 
     const auto type = layer->GetType();
@@ -2549,24 +2646,42 @@ void TilemapWidget::UpdateLayerPalette()
     const auto tilemap_material_id = layer->GetTilemapMaterialId();
     const auto palette_type = layer->GetPaletteType();
 
-    for (unsigned i = 0; i < palette_max; ++i)
-    {
-        auto* widget = mPaletteMaterialWidgets[i];
-        widget->setEnabled(true);
-        widget->SetPaletteType(palette_type);
-        widget->SetDrawable(layer->GetPaletteDrawableId(i));
-        widget->SetTileIndex(i); //layer->GetPaletteMaterialTileIndex(i));
-        widget->SetOcclusion(layer->GetPaletteOcclusion(i));
+    // the widgets need the tiles in order to be able to select a tile.
+    if (palette_type == game::TilemapPaletteType::Tilemap)
+        UpdateTileModel(false);
 
-        if (palette_type == game::TilemapLayerClass::PaletteType::MultiMaterial)
+    for (unsigned palette_index = 0; palette_index < palette_max; ++palette_index)
+    {
+        auto* widget = mPaletteMaterialWidgets[palette_index];
+        widget->setEnabled(true);
+        widget->setVisible(true);
+        widget->SetPaletteType(palette_type);
+
+        if (!layer->HasPaletteIndex(palette_index))
         {
-            widget->SetMaterial(layer->GetPaletteMaterialId(i));
+            // no palette entry, no values. The widget has a default tile index (the
+            // palette index) that is used if/when the entry gets created.
+            widget->ClearValues();
+            widget->ClearPreview();
         }
         else if (palette_type == game::TilemapLayerClass::PaletteType::Tilemap)
         {
             widget->SetTilemapMaterialId(tilemap_material_id);
+            widget->SetTilemapEntry(
+                layer->GetPaletteDrawableId(palette_index),
+                layer->GetPaletteMaterialTileIndex(palette_index),
+                layer->GetPaletteOcclusion(palette_index));
         }
+        else if (palette_type == game::TilemapLayerClass::PaletteType::MultiMaterial)
+        {
+            widget->SetMultiMaterialEntry(
+                layer->GetPaletteMaterialId(palette_index),
+                layer->GetPaletteDrawableId(palette_index),
+                layer->GetPaletteOcclusion(palette_index));
+
+        } else BUG("Unhandled palette type.");
     }
+    RefreshPreviews(false);
 }
 
 void TilemapWidget::UpdateLayerPaletteUsage()
@@ -3632,25 +3747,83 @@ void TilemapWidget::UpdateMaterialLists()
     SetList(mUI.cmbTilemap, tilemaps);
 }
 
+void TilemapWidget::ClearTileModel()
+{
+    for (auto* widget : mPaletteMaterialWidgets)
+    {
+        widget->SetTileModel(nullptr);
+        widget->ClearPreview();
+    }
+    delete mTileModel;
+    mTileModel = nullptr;
+    mTileModelId.clear();
+}
+
+// Build the list of tiles (preview + tile index) of the current layer's tilemap
+// material and give it to the palette widgets. This must be done before the palette
+// entries are set to the widgets so that the widgets can select the tile.
+void TilemapWidget::UpdateTileModel(bool force)
+{
+    const auto* layer = GetCurrentLayer();
+    if (!layer || layer->GetPaletteType() != game::TilemapPaletteType::Tilemap)
+        return;
+
+    const std::string tilemap_id = layer->GetTilemapMaterialId();
+    const auto tilemap_material = mState.workspace->FindMaterialClassById(tilemap_id);
+    if (tilemap_material)
+    {
+        // hack
+        auto* material_class = const_cast<gfx::MaterialClass*>(tilemap_material.get());
+        const gfx::TilemapMaterialClass tilemap(*material_class);
+
+        // (re)build the list of tiles when needed. The old model is
+        // replaced with a new one (instead of modifying it in place)
+        // so that the combo boxes don't generate selection changes.
+        QStandardItemModel* old_model = nullptr;
+        if (force || !mTileModel || mTileModelId != tilemap_id)
+        {
+            old_model = mTileModel;
+            mTileModel = new QStandardItemModel(this);
+            mTileModelId = tilemap_id;
+
+            const unsigned tile_count = tilemap.GetTileCount();
+            for (unsigned tile_index=0; tile_index<tile_count; ++tile_index)
+            {
+                const auto bitmap = tilemap.ExtractTile(tile_index);
+                if (!bitmap)
+                    break;
+                auto* item = new QStandardItem(QIcon(ToPixmap(*bitmap)), app::toString("Tile %1", tile_index));
+                item->setData(tile_index, Qt::UserRole);
+                item->setEditable(false);
+                mTileModel->appendRow(item);
+            }
+        }
+        for (auto* widget : mPaletteMaterialWidgets)
+        {
+            if (widget->GetTileModel() != mTileModel)
+                widget->SetTileModel(mTileModel);
+        }
+        delete old_model;
+    }
+    else
+    {
+        ClearTileModel();
+    }
+}
+
 void TilemapWidget::RefreshPreviews(bool force)
 {
     // regenerate the palette thumbnails on timer since otherwise
     // getting this correct is a real pita.
-    auto ClearPreviews = [this]() {
-        for (auto* widget : mPaletteMaterialWidgets)
-        {
-            widget->ClearPreview();
-        }
-    };
-
     if (const auto* layer = GetCurrentLayer())
     {
         const auto palette = layer->GetPaletteType();
         if (palette == game::TilemapPaletteType::Tilemap)
         {
+            UpdateTileModel(force);
+
             const std::string tilemap_id = layer->GetTilemapMaterialId();
-            const auto tilemap_material = mState.workspace->FindMaterialClassById(tilemap_id);
-            if (tilemap_material)
+            if (const auto tilemap_material = mState.workspace->FindMaterialClassById(tilemap_id))
             {
                 // hack
                 auto* material_class = const_cast<gfx::MaterialClass*>(tilemap_material.get());
@@ -3658,15 +3831,21 @@ void TilemapWidget::RefreshPreviews(bool force)
 
                 for (auto* widget : mPaletteMaterialWidgets)
                 {
-                    if (widget->GetPreviewId() == tilemap_id && !force)
+                    // no selection, no palette entry, no preview.
+                    if (!widget->HasTileSelection())
+                    {
+                        widget->ClearPreview();
+                        continue;
+                    }
+                    // the preview id has the tile index so that the preview
+                    // gets updated when the tile selection changes.
+                    const auto tile_index = widget->GetTileIndex();
+                    const auto preview_id = app::toString("%1:%2", tilemap_id, tile_index);
+                    if (widget->GetPreviewId() == preview_id && !force)
                         continue;
 
-                    widget->SetPreview(tilemap.ExtractTile(widget->GetTileIndex()), tilemap_id);
+                    widget->SetPreview(tilemap.ExtractTile(tile_index), preview_id);
                 }
-            }
-            else
-            {
-                ClearPreviews();
             }
         }
         else if (palette == game::TilemapPaletteType::MultiMaterial)
@@ -3731,31 +3910,7 @@ void TilemapWidget::RefreshPreviews(bool force)
     }
     else
     {
-        ClearPreviews();
-    }
-}
-
-void TilemapWidget::InitializePaletteEntry(game::TilemapLayerClass& klass, size_t palette_index) const
-{
-    // If the palette index doesn't yet exist then we must create it.
-    if (klass.HasPaletteIndex(palette_index))
-        return;
-
-    const auto type = klass.GetPaletteType();
-
-    ASSERT(palette_index < mPaletteMaterialWidgets.size());
-    auto* palette_widget = mPaletteMaterialWidgets[palette_index];
-    if (type == game::TilemapLayerClass::PaletteType::Tilemap)
-    {
-        klass.SetPaletteOcclusion(palette_widget->GetOcclusion(), palette_index);
-        klass.SetPaletteDrawableId(palette_widget->GetDrawableId(), palette_index);
-        klass.SetPaletteMaterialTileIndex(palette_widget->GetTileIndex(), palette_index);
-    }
-    else if (type == game::TilemapLayerClass::PaletteType::MultiMaterial)
-    {
-        klass.SetPaletteOcclusion(palette_widget->GetOcclusion(), palette_index);
-        klass.SetPaletteDrawableId(palette_widget->GetDrawableId(), palette_index);
-        klass.SetPaletteMaterialId(palette_widget->GetMaterialId(), palette_index);
+        ClearTileModel();
     }
 }
 } // namespace

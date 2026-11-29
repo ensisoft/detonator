@@ -19,6 +19,7 @@
 #include "warnpush.h"
 #  include <QMenu>
 #  include <QToolBar>
+#  include <QStandardItemModel>
 #  include "ui_tilemapwidget.h"
 #include "warnpop.h"
 
@@ -110,7 +111,7 @@ namespace gui
         void on_chkLayerVisible_stateChanged(int);
         void on_chkLayerEnabled_stateChanged(int);
         void on_chkLayerReadOnly_stateChanged(int);
-        void on_tilePaletteIndex_valueChanged(int);
+        void on_tilePaletteIndex_currentIndexChanged(int);
         void on_tileValue_valueChanged(int);
         void on_layers_customContextMenuRequested(const QPoint&);
 
@@ -120,6 +121,7 @@ namespace gui
         void StartToolAction();
         void LayerSelectionChanged(const QItemSelection&, const QItemSelection&);
         void PaletteMaterialChanged(const PaletteMaterial* material);
+        void PaletteMaterialDeleted(const PaletteMaterial* material);
     private:
         void StartTool(const QString& id);
         void StopTool();
@@ -130,7 +132,10 @@ namespace gui
         void DisplayLayerProperties();
         void DisplaySelection();
         void UpdateLayerPalette();
+        void UpdateTileModel(bool force);
+        void ClearTileModel();
         void UpdateLayerPaletteUsage();
+        void UpdateTilePaletteList();
         void PaintScene(gfx::Painter& painter, double sec);
         void MouseMove(QMouseEvent* mickey);
         void MousePress(QMouseEvent* mickey);
@@ -156,7 +161,6 @@ namespace gui
         bool ValidateToolAgainstLayer(const Tool& tool, const game::TilemapLayer& layer);
         void UpdateMaterialLists();
         void RefreshPreviews(bool force);
-        void InitializePaletteEntry(game::TilemapLayerClass& klass, size_t palette_index) const;
 
         struct Tile {
             unsigned col = 0;
@@ -201,6 +205,10 @@ namespace gui
         std::unordered_map<std::string,
             std::shared_ptr<LayerData>> mLayerData;
         std::vector<PaletteMaterial*> mPaletteMaterialWidgets;
+        // list of tiles (preview + tile index) of the current tilemap material
+        // shared by all the palette widgets when the layer palette type is tilemap.
+        QStandardItemModel* mTileModel = nullptr;
+        std::string mTileModelId;
         std::size_t mHash = 0;
         double mCurrentTime = 0.0;
 

@@ -23,6 +23,13 @@
 #include "editor/gui/utility.h"
 #include "editor/gui/translation.h"
 
+namespace {
+    // A fabricated item in the drawable list that stands for the default
+    // tile shape, i.e. no drawable. Selecting it clears the selection.
+    constexpr auto BuiltinTileShapeId   = "_builtin_tile_shape";
+    constexpr auto BuiltinTileShapeName = "Builtin Tile Shape";
+} // namespace
+
 namespace gui
 {
 PaletteMaterial::PaletteMaterial(const app::Workspace* workspace, QWidget* parent)
@@ -31,92 +38,130 @@ PaletteMaterial::PaletteMaterial(const app::Workspace* workspace, QWidget* paren
    , mParent(parent)
 {
     mUI.setupUi(this);
-    PopulateFromEnum<game::TileOcclusion>(mUI.cmbOcclusion);
 
-    SetEnabled(mUI.btnSetMaterialParams, false);
-    SetVisible(mUI.btnSetMaterialParams, false);
-    SetEnabled(mUI.btnResetMaterial, false);
+    // The material combo has a double purpose. When the palette type is
+    // MultiMaterial it selects a material resource. When the type is Tilemap
+    // it selects a tile from the tilemap. The combo is switched between models
+    // and the default (material) model needs to survive that.
+    mMaterialModel = mUI.cmbMaterial->model();
+    mMaterialModel->setParent(this);
+    mNoTilesModel = new QStandardItemModel(this);
+
+    PopulateFromEnum<game::TileOcclusion>(mUI.cmbOcclusion);
+    SetEnabled(mUI.btnDeleteEntry, false);
     SetPaletteType(game::TilemapPaletteType::MultiMaterial);
 }
 
- void PaletteMaterial::ResetMaterial()
- {
-     SetValue(mUI.cmbMaterial, -1);
-     SetValue(mUI.cmbOcclusion, game::TileOcclusion::None);
-     SetEnabled(mUI.btnResetMaterial, false);
- }
-
-void PaletteMaterial::SetMaterial(const app::AnyString& id)
+void PaletteMaterial::ClearValues()
 {
-    if (mPaletteType != game::TilemapPaletteType::MultiMaterial)
-        return;
-
-    const QString& current = GetItemId(mUI.cmbMaterial);
-    if (current == id)
-        return;
-
-    if (SetValue(mUI.cmbMaterial, ListItemId(id)))
-    {
-        SetEnabled(mUI.btnResetMaterial, true);
-    }
-    else
-    {
-        SetEnabled(mUI.btnResetMaterial, false);
-    }
-
-}
-void PaletteMaterial::SetTileIndex(unsigned tile_index)
-{
-    mTileIndex = tile_index;
-}
-
-void PaletteMaterial::ResetDrawable()
-{
+    SetValue(mUI.cmbMaterial, -1);
     SetValue(mUI.cmbDrawable, -1);
-    SetEnabled(mUI.btnResetDrawable, false);
+    SetValue(mUI.cmbOcclusion, -1);
+    SetPlaceholderText(mUI.cmbDrawable, "");
+    SetPlaceholderText(mUI.cmbMaterial, mPaletteType == game::TilemapPaletteType::Tilemap
+        ? "Select Tile to Start"
+        : "Select Material to Start");
+    // the entry is created by selecting the material/tile. Until
+    // then there's nothing else to edit.
+    SetEnabled(mUI.cmbDrawable, false);
+    SetEnabled(mUI.cmbOcclusion, false);
+    SetEnabled(mUI.btnDeleteEntry, false);
+    ClearPreview();
 }
-void PaletteMaterial::SetDrawable(const app::AnyString& id)
-{
-    const QString& current = GetItemId(mUI.cmbDrawable);
-    if (current == id)
-        return;
 
-    if (SetValue(mUI.cmbDrawable, ListItemId(id)))
+void PaletteMaterial::SetMultiMaterialEntry(const app::AnyString& material_id, const app::AnyString& drawable_id, game::TileOcclusion occlusion)
+{
+    ASSERT(mPaletteType == game::TilemapPaletteType::MultiMaterial);
+    SetValue(mUI.cmbMaterial, ListItemId(material_id));
+    SetValue(mUI.cmbDrawable, ListItemId(drawable_id));
+    SetValue(mUI.cmbOcclusion, occlusion);
+    SetPlaceholderText(mUI.cmbDrawable, "Builtin Tile Shape");
+    SetEnabled(mUI.cmbDrawable, true);
+    SetEnabled(mUI.cmbOcclusion, true);
+    SetEnabled(mUI.btnDeleteEntry, true);
+}
+
+void PaletteMaterial::SetTilemapEntry(const app::AnyString& drawable_id, uint16_t tile_index, game::TileOcclusion occlusion)
+{
+    ASSERT(mPaletteType == game::TilemapPaletteType::Tilemap);
+    SetValue(mUI.cmbDrawable, ListItemId(drawable_id));
+    SetValue(mUI.cmbOcclusion, occlusion);
+    SetPlaceholderText(mUI.cmbDrawable, "Builtin Tile Shape");
+    SetEnabled(mUI.cmbDrawable, true);
+    SetEnabled(mUI.cmbOcclusion, true);
+    SetEnabled(mUI.btnDeleteEntry, true);
+
+    // the tile model (the tiles) must have been set before this.
     {
-        SetEnabled(mUI.btnResetDrawable, true);
+        QSignalBlocker s(mUI.cmbMaterial);
+        const auto index = mUI.cmbMaterial->findData(QVariant(static_cast<unsigned>(tile_index)), Qt::UserRole);
+        mUI.cmbMaterial->setCurrentIndex(index);
+    }
+}
+
+void PaletteMaterial::SetTileModel(QAbstractItemModel* model)
+{
+    mTileModel = model;
+    UpdateComboModel();
+}
+
+void PaletteMaterial::UseComboModel(QAbstractItemModel* model)
+{
+    if (mUI.cmbMaterial->model() == model)
+        return;
+    QSignalBlocker s(mUI.cmbMaterial);
+
+    // when replacing a model that has tiles with another model that has tiles
+    // then try to maintain the selected tile.
+    QVariant tile;
+    if (mUI.cmbMaterial->model() != mMaterialModel && model != mMaterialModel)
+        tile = mUI.cmbMaterial->currentData(Qt::UserRole);
+
+    mUI.cmbMaterial->setModel(model);
+    mUI.cmbMaterial->setCurrentIndex(-1);
+    if (tile.isValid())
+        mUI.cmbMaterial->setCurrentIndex(mUI.cmbMaterial->findData(tile, Qt::UserRole));
+}
+
+void PaletteMaterial::UpdateComboModel()
+{
+    if (mPaletteType == game::TilemapPaletteType::Tilemap)
+    {
+        UseComboModel(mTileModel ? mTileModel.data() : mNoTilesModel);
+        mUI.cmbMaterial->setIconSize(QSize(32, 32));
+        mUI.cmbMaterial->setToolTip("Tile from the tilemap material");
+        mUI.btnSelectMaterial->setToolTip("Select tile at palette index");
     }
     else
     {
-        SetEnabled(mUI.btnResetDrawable, false);
+        UseComboModel(mMaterialModel);
+        mUI.cmbMaterial->setIconSize(QSize());
+        mUI.cmbMaterial->setToolTip("Material that is set on the tile");
+        mUI.btnSelectMaterial->setToolTip("Select material at palette index");
     }
-}
-
-bool PaletteMaterial::HasSelectedMaterial() const
-{
-    const auto current = mUI.cmbMaterial->currentIndex();
-    if (current == -1)
-        return false;
-
-    return true;
-}
-
-bool PaletteMaterial::HasSelectedDrawable() const
-{
-    const auto current = mUI.cmbDrawable->currentIndex();
-    if (current == -1)
-        return false;
-
-    return true;
 }
 
 void PaletteMaterial::UpdateMaterialList(const ResourceList& list)
 {
+    // always update the material model, regardless of what the
+    // combo is currently showing.
+    UseComboModel(mMaterialModel);
     SetList(mUI.cmbMaterial, list);
+    // switch back to the tile model if needed. This also restores the
+    // tile selection that was lost on the model switches.
+    UpdateComboModel();
 }
 
 void PaletteMaterial::UpdateDrawableList(const ResourceList& list)
 {
-    SetList(mUI.cmbDrawable, list);
+    ResourceListItem builtin;
+    builtin.id   = BuiltinTileShapeId;
+    builtin.name = BuiltinTileShapeName;
+
+    ResourceList items;
+    items.push_back(std::move(builtin));
+    items.insert(items.end(), list.begin(), list.end());
+    SetList(mUI.cmbDrawable, items);
 }
 
 void PaletteMaterial::SetPreview(const std::shared_ptr<const gfx::IBitmap>& bitmap, const app::AnyString& id)
@@ -140,22 +185,49 @@ void PaletteMaterial::SetPaletteType(game::TilemapPaletteType palette)
     if (palette ==game::TilemapPaletteType::Tilemap)
     {
         SetVisible(mUI.cmbDrawable, true);
-        SetVisible(mUI.cmbMaterial, false);
-        SetVisible(mUI.btnSelectMaterial, false);
-        SetVisible(mUI.btnResetMaterial, false);
+        SetVisible(mUI.cmbMaterial, true);
+        SetVisible(mUI.btnSelectMaterial, true);
     }
     else if (palette == game::TilemapPaletteType::MultiMaterial)
     {
         SetVisible(mUI.cmbDrawable, true);
         SetVisible(mUI.cmbMaterial, true);
-        SetVisible(mUI.btnResetMaterial, true);
         SetVisible(mUI.btnSelectMaterial, true);
     }
+    // the preview shows a tile when in tilemap mode. Clear it when leaving
+    // the mode, the owner will then refresh the previews as needed.
+    if (mPaletteType == game::TilemapPaletteType::Tilemap && palette != mPaletteType)
+        ClearPreview();
+
     mPaletteType = palette;
+    UpdateComboModel();
 }
 
 void PaletteMaterial::on_btnSelectMaterial_clicked()
 {
+    // in tilemap mode the button selects a tile from the tilemap material
+    if (mPaletteType == game::TilemapPaletteType::Tilemap)
+    {
+        const auto tilemap = mWorkspace->FindMaterialClassById(mTilemapMaterialId);
+        if (!tilemap)
+            return;
+
+        DlgTileChooser dlg(mParent, tilemap);
+        if (mUI.cmbMaterial->currentIndex() != -1)
+            dlg.SetTileIndex(GetTileIndex());
+        if (dlg.exec() == QDialog::Rejected)
+            return;
+
+        {
+            QSignalBlocker s(mUI.cmbMaterial);
+            const auto index = mUI.cmbMaterial->findData(QVariant(dlg.GetTileIndex()), Qt::UserRole);
+            mUI.cmbMaterial->setCurrentIndex(index);
+        }
+        EnableEntryValues();
+        emit ValueChanged(this);
+        return;
+    }
+
     // using *this* as the parent to DlgMaterial sometimes fucks up the
     // rendering and the tilemap widget goes blank.
     // This seems similar to previous bug in the UI widget that was
@@ -170,40 +242,44 @@ void PaletteMaterial::on_btnSelectMaterial_clicked()
         return;
 
     SetValue(mUI.cmbMaterial, ListItemId(dlg.GetSelectedMaterialId()));
-    SetEnabled(mUI.btnResetMaterial, true);
+    EnableEntryValues();
 
     emit ValueChanged(this);
 }
 
-void PaletteMaterial::on_btnSetMaterialParams_clicked()
+// Selecting a material/tile is what creates a palette entry. After that
+// the rest of the entry values can be edited.
+void PaletteMaterial::EnableEntryValues()
 {
+    if (mUI.cmbOcclusion->currentIndex() == -1)
+        SetValue(mUI.cmbOcclusion, game::TileOcclusion::None);
 
-}
-void PaletteMaterial::on_btnResetMaterial_clicked()
-{
-    SetValue(mUI.cmbMaterial, -1);
-    SetValue(mUI.cmbOcclusion, game::TileOcclusion::None);
-    SetEnabled(mUI.btnResetMaterial, false);
-    SetImage(mUI.preview, QPixmap());
-    emit ValueChanged(this);
+    SetEnabled(mUI.cmbDrawable, true);
+    SetEnabled(mUI.cmbOcclusion, true);
+    SetEnabled(mUI.btnDeleteEntry, true);
 }
 
-void PaletteMaterial::on_btnResetDrawable_clicked()
+void PaletteMaterial::on_btnDeleteEntry_clicked()
 {
-    SetValue(mUI.cmbDrawable, -1);
-    SetEnabled(mUI.btnResetDrawable, false);
-    emit ValueChanged(this);
+    emit DeleteEntry(this);
 }
 
 void PaletteMaterial::on_cmbMaterial_currentIndexChanged(int)
 {
-    SetEnabled(mUI.btnResetMaterial, true);
+    EnableEntryValues();
     emit ValueChanged(this);
 }
 
-void PaletteMaterial::on_cmbDrawable_currentIndexChanged(int)
+void PaletteMaterial::on_cmbDrawable_currentIndexChanged(int index)
 {
-    SetEnabled(mUI.btnResetDrawable, true);
+    // selecting the builtin tile shape means no drawable. Clear the
+    // selection which then shows the placeholder text.
+    if (index != -1)
+    {
+        const QString id = GetItemId(mUI.cmbDrawable);
+        if (id == BuiltinTileShapeId)
+            SetValue(mUI.cmbDrawable, -1);
+    }
 
     emit ValueChanged(this);
 }

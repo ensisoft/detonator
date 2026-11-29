@@ -35,6 +35,8 @@
 
 namespace gui
 {
+    class Vector2i;
+
     class Settings;
 
     enum class TileToolFunction {
@@ -90,23 +92,22 @@ namespace gui
         void on_btnDelTool_clicked();
         void on_btnAccept_clicked();
         void on_btnCancel_clicked();
-        void on_paletteIndex_valueChanged(int);
+        void on_paletteIndex_currentIndexChanged(int);
         void on_dataValue_valueChanged(int);
         void on_cmbToolFunction_currentIndexChanged(int index);
         void on_cmbToolShape_currentIndexChanged(int index);
-        void on_toolWidth_valueChanged(int);
-        void on_toolHeight_valueChanged(int);
+        void on_toolSize_ValueChanged(const Vector2i*);
         void on_material_toggled();
         void on_data_toggled();
         void on_widgetColor_colorChanged(QColor color);
-        void on_tileCol_valueChanged(int);
-        void on_tileRow_valueChanged(int);
+        void on_tileCoord_ValueChanged(const Vector2i*);
 
     private:
         void PaintScene(gfx::Painter& painter, double);
         bool KeyPress(QKeyEvent* key);
         void MousePress(QMouseEvent* mickey);
         void MouseDoubleClick(QMouseEvent* mickey);
+        void UpdatePaletteList();
         void ShowCurrentTool();
         void ShowCurrentTile();
         TileTool* GetCurrentTool();
