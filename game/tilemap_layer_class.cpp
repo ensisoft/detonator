@@ -574,7 +574,7 @@ void TilemapLayerClass::SetPaletteDrawableId(std::string drawable, std::size_t p
     mPalette[palette_index].drawableId = std::move(drawable);
 }
 
-void TilemapLayerClass::SetPaletteMaterialTileIndex(std::uint8_t tile_index, std::size_t palette_index)
+void TilemapLayerClass::SetPaletteMaterialTileIndex(std::uint16_t tile_index, std::size_t palette_index)
 {
     //ASSERT(mPaletteType == PaletteType::Tilemap);
     mPalette[palette_index].tile_index = tile_index;
@@ -606,7 +606,7 @@ std::string TilemapLayerClass::GetPaletteDrawableId(std::size_t index) const
     return "";
 }
 
-std::uint8_t TilemapLayerClass::GetPaletteMaterialTileIndex(std::size_t index) const
+std::uint16_t TilemapLayerClass::GetPaletteMaterialTileIndex(std::size_t index) const
 {
     //ASSERT(mPaletteType == PaletteType::Tilemap);
 
@@ -643,7 +643,7 @@ std::size_t TilemapLayerClass::FindMaterialIndexInPalette(const std::string& mat
     }
     return InvalidPaletteIndex;
 }
-std::size_t TilemapLayerClass::FindMaterialIndexInPalette(const std::string& materialId, std::uint8_t tile_index) const
+std::size_t TilemapLayerClass::FindMaterialIndexInPalette(const std::string& materialId, std::uint16_t tile_index) const
 {
     for (const auto& [index, val] : mPalette)
     {
@@ -659,6 +659,16 @@ std::size_t TilemapLayerClass::FindNextAvailablePaletteIndex() const
     {
         if (mPalette.find(i) == mPalette.end())
             return i;
+    }
+    return InvalidPaletteIndex;
+}
+
+std::size_t TilemapLayerClass::FindTileIndexInPalette(std::uint16_t tile_index) const
+{
+    for (const auto& [index, palette_entry] : mPalette)
+    {
+        if (palette_entry.tile_index == tile_index)
+            return index;
     }
     return InvalidPaletteIndex;
 }

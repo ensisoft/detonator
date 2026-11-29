@@ -163,7 +163,7 @@ namespace game
 
         void SetPaletteMaterialId(std::string material, std::size_t palette_index) noexcept;
         void SetPaletteDrawableId(std::string drawable, std::size_t palette_index) noexcept;
-        void SetPaletteMaterialTileIndex(std::uint8_t tile_index, std::size_t palette_index);
+        void SetPaletteMaterialTileIndex(std::uint16_t tile_index, std::size_t palette_index);
 
         void ClearPalette() noexcept
         { mPalette.clear(); }
@@ -189,12 +189,15 @@ namespace game
         std::size_t GetHash() const noexcept;
         std::string GetPaletteMaterialId(std::size_t index) const;
         std::string GetPaletteDrawableId(std::size_t index) const;
-        std::uint8_t GetPaletteMaterialTileIndex(std::size_t index) const;
+        std::uint16_t GetPaletteMaterialTileIndex(std::size_t index) const;
         std::uint8_t GetPaletteFlags(std::size_t index) const;
         std::size_t FindDrawableIndexInPalette(const std::string& drawableId) const;
         std::size_t FindMaterialIndexInPalette(const std::string& materialId) const;
-        std::size_t FindMaterialIndexInPalette(const std::string& materialId, std::uint8_t tile_index) const;
+        std::size_t FindMaterialIndexInPalette(const std::string& materialId, std::uint16_t tile_index) const;
         std::size_t FindNextAvailablePaletteIndex() const;
+        // see which palette entry (index) has the matching tilemap tile index
+        // returns InvalidPaletteIndex if there's no such palette entry.
+        std::size_t FindTileIndexInPalette(std::uint16_t tile_index) const;
         std::size_t GetCacheSize() const noexcept
         { return GetCacheSize(mCache); }
 
@@ -292,7 +295,7 @@ namespace game
         struct PaletteEntry {
             std::string materialId;
             std::string drawableId;
-            std::uint8_t tile_index = 0;
+            std::uint16_t tile_index = 0;
             std::uint8_t flags = 0;
             TileOcclusion occlusion = TileOcclusion::None;
         };

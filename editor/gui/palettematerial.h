@@ -133,7 +133,7 @@ namespace gui
         app::AnyString mPreviewMaterialId;
         QWidget* mParent = nullptr;
         std::size_t mPaletteIndex = 0;
-        std::uint8_t mTileIndex = 0;
+        std::uint16_t mTileIndex = 0;
         Size2Df mPreviewScale = {1.0f, 1.0f};
         game::TilemapPaletteType mPaletteType =
             game::TilemapPaletteType::MultiMaterial;

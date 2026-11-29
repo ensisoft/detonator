@@ -1985,8 +1985,25 @@ void TilemapWidget::SelectSelectedTileMaterial()
             return;
         }
         const auto tile_index = dlg.GetTileIndex();
-        const auto palette_index = tile_index;
-        InitializePaletteEntry(*klass, palette_index);
+        auto palette_index = klass->FindTileIndexInPalette(tile_index);
+        if (palette_index == game::TilemapLayerClass::InvalidPaletteIndex)
+        {
+            palette_index = klass->FindNextAvailablePaletteIndex();
+            if (palette_index == game::TilemapLayerClass::InvalidPaletteIndex)
+            {
+                NOTE("The current tilemap layer palette is full!");
+                WARN("The current tilemap layer palette is full. [name='%1']", klass->GetName());
+                if (did_have_focus)
+                    mUI.widget->SetFocus();
+                return;
+            }
+            auto* palette_widget = mPaletteMaterialWidgets[palette_index];
+            palette_widget->SetTileIndex(tile_index);
+            InitializePaletteEntry(*klass, palette_index);
+
+            RefreshPreviews(false);
+            UpdateLayerPaletteUsage();
+        }
 
         // assign the palette index to the selected tiles.
         for (unsigned i=0; i<selection.GetTileCount(); ++i)
