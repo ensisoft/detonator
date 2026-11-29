@@ -3576,43 +3576,52 @@ void MaterialWidget::MousePress(QMouseEvent* mickey)
         const auto type = mMaterial->GetType();
         if (type == gfx::MaterialClass::Type::Sprite)
         {
-            if (mMaterial->GetNumTextureMaps() != 1)
-                mMaterial->SetNumTextureMaps(1);
+            if (mMaterial->GetNumTextureMaps() != 2)
+                mMaterial->SetNumTextureMaps(2);
 
-            auto map = std::make_unique<gfx::TextureMap>();
-            map->SetType(gfx::TextureMap::Type::Sprite);
-            map->SetSpriteLooping(true);
-            map->SetName("Flying");
-            map->SetNumTextures(8);
-            map->SetSpriteFrameRate(10.0f);
-            map->SetTextureSource(0, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-1.png"));
-            map->SetTextureSource(1, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-2.png"));
-            map->SetTextureSource(2, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-3.png"));
-            map->SetTextureSource(3, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-4.png"));
-            map->SetTextureSource(4, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-5.png"));
-            map->SetTextureSource(5, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-6.png"));
-            map->SetTextureSource(6, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-7.png"));
-            map->SetTextureSource(7, gfx::LoadTextureFromFile("app://textures/materials/sprite/frame-8.png"));
+            auto flying = std::make_unique<gfx::TextureMap>();
+            flying->SetType(gfx::TextureMap::Type::Sprite);
+            flying->SetSpriteLooping(true);
+            flying->SetName("Flying");
+            flying->SetNumTextures(8);
+            flying->SetSpriteFrameRate(10.0f);
+            flying->SetTextureSource(0, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-1.png"));
+            flying->SetTextureSource(1, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-2.png"));
+            flying->SetTextureSource(2, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-3.png"));
+            flying->SetTextureSource(3, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-4.png"));
+            flying->SetTextureSource(4, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-5.png"));
+            flying->SetTextureSource(5, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-6.png"));
+            flying->SetTextureSource(6, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-7.png"));
+            flying->SetTextureSource(7, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/flying-frame-8.png"));
+            flying->GetTextureSource(0)->SetName("Frame 1");
+            flying->GetTextureSource(1)->SetName("Frame 2");
+            flying->GetTextureSource(2)->SetName("Frame 3");
+            flying->GetTextureSource(3)->SetName("Frame 4");
+            flying->GetTextureSource(4)->SetName("Frame 5");
+            flying->GetTextureSource(5)->SetName("Frame 6");
+            flying->GetTextureSource(6)->SetName("Frame 7");
+            flying->GetTextureSource(7)->SetName("Frame 8");
 
-            map->GetTextureSource(0)->SetName("Frame 1");
-            map->GetTextureSource(1)->SetName("Frame 2");
-            map->GetTextureSource(2)->SetName("Frame 3");
-            map->GetTextureSource(3)->SetName("Frame 4");
-            map->GetTextureSource(4)->SetName("Frame 5");
-            map->GetTextureSource(5)->SetName("Frame 6");
-            map->GetTextureSource(6)->SetName("Frame 7");
-            map->GetTextureSource(7)->SetName("Frame 8");
+            auto hurt = std::make_unique<gfx::TextureMap>();
+            hurt->SetType(gfx::TextureMap::Type::Sprite);
+            hurt->SetSpriteLooping(true);
+            hurt->SetName("Hurt");
+            hurt->SetNumTextures(2);
+            hurt->SetSpriteFrameRate(2.0f);
+            hurt->SetTextureSource(0, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/hurt-frame-1.png"));
+            hurt->SetTextureSource(1, gfx::LoadTextureFromFile("app://textures/materials/sprite/bird/hurt-frame-2.png"));
+            hurt->GetTextureSource(0)->SetName("Frame 1");
+            hurt->GetTextureSource(1)->SetName("Frame 2");
 
-            mUI.textureMapWidget->SetSelectedTextureSrcId(map->GetTextureSource(0)->GetId());
+            mUI.textureMapWidget->SetSelectedTextureSrcId(flying->GetTextureSource(0)->GetId());
 
             mMaterial->SetBlendFrames(false);
             mMaterial->SetSurfaceType(gfx::MaterialClass::SurfaceType::Opaque);
             mMaterial->SetUniform<gfx::kAlphaCutoff>(0.4f);
             mMaterial->SetUniform<gfx::kBaseColor>(gfx::Color::White);
-            mMaterial->SetActiveTextureMap(map->GetId());
-            mMaterial->SetTextureMap(0, std::move(map));
-
-
+            mMaterial->SetActiveTextureMap(flying->GetId());
+            mMaterial->SetTextureMap(0, std::move(flying));
+            mMaterial->SetTextureMap(1, std::move(hurt));
         }
         else if (type == gfx::MaterialClass::Type::Texture)
         {
