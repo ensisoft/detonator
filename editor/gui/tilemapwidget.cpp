@@ -29,6 +29,7 @@
 #include "data/json.h"
 #include "game/loader.h"
 #include "engine/camera.h"
+#include "graphics/image.h"
 #include "graphics/drawable.h"
 #include "graphics/material.h"
 #include "graphics/material_instance.h"
@@ -3698,9 +3699,27 @@ void TilemapWidget::RefreshPreviews(bool force)
                         const gfx::TextureMaterialClass texture(*material_class);
                         widget->SetPreview(texture.ExtractPreview(), material_id);
                     }
+                    else if (type == gfx::MaterialClass::Type::Color)
+                    {
+                        const gfx::ColorMaterialClass color(*material_class);
+                        auto bitmap = std::make_shared<gfx::RgbaBitmap>(10, 10);
+                        bitmap->Fill(gfx::Pixel_RGBA(color.GetBaseColor()));
+                        widget->SetPreview(bitmap, material_id);
+                    }
                     else
                     {
                         widget->ClearPreview();
+
+                        const auto& preview_uri = app::toString("ws://.cache/preview/%1.png", material_id);
+                        const auto& preview_png = mState.workspace->MapFileToFilesystem(preview_uri);
+                        if (app::FileExists(preview_png))
+                        {
+                            gfx::Image img;
+                            if (img.Load(preview_png))
+                            {
+                                widget->SetPreview(img.GetBitmap(), material_id);
+                            }
+                        }
                     }
                 }
                 else
