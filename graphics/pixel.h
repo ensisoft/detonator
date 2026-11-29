@@ -81,6 +81,7 @@ namespace gfx
         // Set the Pixel_RGB value based on a color name.
         // The result is sRGB encoded Pixel_RGB triplet.
         Pixel_RGBA(Color name, u8 alpha=255);
+        Pixel_RGBA(const Color4f& color);
     };
 
     bool operator==(const Pixel_RGBA& lhs, const Pixel_RGBA& rhs);

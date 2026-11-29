@@ -14,6 +14,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include "config.h"
+
 #include "graphics/pixel.h"
 
 namespace gfx
@@ -109,6 +111,14 @@ Pixel_RGBA::Pixel_RGBA(Color name, u8 alpha)
     g = tmp.g;
     b = tmp.b;
     a = name == Color::Transparent ? 0 : alpha;
+}
+
+Pixel_RGBA::Pixel_RGBA(const Color4f& color)
+{
+    r = color.Red() * 255;
+    g = color.Green() * 255;
+    b = color.Blue() * 255;
+    a = color.Alpha() * 255;
 }
 
 bool operator==(const Pixel_A& lhs, const Pixel_A& rhs)
