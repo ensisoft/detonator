@@ -104,6 +104,8 @@ void SpriteWidget::PaintScene(gfx::Painter& painter, double dt)
         PaintTexture(mMaterial.get(), painter, dt);
     else if (mMaterial && mMaterial->GetType() == gfx::MaterialClass::Type::Particle2D)
         PaintParticle(painter, dt);
+    else if (mMaterial && mMaterial->GetType() == gfx::MaterialClass::Type::Tilemap)
+        PaintTilemap(mMaterial.get(), painter, dt);
     else
     {
         auto material = MakeDemoMaterial();
@@ -334,6 +336,83 @@ void SpriteWidget::PaintSprite(const gfx::MaterialClass* material, gfx::Painter&
     // store the "width" (in pixels) of the sprite cycle for later
     // use, i.e. when mapping click points.
     mPreviousDurationRenderWidth = static_cast<unsigned>(duration_width);
+}
+
+void SpriteWidget::PaintTilemap(const gfx::MaterialClass* klass, gfx::Painter& painter, double dt)
+{
+    gfx::PaintContext pc;
+
+    const auto widget_height = mUI.widget->height();
+    const auto widget_width = mUI.widget->width();
+    const gfx::FRect widget_rect(0.0f, 0.0f, widget_width, widget_height);
+
+    const auto* texture_map = klass->FindTextureMapById(klass->GetActiveTextureMap());
+    if (texture_map == nullptr)
+    {
+        ShowInstruction("Active texture map is not selected.", widget_rect, painter);
+        return;
+    }
+    if (texture_map->GetNumTextures() == 0)
+    {
+        ShowInstruction("Active texture map has no textures.", widget_rect, painter);
+        return;
+    }
+    const auto* texture_source = texture_map->GetTextureSource(0);
+
+    // The content hint is filled in by the device once the texture has been
+    // uploaded, i.e. it's available after the first frame or so. Don't use
+    // GetData() here since for a file source that decodes the image on every call.
+    const auto hint = texture_source->GetContentHint();
+    if (!hint || hint->width == 0 || hint->height == 0)
+    {
+        ShowInstruction("Tilemap texture is not available.", widget_rect, painter);
+        return;
+    }
+    const auto texture_width  = hint->width;
+    const auto texture_height = hint->height;
+
+    const auto tile_offset  = klass->GetUniformValue<gfx::kTileOffset>();
+    const auto tile_spacing = klass->GetUniformValue<gfx::kTileSpacing>();
+    const auto tile_size    = klass->GetUniformValue<gfx::kTileSize>();
+    const auto tile_width   = tile_size.x + tile_spacing.x;
+    const auto tile_height  = tile_size.y + tile_spacing.y;
+    if (tile_width <= 0.0f || tile_height <= 0.0f)
+    {
+        ShowInstruction("Invalid tile size.", widget_rect, painter);
+        return;
+    }
+    const auto tile_cols = static_cast<unsigned>(std::max(0.0f, (texture_width - tile_offset.x + tile_spacing.x) / tile_width));
+    const auto tile_rows = static_cast<unsigned>(std::max(0.0f, (texture_height - tile_offset.y + tile_spacing.y) / tile_height));
+    const auto tile_count = tile_rows * tile_cols;
+    if (tile_count == 0)
+    {
+        ShowInstruction("Tilemap has no tiles.", widget_rect, painter);
+        return;
+    }
+
+    const auto rect_height = widget_height - 30.0;
+    const auto tile_gap = 10.0f; // space between the tiles
+    const auto rect_width = rect_height + tile_gap; // layout step per tile
+
+    for (unsigned tile_index=0; tile_index<tile_count; ++tile_index)
+    {
+        gfx::FRect rect;
+        rect.Resize(rect_height, rect_height);
+        rect.Translate(10.0f, 15.0f); // left margin, top margin
+        rect.Translate(rect_width * tile_index, 0.0);
+        rect.Translate(-mTranslateX, 0.0); // scrolling
+
+        if (rect.GetX() + rect.GetWidth() < 0.0f || rect.GetX() > widget_width)
+            continue;
+
+        gfx::MaterialInstance instance(mMaterial);
+        instance.SetUniform("kTileIndex", static_cast<float>(tile_index));
+        gfx::FillRect(painter, rect, instance);
+        gfx::DrawTextRect(painter, std::to_string(tile_index), "app://fonts/orbitron-light.otf", 12,
+                          gfx::FRect(rect.GetX(), rect.GetY() + rect.GetHeight() + 2.0f, rect.GetWidth(), 14.0f),
+                          gfx::Color::Silver, gfx::TextAlign::AlignHCenter | gfx::TextAlign::AlignVCenter);
+    }
+    ComputeScrollBars(10.0f + rect_width * tile_count + 10.0f);
 }
 
 void SpriteWidget::PaintParticle(gfx::Painter& painter, double dt)

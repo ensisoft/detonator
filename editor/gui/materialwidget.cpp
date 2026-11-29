@@ -263,7 +263,8 @@ MaterialWidget::MaterialWidget(app::Workspace* workspace, const app::Resource& r
     if (!GetUserProperty(resource, "sprite_splitter", mUI.spriteSplitter))
     {
         QTimer::singleShot(10, this, [this]() {
-            if (mMaterial->GetType() == gfx::MaterialClass::Type::Sprite)
+            if (mMaterial->GetType() == gfx::MaterialClass::Type::Sprite ||
+                mMaterial->GetType() == gfx::MaterialClass::Type::Tilemap)
                 mUI.spriteSplitter->setSizes({80, 20});
             else mUI.spriteSplitter->setSizes({100, 0});
         });

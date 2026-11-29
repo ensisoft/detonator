@@ -82,6 +82,7 @@ namespace gui
         void PaintTexture(const gfx::MaterialClass* klass, gfx::Painter& painter, double dt);
         void PaintSprite(const gfx::MaterialClass* klass, gfx::Painter& painter, double dt);
         void PaintParticle(gfx::Painter& painter, double dt);
+        void PaintTilemap(const gfx::MaterialClass* klass, gfx::Painter& painter, double dt);
         void MousePress(const QMouseEvent* mickey);
         void MouseRelease(const QMouseEvent* mickey);
         void MouseMove(const QMouseEvent* mickey);
