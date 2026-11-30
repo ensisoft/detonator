@@ -27,8 +27,7 @@ DeviceTexture::~DeviceTexture()
     if (mTexture.IsValid())
     {
         mDevice->DeleteTexture(mTexture);
-        if (!IsTransient())
-            DEBUG("Deleted texture object. [name='%1']", mName);
+        DEBUG_ELSE_VERBOSE(IsPersistent(), "Deleted texture object. [name='%1']", mName);
     }
 }
 
@@ -42,18 +41,16 @@ void DeviceTexture::Upload(const void* bytes, unsigned width, unsigned height, F
     if (bytes)
     {
         mTexture = mDevice->UploadTexture2D(bytes, width, height, format);
-        if (!IsTransient())
-        {
-            DEBUG("Uploaded new texture object. [name='%1', size=%2x%3]", mName, width, height);
-        }
+
+        DEBUG_ELSE_VERBOSE(IsPersistent(), "Uploaded new texture object. [name='%1', size=%2x%3, format=%4]",
+            mName, width, height, format);
     }
     else
     {
         mTexture = mDevice->AllocateTexture2D(width, height, format);
-        if (!IsTransient())
-        {
-            DEBUG("Allocated new texture object. [name='%1', size=%2x%3]", mName, width, height);
-        }
+
+        DEBUG_ELSE_VERBOSE(IsPersistent(), "Allocated new texture object. [name='%1', size=%2x%3, format=%4]",
+             mName, width, height, format);
     }
     mWidth  = width;
     mHeight = height;
@@ -69,10 +66,10 @@ void DeviceTexture::Allocate(unsigned width, unsigned height, Format format)
         mDevice->DeleteTexture(mTexture);
     }
     mTexture = mDevice->AllocateTexture2D(width, height, format);
-    if (!IsTransient())
-    {
-        DEBUG("Allocated new texture object. [name='%1', size=%2x%3]", mName, width, height);
-    }
+
+    DEBUG_ELSE_VERBOSE(IsPersistent(), "Allocated new texture object. [name='%1', size=%2x%3, format=%4]",
+        mName, width, height, format);
+
     mWidth  = width;
     mHeight = height;
     mFormat = format;
@@ -87,10 +84,9 @@ void DeviceTexture::AllocateArray(unsigned width, unsigned height, unsigned arra
         mDevice->DeleteTexture(mTexture);
     }
     mTexture = mDevice->AllocateTexture2DArray(width, height, array_size, format);
-    if (!IsTransient())
-    {
-        DEBUG("Allocated new texture array object. [name='%1', size=%2x%3,%4]", mName, width, height, array_size);
-    }
+
+    DEBUG_ELSE_VERBOSE(IsPersistent(), "Allocated new texture array object. [name='%1', size=%2x%3, format=%4]",
+        mName, width, height, array_size, format);
 
     mWidth  = width;
     mHeight = height;
@@ -116,8 +112,7 @@ bool DeviceTexture::GenerateMips()
         WARN("Failed to generate mips on texture. [name='%1']", mName);
     else if (ret == dev::GraphicsDevice::MipStatus::Success)
     {
-        if (!IsTransient())
-            DEBUG("Successfully generated texture mips. [name='%1']", mName);
+        DEBUG_ELSE_VERBOSE(IsPersistent(), "Successfully generated texture mips. [name='%1']", mName);
     }
     else BUG("Bug on mipmap status.");
 
