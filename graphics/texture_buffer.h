@@ -23,11 +23,13 @@
 #include <vector>
 #include <cstdint>
 #include <cstring>
+#include <variant>
 
 #include "base/assert.h"
 #include "base/utility.h"
 #include "graphics/enum.h"
 #include "graphics/vertex.h"
+#include "graphics/buffer_view.h"
 
 namespace gfx
 {
@@ -35,25 +37,41 @@ namespace gfx
     {
     public:
         using Format = gfx::TextureFormat;
+        using Buffer = std::vector<uint8_t>;
+        using BufferView = std::shared_ptr<const gfx::BufferView>;
 
-        TextureBuffer(std::vector<uint8_t>&& buffer, Format format,
-            unsigned width, unsigned height)
+        TextureBuffer(Buffer&& buffer, Format format,
+                      const unsigned width, const unsigned height)
             : mBuffer(std::move(buffer))
             , mFormat(format)
             , mWidth(width)
             , mHeight(height)
         {}
-        explicit TextureBuffer(const std::vector<uint8_t>& buffer, Format format,
-            unsigned width, unsigned height)
+        TextureBuffer(const Buffer& buffer, Format format,
+                      const unsigned width, const unsigned height)
             : mBuffer(buffer)
+            , mFormat(format)
+            , mWidth(width)
+            , mHeight(height)
+        {}
+        TextureBuffer(BufferView buffer_view, Format format,
+                      const unsigned width, const unsigned height)
+            : mBuffer(std::move(buffer_view))
             , mFormat(format)
             , mWidth(width)
             , mHeight(height)
         {}
         explicit TextureBuffer() = default;
 
-        auto GetByteSize() const noexcept
-        { return mBuffer.size(); }
+        size_t GetByteCount() const noexcept
+        {
+            if (const auto* ptr = std::get_if<Buffer>(&mBuffer))
+                return ptr->size();
+            else if (const auto* ptr = std::get_if<BufferView>(&mBuffer))
+                return (*ptr)->GetByteCount();
+            else BUG("Unexpected buffer variant.");
+            return 0;
+        }
         auto GetWidth() const noexcept
         { return mWidth; }
         auto GetHeight() const noexcept
@@ -61,11 +79,25 @@ namespace gfx
         auto GetFormat() const noexcept
         { return mFormat; }
         bool IsEmpty() const noexcept
-        { return mBuffer.empty(); }
+        {
+            if (const auto* ptr = std::get_if<Buffer>(&mBuffer))
+                return ptr->empty();
+            else if (const auto* ptr = std::get_if<BufferView>(&mBuffer))
+                return (*ptr)->GetByteCount() == 0;
+            else BUG("Unexpected buffer variant.");
+            return false;
+        }
         const void* GetBufferPtr() const noexcept
-        { return mBuffer.data(); }
+        {
+            if (const auto* ptr = std::get_if<Buffer>(&mBuffer))
+                return ptr->data();
+            else if (const auto* ptr = std::get_if<BufferView>(&mBuffer))
+                return (*ptr)->GetBufferPtr();
+            else BUG("Unexpected buffer variant.");
+            return nullptr;
+        }
     private:
-        std::vector<uint8_t> mBuffer;
+        std::variant<Buffer, BufferView> mBuffer;
         Format mFormat = Format::AlphaMask;
         unsigned mWidth = 0;
         unsigned mHeight = 0;
