@@ -31,6 +31,7 @@
 #include "graphics/shader.h"
 #include "graphics/program.h"
 #include "graphics/geometry.h"
+#include "graphics/uniform.h"
 #include "graphics/instance_data.h"
 #include "graphics/framebuffer.h"
 
@@ -104,6 +105,12 @@ namespace gfx
         virtual GeometryPtr CreateGeometry(const std::string& id, Geometry::CreateArgs args) = 0;
         virtual InstanceDataPtr FindInstanceData(const std::string& id) = 0;
         virtual InstanceDataPtr CreateInstanceData(const std::string& id, InstanceData::CreateArgs args) = 0;
+        // Find an existing uniform buffer. Finding a uniform buffer counts as
+        // using it, i.e. it won't be garbage collected for a while after the call.
+        virtual UniformBufferPtr FindUniformBuffer(const std::string& id) = 0;
+        // Create a new uniform buffer or if a uniform buffer with the same
+        // id already exists then respecify the existing buffer's contents.
+        virtual UniformBufferPtr CreateUniformBuffer(const std::string& id, UniformBuffer::CreateArgs args) = 0;
         virtual Texture* FindTexture(const std::string& name) = 0;
         virtual const Texture* FindTexture(const std::string& name) const = 0;
         virtual Texture* MakeTexture(const std::string& id) = 0;
@@ -115,6 +122,7 @@ namespace gfx
         virtual void DeletePrograms() = 0;
         virtual void DeleteGeometries() = 0;
         virtual void DeleteTextures() = 0;
+        virtual void DeleteUniformBuffers() = 0;
         virtual void DeleteFramebuffers() = 0;
         virtual void DeleteFramebuffer(const std::string& id) = 0;
         virtual void DeleteTexture(const std::string& id) = 0;
@@ -136,6 +144,7 @@ namespace gfx
             Programs   = 0x2,
             Geometries = 0x4,
             FBOs       = 0x8,
+            Buffers    = 0x10,
         };
 
         // Delete GPU resources that are no longer being used and that are

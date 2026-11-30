@@ -2740,6 +2740,97 @@ void main() {
     TEST_REQUIRE(bmp.PixelCompare(gfx::Color::Blue));
 }
 
+void unit_test_uniform_buffer_object()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // the uniform buffer is a device side object that is bound to the program
+    // and the contents are uploaded only when they change.
+    auto dev = CreateDevice();
+    auto geom = MakeQuad(*dev);
+    auto p0 = MakeTestProgram(*dev,
+R"(#version 300 es
+
+in vec2 aPosition;
+
+void main() {
+  gl_Position = vec4(aPosition.xy, 1.0, 1.0);
+}
+)",
+
+R"(#version 300 es
+precision highp float;
+
+layout (std140) uniform Testing {
+   vec4 color0;
+   vec4 color1;
+   int  selector;
+};
+
+layout(location = 0) out vec4 fragOutColor0;
+
+void main() {
+   if (selector == 0)
+      fragOutColor0 = color0;
+   else fragOutColor0 = color1;
+}
+)", "p0");
+
+    gfx::Device::RasterState state;
+    state.blending = gfx::Device::RasterState::BlendOp::None;
+
+    gfx::Device::ColorDepthStencilState dss;
+    dss.bWriteColor  = true;
+    dss.stencil_func = gfx::Device::ColorDepthStencilState::StencilFunc::Disabled;
+    dev->SetColorDepthStencilState(dss);
+
+    gfx::Device::ViewportState vs;
+    vs.viewport = gfx::IRect(0, 0, 10, 10);
+    dev->SetViewportState(vs);
+
+    gfx::GeometryDrawCommand draw_command(*geom);
+
+#pragma pack(push, 1)
+    struct Testing {
+        gfx::Vec4 color0;
+        gfx::Vec4 color1;
+        int selector;
+        int padding[3];
+    };
+#pragma pack(pop)
+
+    Testing data;
+    data.color0 = gfx::ToVec(gfx::Color::Red);
+    data.color1 = gfx::ToVec(gfx::Color::Green);
+    data.selector = 0;
+
+    gfx::UniformBuffer::CreateArgs args;
+    args.content_name = "testing";
+    args.buffer_data  = &data;
+    args.buffer_bytes = sizeof(data);
+    auto buffer = dev->CreateUniformBuffer("testing", args);
+
+    for (int selector=0; selector<2; ++selector)
+    {
+        if (selector == 1)
+        {
+            data.selector = 1;
+            buffer->Upload(&data, sizeof(data));
+        }
+
+        gfx::ProgramState program_state;
+        program_state.SetUniformBuffer("Testing", buffer);
+
+        dev->BeginFrame();
+          dev->ClearColor(gfx::Color::Black);
+          dev->Draw(*p0, program_state, draw_command, state);
+        dev->EndFrame();
+
+        auto bmp = dev->ReadColorBuffer(10, 10);
+        TEST_REQUIRE(bmp.PixelCompare(selector == 0 ? gfx::Color::Red : gfx::Color::Green));
+    }
+}
+
 void unit_test_uniform_buffer_array()
 {
     TEST_CASE(test::Type::Feature)
@@ -3255,6 +3346,56 @@ void unit_test_fbo_texture_delete_bug()
 
 }
 
+void unit_test_clean_uniform_buffers()
+{
+    TEST_CASE(test::Type::Feature)
+
+    auto dev = CreateDevice();
+
+    const std::uint32_t data[4] = {1, 2, 3, 4};
+
+    gfx::UniformBuffer::CreateArgs args;
+    args.content_name = "foo";
+    args.content_hash = 123;
+    args.buffer_data  = data;
+    args.buffer_bytes = sizeof(data);
+    auto buffer = dev->CreateUniformBuffer("foo", args);
+    TEST_REQUIRE(buffer);
+    TEST_REQUIRE(buffer->GetByteSize() == sizeof(data));
+    TEST_REQUIRE(buffer->GetContentHash() == 123);
+    TEST_REQUIRE(dev->FindUniformBuffer("foo") == buffer);
+    TEST_REQUIRE(dev->FindUniformBuffer("bar") == nullptr);
+
+    // creating with the same id respecifies the contents of the same buffer.
+    args.content_hash = 321;
+    TEST_REQUIRE(dev->CreateUniformBuffer("foo", args) == buffer);
+    TEST_REQUIRE(buffer->GetContentHash() == 321);
+
+    // garbage collecting only the buffers flag doesn't clean the buffer
+    // before it has been idle for long enough.
+    dev->BeginFrame();
+    dev->EndFrame();
+    dev->CleanGarbage(2, gfx::Device::GCFlags::Buffers);
+    TEST_REQUIRE(dev->FindUniformBuffer("foo")); // this counts as use.
+
+    // other GC flags leave the buffers alone.
+    for (int i=0; i<3; ++i)
+    {
+        dev->BeginFrame();
+        dev->EndFrame();
+    }
+    dev->CleanGarbage(2, gfx::Device::GCFlags::Textures);
+    TEST_REQUIRE(dev->FindUniformBuffer("foo")); // use again.
+
+    for (int i=0; i<3; ++i)
+    {
+        dev->BeginFrame();
+        dev->EndFrame();
+    }
+    dev->CleanGarbage(2, gfx::Device::GCFlags::Buffers);
+    TEST_REQUIRE(dev->FindUniformBuffer("foo") == nullptr);
+}
+
 // Test that changing the FBO's color buffer without changing the
 // device FBO works as expected. I.e. the FBO is set on the device
 // with one color target, then the color target is changed in the FBO
@@ -3502,7 +3643,9 @@ int test_main(int argc, char* argv[])
         unit_test_instanced_rendering();
         unit_test_uniform_buffer();
         unit_test_uniform_buffer_array();
+        unit_test_uniform_buffer_object();
         unit_test_data_texture();
+        unit_test_clean_uniform_buffers();
 
         unit_test_render_fbo_multiple_color_targets(gfx::Framebuffer::Format::ColorRGBA8, gfx::Framebuffer::MSAA::Disabled);
         unit_test_render_fbo_multiple_color_targets(gfx::Framebuffer::Format::ColorRGBA8_Depth16, gfx::Framebuffer::MSAA::Disabled);

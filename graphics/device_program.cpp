@@ -26,6 +26,7 @@
 #include "graphics/device_program.h"
 #include "graphics/device_shader.h"
 #include "graphics/device_texture.h"
+#include "graphics/device_uniform_buffer.h"
 
 namespace gfx
 {
@@ -195,6 +196,24 @@ void DeviceProgram::ApplyUniformState(const ProgramState& state) const
         for (auto& info : mUniformInfo)
         {
             if (info.name == block.GetName())
+                info.has_binding = true;
+        }
+    }
+
+    const auto first_binding_index = state.GetUniformBlockCount();
+
+    for (size_t i=0; i<state.GetUniformBufferCount(); ++i)
+    {
+        const auto& binding = state.GetUniformBufferBinding(i);
+        const auto* buffer  = static_cast<const DeviceUniformBuffer*>(binding.buffer.get());
+        ASSERT(buffer && buffer->GetBuffer().IsValid());
+
+        mDevice->BindProgramBuffer(mProgram, buffer->GetBuffer(), binding.name,
+                                   static_cast<unsigned>(first_binding_index + i));
+
+        for (auto& info : mUniformInfo)
+        {
+            if (info.name == binding.name)
                 info.has_binding = true;
         }
     }

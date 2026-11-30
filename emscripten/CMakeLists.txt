@@ -365,6 +365,7 @@ set(ENGINE_SRC
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/device_program.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/device_shader.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/device_texture.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../graphics/device_uniform_buffer.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/drawable.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/drawable_effect.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/drawable_geometry.cpp

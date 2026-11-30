@@ -1,5 +1,5 @@
-// Copyright (C) 2020-2024 Sami Väisänen
-// Copyright (C) 2020-2024 Ensisoft http://www.ensisoft.com
+// Copyright (C) 2020-2026 Sami Väisänen
+// Copyright (C) 2020-2026 Ensisoft http://www.ensisoft.com
 //
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -18,180 +18,60 @@
 
 #include "config.h"
 
-#include <cstdint>
-#include <cstring>
+#include <cstddef>
+#include <memory>
 #include <string>
-#include <vector>
-#include <type_traits>
 
-#include "base/assert.h"
-#include "graphics/types.h"
+#include "graphics/enum.h"
 
 namespace gfx
 {
-    // helper class to accumulate uniform block data in a type unsafe data
-    // buffer such as a vector.
-    template<typename T>
-    class UniformBlockData
+    // Abstract device uniform buffer interface. A uniform buffer is a GPU
+    // side buffer object that holds the data for a shader uniform block.
+    // Unlike the (CPU side) UniformBlock that is uploaded to the GPU every
+    // time it is used, the uniform buffer lives on the device and the
+    // contents are uploaded only when the contents change.
+    class UniformBuffer
     {
     public:
-        static_assert(std::is_trivially_copyable<T>::value,
-                "Uniform block type must be trivially copyable.");
-        static_assert(std::is_standard_layout<T>::value,
-                "Uniform block type must have standard layout.");
+        using Usage = BufferUsage;
 
-        explicit UniformBlockData(std::vector<uint8_t>* buffer) noexcept
-          : mBuffer(buffer)
-        {}
-        UniformBlockData() noexcept
-          : mBuffer(&mStorage)
-        {}
-        void PushBack(const T& block_data)
-        {
-            const auto buff_offset_bytes = mBuffer->size();
-            const auto item_size_bytes = sizeof(T);
-            mBuffer->resize(buff_offset_bytes + item_size_bytes);
-            std::memcpy(&(*mBuffer)[buff_offset_bytes], &block_data, item_size_bytes);
-        }
-        size_t GetSize() const noexcept
-        {
-            ASSERT((mBuffer->size() % sizeof(T))  == 0);
-            const auto item_size_bytes = sizeof(T);
-            const auto buff_size_bytes = mBuffer->size();
-            return buff_size_bytes / item_size_bytes;
-        }
-        inline void Resize(size_t size)
-        {
-            const auto byte_size = sizeof(T) * size;
-            mBuffer->resize(byte_size);
-        }
-        const T& operator[](size_t index) const noexcept
-        {
-            ASSERT(index < GetSize());
-            const auto* base = mBuffer->data() + index * sizeof(T);
-            return *static_cast<const T*>((const void*)base);
-        }
-        T& operator[](size_t index) noexcept
-        {
-            ASSERT(index < GetSize());
-            auto* base = mBuffer->data() + index * sizeof(T);
-            return *static_cast<T*>((void*)base);
-        }
+        struct CreateArgs {
+            // Set the expected usage of the buffer.
+            Usage usage = Usage::Static;
+            // Set the (human-readable) name of the uniform buffer.
+            // This has debug significance only.
+            std::string content_name;
+            // Hash value for the buffer contents. The hash is stored in
+            // the uniform buffer so that the user can tell whether the
+            // contents need to be uploaded again.
+            std::size_t content_hash = 0;
+            // The initial buffer contents. Can be null in which case
+            // buffer_bytes tells how much space to allocate.
+            const void* buffer_data = nullptr;
+            // The buffer size in bytes.
+            std::size_t buffer_bytes = 0;
+        };
 
-        inline auto TransferBuffer() noexcept
-        {
-            return std::move(*mBuffer);
-        }
+        virtual ~UniformBuffer() = default;
 
-        inline const auto& GetBuffer() const noexcept
-        {
-            return *mBuffer;
-        }
-        inline auto& GetBuffer() noexcept
-        {
-            return *mBuffer;
-        }
+        // Upload new contents to the buffer. The buffer is reallocated
+        // when the data doesn't fit in the current buffer.
+        virtual void Upload(const void* data, std::size_t bytes) = 0;
 
+        // Get the current size of the buffer contents in bytes.
+        virtual std::size_t GetByteSize() const = 0;
+        // Get the human-readable uniform buffer name.
+        virtual std::string GetName() const = 0;
+        // Get the current usage set on the uniform buffer.
+        virtual Usage GetUsage() const = 0;
+        // Get the hash value of the contents set by the user.
+        virtual std::size_t GetContentHash() const = 0;
+        // Set the hash value of the contents.
+        virtual void SetContentHash(std::size_t hash) = 0;
     private:
-        std::vector<uint8_t>* mBuffer;
-        std::vector<uint8_t> mStorage;
     };
 
-
-    class UniformBlock
-    {
-    public:
-        UniformBlock() = default;
-
-        explicit UniformBlock(std::string name)
-          : mBlockName(name)
-        {}
-
-        UniformBlock(std::string name, std::vector<uint8_t>&& data) noexcept
-          : mBlockName(std::move(name))
-          , mData(std::move(data))
-        {}
-        UniformBlock(std::string name, const std::vector<uint8_t>& data)
-          : mBlockName(std::move(name))
-          , mData(data)
-        {}
-        template<typename T>
-        explicit UniformBlock(std::string name, UniformBlockData<T>&& data) noexcept
-          : mBlockName(std::move(name))
-          , mData(std::move(data.TransferBuffer()))
-        {}
-
-        template<typename T>
-        explicit UniformBlock(std::string name, const UniformBlockData<T>& data)
-          : mBlockName(std::move(name))
-          , mData(data.GetBuffer())
-        {}
-
-        template<typename T>
-        UniformBlock(std::string name, const T& value)
-          : mBlockName(std::move(name))
-        {
-            UniformBlockData<T> data(&mData);
-            data.Resize(1);
-            data[0] = value;
-        }
-        template<typename T>
-        UniformBlock(std::string name, T&& value)
-          : mBlockName(std::move(name))
-        {
-            UniformBlockData<T> data(&mData);
-            data.Resize(1);
-            data[0] = std::move(value);
-        }
-
-        template<typename T> inline
-        UniformBlockData<T> GetData() noexcept
-        { return UniformBlockData<T> { &mData }; }
-
-        template<typename T> inline
-        void SetData(UniformBlockData<T>&& data) noexcept
-        { mData = std::move(data.TransferBuffer()); }
-
-        template<typename T>
-        void SetData(const UniformBlockData<T>& data)
-        { mData = data.GetBuffer(); }
-
-        void SetData(std::vector<uint8_t>&& data) noexcept
-        { mData = std::move(data); }
-        void SetData(const std::vector<uint8_t>& data)
-        { mData = data; }
-
-        inline size_t GetByteSize() const noexcept
-        { return mData.size(); }
-
-        inline auto TransferBuffer() noexcept
-        { return std::move(mData); }
-
-        inline const auto& GetBuffer() const noexcept
-        { return mData; }
-
-        inline void SetName(std::string name) noexcept
-        { mBlockName = std::move(name); }
-
-        inline std::string GetName() const
-        { return mBlockName; }
-
-        template<typename T>
-        inline T& GetAs() noexcept
-        {
-            UniformBlockData<T> data(&mData);
-            return data[0];
-        }
-        template<typename T>
-        inline const T& GetAs() const noexcept
-        {
-            const UniformBlockData<T> data(&mData);
-            return data[0];
-        }
-
-    private:
-        std::string mBlockName;
-        std::vector<uint8_t> mData;
-    };
+    using UniformBufferPtr = std::shared_ptr<UniformBuffer>;
 
 } // namespace

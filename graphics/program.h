@@ -36,6 +36,7 @@
 #include "device/uniform.h"
 #include "graphics/color4f.h"
 #include "graphics/uniform.h"
+#include "graphics/uniform_block.h"
 #include "graphics/instance_data.h"
 
 namespace gfx
@@ -50,6 +51,11 @@ namespace gfx
             std::string name;
             unsigned unit = 0;
             const Texture* texture = nullptr;
+        };
+        struct UniformBufferBinding {
+            // name of the uniform block in the shader.
+            std::string name;
+            UniformBufferPtr buffer;
         };
         using Uniform = dev::Uniform;
 
@@ -82,6 +88,12 @@ namespace gfx
         inline void SetUniformBlock(const UniformBlock& block)
         {
             mUniformBlocks.push_back(block);
+        }
+
+        inline void SetUniformBuffer(const std::string& name, UniformBufferPtr buffer)
+        {
+            ASSERT(buffer);
+            mUniformBuffers.push_back({name, std::move(buffer)});
         }
 
         inline void SetUniform(const char* name, unsigned x)
@@ -266,6 +278,15 @@ namespace gfx
             return mUniformBlocks[index];
         }
 
+        inline size_t GetUniformBufferCount() const noexcept
+        {
+            return mUniformBuffers.size();
+        }
+        inline const UniformBufferBinding& GetUniformBufferBinding(size_t index) const noexcept
+        {
+            return mUniformBuffers[index];
+        }
+
         inline const Sampler& GetSamplerSetting(size_t index) const noexcept
         {
             return mSamplers[index];
@@ -303,6 +324,7 @@ namespace gfx
             mUniforms.clear();
             mSamplers.clear();
             mUniformBlocks.clear();
+            mUniformBuffers.clear();
         }
 
         const Sampler* FindTextureBinding(const char* name) const
@@ -320,6 +342,7 @@ namespace gfx
         std::vector<Sampler> mSamplers;
         std::vector<Uniform> mUniforms;
         std::vector<UniformBlock> mUniformBlocks;
+        std::vector<UniformBufferBinding> mUniformBuffers;
         InstanceDataPtr mInstanceData;
     };
 

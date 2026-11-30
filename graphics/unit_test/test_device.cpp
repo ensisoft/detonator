@@ -273,6 +273,11 @@ public:
         return mTextures[it->second].get();
     }
 
+    gfx::UniformBufferPtr FindUniformBuffer(const std::string& id) override
+    { return nullptr; }
+    gfx::UniformBufferPtr CreateUniformBuffer(const std::string& id, gfx::UniformBuffer::CreateArgs args) override
+    { return nullptr; }
+
     // Resource deletion APIs
     void DeleteShaders() override
     {}
@@ -281,6 +286,8 @@ public:
     void DeleteGeometries() override
     {}
     void DeleteTextures() override
+    {}
+    void DeleteUniformBuffers() override
     {}
     void DeleteTexture(const std::string& gpuId) override
     {

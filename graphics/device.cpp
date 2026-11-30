@@ -32,6 +32,7 @@
 #include "graphics/device_framebuffer.h"
 #include "graphics/device_program.h"
 #include "graphics/device_instance.h"
+#include "graphics/device_uniform_buffer.h"
 
 namespace {
 class GraphicsDevice final : public gfx::Device {
@@ -60,6 +61,8 @@ public:
     gfx::ShaderPtr CreateShader(const std::string& id, const gfx::Shader::CreateArgs& args) override;
     gfx::ProgramPtr FindProgram(const std::string& id) override;
     gfx::ProgramPtr CreateProgram(const std::string& id, const gfx::Program::CreateArgs& args) override;
+    gfx::UniformBufferPtr FindUniformBuffer(const std::string& id) override;
+    gfx::UniformBufferPtr CreateUniformBuffer(const std::string& id, gfx::UniformBuffer::CreateArgs args) override;
     gfx::GeometryPtr FindGeometry(const std::string& id) override;
     gfx::GeometryPtr CreateGeometry(const std::string& id, gfx::Geometry::CreateArgs args) override;
     gfx::InstanceDataPtr FindInstanceData(const std::string& id) override;
@@ -76,6 +79,7 @@ public:
     void DeletePrograms() override;
     void DeleteGeometries() override;
     void DeleteTextures() override;
+    void DeleteUniformBuffers() override;
     void DeleteFramebuffers() override;
     void DeleteFramebuffer(const std::string& id) override;
     void DeleteTexture(const std::string& id) override;
@@ -111,6 +115,7 @@ private:
 
     std::unordered_map<std::string, std::shared_ptr<gfx::InstanceData>> mInstances;
     std::unordered_map<std::string, std::shared_ptr<gfx::DeviceGeometry>> mGeoms;
+    std::unordered_map<std::string, std::shared_ptr<gfx::DeviceUniformBuffer>> mUniformBuffers;
     std::unordered_map<std::string, std::shared_ptr<gfx::Shader>> mShaders;
     std::unordered_map<std::string, std::shared_ptr<gfx::Program>> mPrograms;
     std::unordered_map<std::string, std::unique_ptr<gfx::Texture>> mTextures;
@@ -150,6 +155,7 @@ GraphicsDevice::~GraphicsDevice()
     mPrograms.clear();
     mGeoms.clear();
     mInstances.clear();
+    mUniformBuffers.clear();
 }
 
 void GraphicsDevice::ClearColor(const gfx::Color4f& color, gfx::Framebuffer* fbo, ColorAttachment attachment) const
@@ -281,6 +287,34 @@ gfx::GeometryPtr GraphicsDevice::CreateGeometry(const std::string& id, gfx::Geom
     return geometry;
 }
 
+gfx::UniformBufferPtr GraphicsDevice::FindUniformBuffer(const std::string& id)
+{
+    auto it = mUniformBuffers.find(id);
+    if (it == std::end(mUniformBuffers))
+        return nullptr;
+    // finding the buffer means it's about to be used.
+    it->second->SetFrameStamp(mFrameNumber);
+    return it->second;
+}
+
+gfx::UniformBufferPtr GraphicsDevice::CreateUniformBuffer(const std::string& id, gfx::UniformBuffer::CreateArgs args)
+{
+    std::shared_ptr<gfx::DeviceUniformBuffer> buffer;
+    if (auto* existing = base::SafeFind(mUniformBuffers, id))
+        buffer = *existing;
+    else buffer = std::make_shared<gfx::DeviceUniformBuffer>(mDevice, id);
+
+    buffer->SetFrameStamp(mFrameNumber);
+    buffer->SetName(std::move(args.content_name));
+    buffer->SetUsage(args.usage);
+    buffer->SetContentHash(args.content_hash);
+    if (args.buffer_bytes)
+        buffer->Upload(args.buffer_data, args.buffer_bytes);
+
+    mUniformBuffers[id] = buffer;
+    return buffer;
+}
+
 gfx::InstanceDataPtr GraphicsDevice::FindInstanceData(const std::string& id)
 {
     auto it = mInstances.find(id);
@@ -391,6 +425,10 @@ void GraphicsDevice::DeleteTextures()
 {
     mTextures.clear();
 }
+void GraphicsDevice::DeleteUniformBuffers()
+{
+    mUniformBuffers.clear();
+}
 
 void GraphicsDevice::DeleteFramebuffers()
 {
@@ -480,6 +518,12 @@ void GraphicsDevice::Draw(const gfx::Program& program,
     mygeom->SetFrameStamp(mFrameNumber);
     if (myinst)
         myinst->SetFrameStamp(mFrameNumber);
+    // the uniform buffers that are bound to the program are in use.
+    for (size_t i=0; i<program_state.GetUniformBufferCount(); ++i)
+    {
+        const auto& binding = program_state.GetUniformBufferBinding(i);
+        static_cast<const gfx::DeviceUniformBuffer*>(binding.buffer.get())->SetFrameStamp(mFrameNumber);
+    }
 
     // this check is fine for any draw case because even when drawing with
     // indices there should be vertex data. if there isn't that means the
@@ -679,6 +723,22 @@ void GraphicsDevice::CleanGarbage(size_t max_num_idle_frames, unsigned flags)
 
         if (did_have_textures && mTextures.empty())
             INFO("All GPU texture objects were deleted.");
+    }
+
+    if (flags & GCFlags::Buffers)
+    {
+        const auto did_have_buffers = !mUniformBuffers.empty();
+
+        for (auto it = mUniformBuffers.begin(); it != mUniformBuffers.end();)
+        {
+            const auto* impl = it->second.get();
+            const auto last_used_frame_number = impl->GetFrameStamp();
+            if (mFrameNumber - last_used_frame_number >= max_num_idle_frames)
+                it = mUniformBuffers.erase(it);
+            else ++it;
+        }
+        if (did_have_buffers && mUniformBuffers.empty())
+            INFO("All GPU uniform buffer objects were deleted.");
     }
 
     if (flags & GCFlags::Geometries)
