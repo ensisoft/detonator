@@ -341,6 +341,7 @@ gfx::Texture* GraphicsDevice::MakeTexture(const std::string& id, gfx::Texture::C
     texture->SetGroup(args.group_name);
     texture->SetFlags(args.flags);
     texture->SetFrameStamp(mFrameNumber);
+    texture->SetProperties(std::move(args.properties));
     if (args.generate_mips)
         texture->GenerateMips();
 

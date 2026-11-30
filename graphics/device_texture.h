@@ -21,6 +21,7 @@
 #include <memory>
 #include <string>
 
+#include "base/utility.h"
 #include "base/bitflag.h"
 #include "device/enum.h"
 #include "device/graphics.h"
@@ -58,6 +59,15 @@ namespace gfx {
         { mWrapX = w; }
         void SetWrapY(Wrapping w) override
         { mWrapY = w; }
+
+        const Property* GetProperty(const std::string& key) const override
+        {
+            return base::SafeFind(mProperties, key);
+        }
+        void SetProperty(std::string key, Property value) override
+        {
+            mProperties[std::move(key)] = std::move(value);
+        }
 
         Texture::MinFilter GetMinFilter() const override
         { return mMinFilter; }
@@ -119,6 +129,11 @@ namespace gfx {
             return mFrameNumber;
         }
 
+        void SetProperties(std::unordered_map<std::string, Property>&& props)
+        {
+            mProperties = std::move(props);
+        }
+
     private:
         dev::GraphicsDevice* mDevice = nullptr;
         dev::TextureObject mTexture;
@@ -134,6 +149,7 @@ namespace gfx {
         unsigned mHeight = 0;
         unsigned mArraySize = 0;
 
+        std::unordered_map<std::string, Property> mProperties;
         std::size_t mHash = 0;
         std::string mName;
         std::string mGroup;

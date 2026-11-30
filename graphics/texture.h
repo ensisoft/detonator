@@ -18,9 +18,18 @@
 
 #include "config.h"
 
+#include "warnpush.h"
+#  include <glm/vec2.hpp>
+#  include <glm/vec3.hpp>
+#  include <glm/vec2.hpp>
+#include "warnpop.h"
+
 #include <string>
 #include <cstddef>
+#include <variant>
+#include <unordered_map>
 
+#include "base/assert.h"
 #include "base/bitflag.h"
 #include "device/enum.h"
 #include "graphics/texture_buffer.h"
@@ -30,6 +39,8 @@ namespace gfx
     class Texture
     {
     public:
+        using Property  = std::variant<int, unsigned, float, glm::vec2, glm::vec3, glm::vec4>;
+
         // Flags controlling texture usage and lifetime.
         enum class Flags {
             // Transient textures are used temporarily for a short period
@@ -54,6 +65,7 @@ namespace gfx
             MagFilter mag_filter = MagFilter::Default;
             Wrapping x_wrap = Wrapping::Clamp;
             Wrapping y_wrap = Wrapping::Clamp;
+            std::unordered_map<std::string, Property> properties;
             std::size_t texture_hash = 0;
             std::string texture_name;
             std::string group_name;
@@ -155,6 +167,11 @@ namespace gfx
         // Get the texture GPU resource ID used to create the texture.
         virtual std::string GetId() const = 0;
 
+        virtual const Property* GetProperty(const std::string& key) const
+        { return nullptr; }
+        virtual void SetProperty(std::string key, Property value)
+        {}
+
         // helpers.
         auto GetWidthF() const noexcept
         { return static_cast<float>(GetWidth()); }
@@ -172,6 +189,8 @@ namespace gfx
 
         auto IsTransient() const noexcept
         { return TestFlag(Flags::Transient); }
+        auto IsPersistent() const noexcept
+        { return !IsTransient(); }
         auto GarbageCollect() const noexcept
         { return TestFlag(Flags::GarbageCollect); }
         // Check whether the texture is an alpha mask (and should be used as one)
@@ -185,6 +204,17 @@ namespace gfx
         auto HasSize() const noexcept
         {
             return GetWidth() && GetHeight();
+        }
+
+        template<typename T>
+        const T* GetProperty(const std::string& key) const
+        {
+            if (const auto* prop = GetProperty(key))
+            {
+                ASSERT(std::holds_alternative<T>(*prop));
+                return std::get_if<T>(prop);
+            }
+            return nullptr;
         }
 
     protected:
