@@ -233,7 +233,7 @@ void DeviceProgram::ValidateProgramState(const ProgramState& state) const
         // to help debugging by printing the message (uniform block name)
         if (!info.has_binding)
         {
-            ERROR("Program has an uniform that is not set. [uniform='%1', type=¤%2]", info.name, info.type);
+            ERROR("Program has an uniform that is not set. [uniform='%1', type=%2]", info.name, info.type);
             ASSERT(info.has_binding);
         }
 
