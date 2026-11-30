@@ -677,6 +677,7 @@ void GfxWindow::CleanGarbage()
     device->CleanGarbage(120, gfx::Device::GCFlags::Textures |
                               gfx::Device::GCFlags::Programs |
                               gfx::Device::GCFlags::Geometries |
+                              gfx::Device::GCFlags::Buffers |
                               gfx::Device::GCFlags::FBOs);
 }
 
