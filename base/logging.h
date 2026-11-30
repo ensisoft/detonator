@@ -43,6 +43,12 @@
   #define WARN(fmt, ...)  WriteLog(base::LogEvent::Warning,    __FILE__, __LINE__, fmt, ## __VA_ARGS__)
   #define INFO(fmt, ...)  WriteLog(base::LogEvent::Info,       __FILE__, __LINE__, fmt, ## __VA_ARGS__)
   #define ERROR(fmt, ...) WriteLog(base::LogEvent::Error,      __FILE__, __LINE__, fmt, ## __VA_ARGS__)
+  #define DEBUG_ELSE_VERBOSE(debug_condition, fmt,  ...) \
+      do { \
+          if ((debug_condition)) \
+              WriteLog(base::LogEvent::Debug, __FILE__, __LINE__, fmt, ## __VA_ARGS__);\
+          else WriteLog(base::LogEvent::Verbose, __FILE__, __LINE__, fmt, ## __VA_ARGS__);\
+      } while (0)
   #define ERROR_RETURN(ret, fmt, ...) \
       do { \
           WriteLog(base::LogEvent::Error, __FILE__, __LINE__, fmt, ## __VA_ARGS__); \
@@ -54,6 +60,7 @@
   #define WARN(...)  while(false)
   #define INFO(...)  while(false)
   #define ERROR(...) while(false)
+  #define DEBUG_ELSE_VERBOSE(...) while(false)
   #define ERROR_RETURN(...) while(false)
 #endif
 
