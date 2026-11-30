@@ -957,6 +957,43 @@ void unit_test_material_textures_bind_fail()
     }
 }
 
+void unit_test_tilemap_material_tile_data_shader()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // tile batch gets the tile data from a data texture
+    {
+        TestDevice device;
+
+        gfx::MaterialClass klass(gfx::MaterialClass::Type::Tilemap);
+        gfx::MaterialClass::State state;
+        state.draw_category  = gfx::DrawCategory::TileBatch;
+        state.draw_primitive = gfx::DrawPrimitive::Triangles;
+        const auto& source = klass.GetShader(state, device);
+        const auto& sauce = source.GetSource();
+        TEST_REQUIRE(base::Contains(sauce, "#define GEOMETRY_IS_TILE_BATCH"));
+        TEST_REQUIRE(base::Contains(sauce, "#define GEOMETRY_IS_TILE_BILLBOARD") == false);
+        TEST_REQUIRE(source.HasUniform("kTileDataTexture"));
+        TEST_REQUIRE(source.HasUniform("kTileDataFormat"));
+        TEST_REQUIRE(base::Contains(sauce, "uniform TilePalette"));
+        TEST_REQUIRE(base::Contains(sauce, "uniform highp usampler2D kTileDataTexture;"));
+    }
+
+    // tile billboard gets the tile data from the vertex data
+    {
+        TestDevice device;
+
+        gfx::MaterialClass klass(gfx::MaterialClass::Type::Tilemap);
+        gfx::MaterialClass::State state;
+        state.draw_category  = gfx::DrawCategory::TileBillboard;
+        state.draw_primitive = gfx::DrawPrimitive::Triangles;
+        const auto& source = klass.GetShader(state, device);
+        const auto& sauce = source.GetSource();
+        TEST_REQUIRE(base::Contains(sauce, "#define GEOMETRY_IS_TILE_BILLBOARD"));
+        TEST_REQUIRE(base::Contains(sauce, "#define GEOMETRY_IS_TILE_BATCH") == false);
+    }
+}
+
 void unit_test_material_uniform_folding()
 {
     TEST_CASE(test::Type::Feature)
@@ -2312,6 +2349,7 @@ int test_main(int argc, char* argv[])
     unit_test_sprite_texture_binding();
     unit_test_material_textures_bind_fail();
     unit_test_material_uniform_folding();
+    unit_test_tilemap_material_tile_data_shader();
     unit_test_custom_shader_source();
     unit_test_custom_uniforms();
     unit_test_custom_textures();

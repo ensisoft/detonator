@@ -56,6 +56,10 @@ namespace gfx::glsl {
 #include "shaders/vertex_tilebillboard_quad_shader.glsl"
     };
 
+    const char* vertex_2d_tilebatch = {
+#include "shaders/vertex_tilebatch_shader.glsl"
+    };
+
     const char* vertex_main_generic = {
 #include "shaders/generic_main_vertex_shader.glsl"
     };

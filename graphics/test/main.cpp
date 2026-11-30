@@ -57,6 +57,9 @@
 #include "graphics/wavefront_mesh.h"
 #include "graphics/particle_engine.h"
 #include "graphics/tilebillboard.h"
+#include "graphics/tilebatch.h"
+#include "graphics/tilebuffer.h"
+#include "graphics/tilepalette.h"
 #include "graphics/linebatch.h"
 #include "graphics/guidegrid.h"
 #include "graphics/debug_drawable.h"
@@ -728,6 +731,77 @@ private:
     std::unique_ptr<gfx::Material> mTileset64x46Offset32x32;
     std::unique_ptr<gfx::Material> mTileset64x46Offset32x32Atlas512x256;
     std::unique_ptr<gfx::Material> mTileSet64x64Padding2x2;
+};
+
+class TileBatchTest : public GraphicsTest
+{
+public:
+    void Start() override
+    {
+        gfx::TextureMap2D map;
+        map.SetNumTextures(1);
+        map.SetTextureSource(0, gfx::LoadTextureFromFile("textures/tilemap_128x128.png"));
+        map.SetSamplerName("kTexture");
+        map.SetName("Tilemap");
+
+        gfx::TilemapMaterialClass tilemap;
+        tilemap.SetSurfaceType(gfx::MaterialClass::SurfaceType::Transparent);
+        tilemap.SetNumTextureMaps(1);
+        tilemap.SetTextureMap(0, map);
+        tilemap.SetTextureMagFilter(gfx::MaterialClass::MagTextureFilter::Nearest);
+        tilemap.SetTextureMinFilter(gfx::MaterialClass::MinTextureFilter::Nearest);
+        tilemap.SetTileSize(glm::vec2(128.0f, 128.0f));
+        tilemap.SetTileSpacing(glm::vec2(4.0f, 4.0f));
+        tilemap.SetTileOffset(glm::vec2(2.0f, 2.0f));
+        mTileset = gfx::CreateMaterialInstance(tilemap);
+
+        // the palette maps the palette index in the tile data to the
+        // tile index in the tilemap texture.
+        const std::uint16_t palette_tile_indices[] = {
+            3, 14, 13, 0, 12, 10, 1, 9, 4
+        };
+        mPalette = std::make_shared<gfx::TilePalette>("tile-batch-test-palette");
+        for (unsigned i=0; i<std::size(palette_tile_indices); ++i)
+            mPalette->SetTileIndex(i, palette_tile_indices[i]);
+
+        // the tile data has the palette indices. 0xff means no tile (hole).
+        const std::uint8_t N = 0xff;
+        const std::uint8_t tile_data[] = {
+            0, 1, 2, 3, 4, 5,
+            6, 7, 8, N, 0, 1,
+            2, N, N, 3, 4, N,
+            5, 6, 7, 8, 0, 1
+        };
+        auto tiles = std::make_shared<gfx::TileBuffer>();
+        tiles->SetTileData(gfx::TileBatchTileFormat::Render, kCols, kRows, tile_data);
+
+        mTileBatch = std::make_unique<gfx::TileBatch>(tiles, mPalette, "tile-batch-test");
+    }
+    void Render(gfx::Painter& painter) override
+    {
+        // the tile batch is a single quad that covers all the tiles.
+        gfx::Transform transform;
+        transform.Resize(kCols * kTileSize, kRows * kTileSize);
+        transform.MoveTo((1024.0f - kCols * kTileSize) * 0.5f,
+                         (768.0f - kRows * kTileSize) * 0.5f);
+        painter.Draw(*mTileBatch, transform, *mTileset);
+    }
+    std::string GetName() const override
+    {
+        return "TileBatchTest";
+    }
+    bool DoesUpdate() const override
+    {
+        return false;
+    }
+
+private:
+    static constexpr unsigned kCols = 6;
+    static constexpr unsigned kRows = 4;
+    static constexpr float kTileSize = 128.0f;
+    std::unique_ptr<gfx::Material> mTileset;
+    std::shared_ptr<gfx::TilePalette> mPalette;
+    std::unique_ptr<gfx::TileBatch> mTileBatch;
 };
 
 class StencilCoverTest : public GraphicsTest
@@ -4782,6 +4856,9 @@ int main(int argc, char* argv[])
         tests.emplace_back(new PolygonInstanceTest);
         tests.emplace_back(new ParticleInstanceTest);
         // under ES3 because we require uniform buffers
+
+        // under ES3 because we require integer textures and uniform buffers
+        tests.emplace_back(new TileBatchTest);
 
         tests.emplace_back(new BasicLight3DTest);
         tests.emplace_back(new BasicLight3DTest(glm::vec3{-1.0f, -1.0f, 0.0f}));

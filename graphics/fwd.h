@@ -48,6 +48,8 @@ namespace gfx
     class TextureMap;
     class TexturePacker;
     class TextureSource;
+    class TileBatch;
+    class TilePalette;
     class VertexBuffer;
     class VertexStream;
 

@@ -27,6 +27,7 @@
 #include "graphics/device_algo.h"
 #include "graphics/color4f.h"
 #include "graphics/device.h"
+#include "graphics/tilepalette.h"
 #include "graphics/program.h"
 #include "graphics/texture.h"
 #include "graphics/shader.h"
@@ -2831,6 +2832,58 @@ void main() {
     }
 }
 
+void unit_test_tile_palette_buffer()
+{
+    TEST_CASE(test::Type::Feature)
+
+    auto dev = CreateDevice();
+
+    gfx::TilePalette palette("palette");
+    palette.SetTileIndex(0, 10);
+    palette.SetTileIndex(1, 0xabcd);
+    palette.SetTileIndex(255, 300);
+    TEST_REQUIRE(palette.GetTileIndex(0) == 10);
+    TEST_REQUIRE(palette.GetTileIndex(1) == 0xabcd);
+    TEST_REQUIRE(palette.GetTileIndex(2) == 0);
+    TEST_REQUIRE(palette.GetTileIndex(255) == 300);
+
+    // the buffer is created on first use.
+    TEST_REQUIRE(dev->FindUniformBuffer("palette") == nullptr);
+    auto buffer = palette.GetBuffer(*dev, true);
+    TEST_REQUIRE(buffer);
+    TEST_REQUIRE(buffer->GetByteSize() == 512);
+    TEST_REQUIRE(dev->FindUniformBuffer("palette") == buffer);
+
+    // asking again gives the same buffer.
+    const auto hash = buffer->GetContentHash();
+    TEST_REQUIRE(palette.GetBuffer(*dev, true) == buffer);
+    TEST_REQUIRE(buffer->GetContentHash() == hash);
+
+    // setting the same value (and keeping the content hash) doesn't re-upload
+    palette.SetTileIndex(0, 10);
+    TEST_REQUIRE(palette.GetBuffer(*dev, true) == buffer);
+    TEST_REQUIRE(buffer->GetContentHash() == hash);
+
+    // the owner of the palette tracks changes with the content hash. changing
+    // the hash in editing mode gets the same buffer re-uploaded.
+    palette.SetTileIndex(0, 11);
+    palette.SetContentHash(hash + 1);
+    TEST_REQUIRE(palette.GetBuffer(*dev, true) == buffer);
+    TEST_REQUIRE(buffer->GetContentHash() == hash + 1);
+
+    // outside of editing mode the palette is not uploaded again.
+    palette.SetTileIndex(0, 12);
+    palette.SetContentHash(hash + 2);
+    TEST_REQUIRE(palette.GetBuffer(*dev, false) == buffer);
+    TEST_REQUIRE(buffer->GetContentHash() == hash + 1);
+
+    // if the buffer is gone it's created again.
+    buffer.reset();
+    dev->DeleteUniformBuffers();
+    TEST_REQUIRE(dev->FindUniformBuffer("palette") == nullptr);
+    TEST_REQUIRE(palette.GetBuffer(*dev, true));
+}
+
 void unit_test_uniform_buffer_array()
 {
     TEST_CASE(test::Type::Feature)
@@ -3644,6 +3697,7 @@ int test_main(int argc, char* argv[])
         unit_test_uniform_buffer();
         unit_test_uniform_buffer_array();
         unit_test_uniform_buffer_object();
+        unit_test_tile_palette_buffer();
         unit_test_data_texture();
         unit_test_clean_uniform_buffers();
 

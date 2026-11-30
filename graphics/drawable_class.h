@@ -65,6 +65,7 @@ namespace gfx
             ParticleEngine,
             Polygon,
             TileBillboard,
+            TileBatch,
             LineBatch2D,
             LineBatch3D,
             SimpleShape,

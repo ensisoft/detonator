@@ -365,6 +365,19 @@ ShaderSource MaterialClass::GetShader(const State& state, const Device& device) 
             source.AddPreprocessorDefinition("GRADIENT_TYPE_RADIAL", static_cast<unsigned>(GradientType::Radial));
             source.AddPreprocessorDefinition("GRADIENT_TYPE_CONICAL", static_cast<unsigned>(GradientType::Conical));
         }
+        else if (mType == Type::Tilemap)
+        {
+            source.AddPreprocessorDefinition("TILE_DATA_FORMAT_RENDER", static_cast<unsigned>(TileBatchTileFormat::Render));
+            source.AddPreprocessorDefinition("TILE_DATA_FORMAT_RENDER_DATA_UINT4", static_cast<unsigned>(TileBatchTileFormat::Render_Data_UInt4));
+            source.AddPreprocessorDefinition("TILE_DATA_FORMAT_RENDER_DATA_SINT4", static_cast<unsigned>(TileBatchTileFormat::Render_Data_SInt4));
+            source.AddPreprocessorDefinition("TILE_DATA_FORMAT_RENDER_DATA_UINT8", static_cast<unsigned>(TileBatchTileFormat::Render_Data_UInt8));
+            source.AddPreprocessorDefinition("TILE_DATA_FORMAT_RENDER_DATA_SINT8",  static_cast<unsigned>(TileBatchTileFormat::Render_Data_SInt8));
+            source.AddPreprocessorDefinition("TILE_DATA_FORMAT_RENDER_DATA_UINT24", static_cast<unsigned>(TileBatchTileFormat::Render_Data_UInt24));
+            source.AddPreprocessorDefinition("TILE_DATA_FORMAT_RENDER_DATA_SINT24", static_cast<unsigned>(TileBatchTileFormat::Render_Data_SInt24));
+            // the palette index that means "no tile" depends on how many bits the format has for the palette index.
+            source.AddPreprocessorDefinition("TILE_MAX_PALETTE_INDEX_4BIT", GetMaxPaletteIndex(TileBatchTileFormat::Render_Data_UInt4));
+            source.AddPreprocessorDefinition("TILE_MAX_PALETTE_INDEX_8BIT", GetMaxPaletteIndex(TileBatchTileFormat::Render));
+        }
     }
 
     if (state.draw_primitive == DrawPrimitive::Triangles)
@@ -379,6 +392,8 @@ ShaderSource MaterialClass::GetShader(const State& state, const Device& device) 
         source.AddPreprocessorDefinition("GEOMETRY_IS_PARTICLES");
     else if (state.draw_category == DrawCategory::TileBillboard)
         source.AddPreprocessorDefinition("GEOMETRY_IS_TILE_BILLBOARD");
+    else if (state.draw_category == DrawCategory::TileBatch)
+        source.AddPreprocessorDefinition("GEOMETRY_IS_TILE_BATCH");
     else if (state.draw_category == DrawCategory::Basic)
         source.AddPreprocessorDefinition("GEOMETRY_IS_BASIC");
     else BUG("Bug on draw category");

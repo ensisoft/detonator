@@ -402,6 +402,8 @@ set(ENGINE_SRC
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/texture_text_buffer_source.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/texture_texture_source.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/tilebillboard.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../graphics/tilebatch.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../graphics/tilepalette.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/utility.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/vertex.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../graphics/vertex_buffer.cpp

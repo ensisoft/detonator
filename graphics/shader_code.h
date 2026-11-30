@@ -29,6 +29,7 @@ extern const char* vertex_2d_effect;
 extern const char* vertex_2d_particle;
 extern const char* vertex_2d_point_tile;
 extern const char* vertex_2d_quad_tile;
+extern const char* vertex_2d_tilebatch;
 
 // uber shader program shader core both vertex+fragment
 extern const char* vertex_main_generic;

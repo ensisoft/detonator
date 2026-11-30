@@ -20,6 +20,7 @@
 
 #include <cstdint>
 
+#include "base/assert.h"
 #include "device/enum.h"
 
 namespace gfx
@@ -93,6 +94,87 @@ namespace gfx
         EnablePerceptual3DOverride = 0x4
     };
 
+    // The format of the per tile data. Each format corresponds to one of
+    // the renderable tile types in the tilemap and the memory layout of
+    // the tile type is the memory layout of the texel in the data texture.
+    // The texel is always read as unsigned integer from the texture. The
+    // sign extension for the signed data values is done by the shader.
+    // Packed values are little endian,  i.e. the palette index
+    // is the lowest 4/8 bits of the texel.
+    enum class TileBatchTileFormat : uint32_t {
+        // Palette index only.
+        // 8bit palette index.                                  (R8UI)
+        Render,
+        // 4bit palette index + 4bit unsigned/signed data.      (R8UI)
+        Render_Data_UInt4,
+        Render_Data_SInt4,
+        // 8bit palette index + 8bit unsigned/signed data.      (RG8UI)
+        Render_Data_UInt8,
+        Render_Data_SInt8,
+        // 8bit palette index + 24bit unsigned/signed data.     (RGBA8UI)
+        Render_Data_UInt24,
+        Render_Data_SInt24
+    };
+
+    constexpr unsigned GetBytesPerTile(TileBatchTileFormat format) noexcept
+    {
+        switch (format)
+        {
+            case TileBatchTileFormat::Render:
+            case TileBatchTileFormat::Render_Data_UInt4:
+            case TileBatchTileFormat::Render_Data_SInt4:
+                return 1;
+            case TileBatchTileFormat::Render_Data_UInt8:
+            case TileBatchTileFormat::Render_Data_SInt8:
+                return 2;
+            case TileBatchTileFormat::Render_Data_UInt24:
+            case TileBatchTileFormat::Render_Data_SInt24:
+                return 4;
+        }
+        return 0;
+    }
+
+    // The maximum palette index that can be stored in the tile data. This is
+    // also the value that means "no tile" (a hole). The value depends on how
+    // many bits the format has for the palette index. The values must match
+    // the maximum palette index of the corresponding tilemap layer type.
+    constexpr unsigned GetMaxPaletteIndex(TileBatchTileFormat format) noexcept
+    {
+        switch (format)
+        {
+            case TileBatchTileFormat::Render_Data_UInt4:
+            case TileBatchTileFormat::Render_Data_SInt4:
+                return 0xf;
+            case TileBatchTileFormat::Render:
+            case TileBatchTileFormat::Render_Data_UInt8:
+            case TileBatchTileFormat::Render_Data_SInt8:
+            case TileBatchTileFormat::Render_Data_UInt24:
+            case TileBatchTileFormat::Render_Data_SInt24:
+                return 0xff;
+        }
+        return 0;
+    }
+
+    constexpr TextureFormat GetTextureFormat(TileBatchTileFormat format) noexcept
+    {
+        switch (format)
+        {
+            case TileBatchTileFormat::Render:
+            case TileBatchTileFormat::Render_Data_UInt4:
+            case TileBatchTileFormat::Render_Data_SInt4:
+                return TextureFormat::R8UI;
+            case TileBatchTileFormat::Render_Data_UInt8:
+            case TileBatchTileFormat::Render_Data_SInt8:
+                return TextureFormat::RG8UI;
+            case TileBatchTileFormat::Render_Data_UInt24:
+            case TileBatchTileFormat::Render_Data_SInt24:
+                return TextureFormat::RGBA8UI;
+        }
+        BUG("Missing tile batch tile format to  texture format mapping.");
+        return TextureFormat::R8UI;
+    }
+
+
     enum class BasicLightType : int32_t {
         Ambient,
         Directional,
@@ -149,7 +231,8 @@ namespace gfx
     //----------------------------------------------------------
     // Basic                                  *     *       *
     // Particles        *                           *       *
-    // TileBatch                     *        *     *
+    // TileBillboard                 *        *     *
+    // TileBatch                     *        *
     //
     // In other words if we're for example rendering particles
     // then the material can expect there to be per particle data
@@ -170,8 +253,11 @@ namespace gfx
         Basic,
         // Particles with per particle data.
         Particles,
-        // Tiles with per tile data.
-        TileBillboard
+        // Tiles with per tile data in the vertex data.
+        TileBillboard,
+        // Tiles with per tile data in a data texture. The geometry is
+        // a single quad that covers all the tiles.
+        TileBatch
     };
 
     enum class UniformType {
@@ -250,6 +336,7 @@ namespace gfx
         // elements that are closest to the pixel.
         Linear
     };
+
 
 
 } // namespace

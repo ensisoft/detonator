@@ -341,6 +341,8 @@ add_library(GfxLib
     graphics/texture_text_buffer_source.cpp
     graphics/texture_texture_source.cpp
     graphics/tilebillboard.cpp
+    graphics/tilebatch.cpp
+    graphics/tilepalette.cpp
     graphics/utility.cpp
     graphics/vertex.cpp
     graphics/vertex_buffer.cpp
