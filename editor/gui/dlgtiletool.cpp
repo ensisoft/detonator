@@ -702,7 +702,7 @@ void DlgTileTool::UpdatePaletteList()
             continue;
 
         QString text = app::toString("#%1", palette_index);
-        if (palette_type == game::TilemapPaletteType::Tilemap)
+        if (game::IsTilemapPalette(palette_type))
         {
             text = app::toString("#%1 (Tile %2)", palette_index, mLayer->GetPaletteMaterialTileIndex(palette_index));
         }

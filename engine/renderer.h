@@ -335,6 +335,24 @@ namespace engine
                                               std::uint16_t layer_index,
                                               bool use_batching);
 
+        template<typename LayerType>
+        void PrepareMapRenderLayerBillboardDrawPackets(const game::Tilemap& map,
+                                                       const game::TilemapLayer& layer,
+                                                       const game::URect& visible_region,
+                                                       const FrameSettings& settings,
+                                                       std::vector<DrawPacket>& packets,
+                                                       std::uint16_t layer_index,
+                                                       bool use_batching);
+
+        template<typename LayerType>
+        void PrepareMapRenderLayerTileBatchDrawPackets(const game::Tilemap& map,
+                                                       const game::TilemapLayer& layer,
+                                                       const game::URect& visible_region,
+                                                       const FrameSettings& settings,
+                                                       std::vector<DrawPacket>& packets,
+                                                       std::uint16_t layer_index,
+                                                       bool use_batching);
+
         void SortTilePackets(std::vector<DrawPacket>& packets) const;
 
         void ComputeTileCoordinates(const game::Tilemap& map,
@@ -344,6 +362,8 @@ namespace engine
         std::shared_ptr<const gfx::Material> GetTileMaterial(const game::Tilemap& map,
                                                              std::uint16_t layer_index,
                                                              std::uint16_t material_index);
+
+        std::shared_ptr<const gfx::TilePalette> GetPackedTileLayerPalette(const game::TilemapLayer& layer);
     private:
         const ClassLibrary* mClassLib = nullptr;
         std::string mRendererName;
@@ -370,11 +390,11 @@ namespace engine
             float world_rotation = 0.0f;
         };
 
-        struct TilemapLayerPaletteEntry {
+        struct MultiMaterialTilemapLayerPaletteEntry {
             std::string material_id;
             std::shared_ptr<gfx::Material> material;
         };
-        using TilemapLayerPalette = std::vector<TilemapLayerPaletteEntry>;
+        using MultiMaterialTilemapLayerPalette = std::vector<MultiMaterialTilemapLayerPaletteEntry>;
 
         std::mutex mRendererLock;
         std::unordered_map<std::string, PaintNode> mPaintNodes;
@@ -393,9 +413,12 @@ namespace engine
         std::unordered_map<std::string,
             std::shared_ptr<gfx::Material>> mTilemapMaterials;
 
+        std::unordered_map<std::string,
+           std::shared_ptr<gfx::TilePalette>> mPackedTilemapLayerPalettes;
+
         // Per tilemap layer material palette with material instances
         // per each palette entry.
-        std::vector<TilemapLayerPalette> mTilemapPalette;
+        std::vector<MultiMaterialTilemapLayerPalette> mMultiMaterialTilemapLayerPalette;
 
 #if !defined(DETONATOR_ENGINE_BUILD)
         SceneProjection mProjection = SceneProjection::AxisAlignedOrthographic;

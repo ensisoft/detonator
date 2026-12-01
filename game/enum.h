@@ -20,6 +20,8 @@
 
 #include <cstdint>
 
+#include "base/assert.h"
+
 namespace game {
 
     enum class CurveType {
@@ -44,11 +46,30 @@ namespace game {
     enum class TilemapPaletteType {
         // The palette is based on a tilemap and each palette entry
         // refers to a specific tilemap index in a single tilemap material.
+        // Packed tilemap uses a more efficient rendering path such that
+        // less geometries are drawn and instead the tile data is packed
+        // into GPU buffer(s). The limitations however are that individual
+        // tile drawable shapes and occlusion sorting cannot be used.
+        PackedTilemap,
+        // The palette is based on a tilemap and each palette entry
+        // refers to a specific tilemap index in a single tilemap material.
         Tilemap,
         // The palette is based on multiple materials and each palette
         // entry can refer to any material.
         MultiMaterial
     };
+
+    constexpr bool IsTilemapPalette(TilemapPaletteType type) noexcept
+    {
+        if (type == TilemapPaletteType::Tilemap)
+            return true;
+        else if (type == TilemapPaletteType::PackedTilemap)
+            return true;
+        else if (type == TilemapPaletteType::MultiMaterial)
+            return false;
+        else BUG("Missing tilemap palette type.");
+        return false;
+    }
 
     enum class TilemapLayerType {
         Render,

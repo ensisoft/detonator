@@ -379,9 +379,11 @@ std::string TranslateEnum(TilemapPaletteType palette)
 {
     using P = game::TilemapLayerClass::PaletteType;
     if (palette == P::Tilemap)
-        return "Single Tilemap Material";
+        return "Tilemap Material with Tile Occlusion and Shape";
+    else if (palette == P::PackedTilemap)
+        return "Tilemap Material without Tile Occlusion or Shape";
     else if (palette == P::MultiMaterial)
-        return "Multiple Materials";
+        return "Independent Materials with Tile Occlusion and Shape";
     else BUG("Missing translation");
     return "???";
 }

@@ -254,7 +254,7 @@ namespace game
         std::string GetEffectiveMaterialId(size_t palette_index) const
         {
             const auto type = GetPaletteType();
-            if (type == PaletteType::Tilemap)
+            if (game::IsTilemapPalette(type))
                 return GetTilemapMaterialId();
             else if (type == PaletteType::MultiMaterial)
                 return GetPaletteMaterialId(palette_index);

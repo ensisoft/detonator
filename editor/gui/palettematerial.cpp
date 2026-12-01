@@ -58,7 +58,7 @@ void PaletteMaterial::ClearValues()
     SetValue(mUI.cmbDrawable, -1);
     SetValue(mUI.cmbOcclusion, -1);
     SetPlaceholderText(mUI.cmbDrawable, "");
-    SetPlaceholderText(mUI.cmbMaterial, mPaletteType == game::TilemapPaletteType::Tilemap
+    SetPlaceholderText(mUI.cmbMaterial, game::IsTilemapPalette(mPaletteType)
         ? "Select Tile to Start"
         : "Select Material to Start");
     // the entry is created by selecting the material/tile. Until
@@ -83,7 +83,7 @@ void PaletteMaterial::SetMultiMaterialEntry(const app::AnyString& material_id, c
 
 void PaletteMaterial::SetTilemapEntry(const app::AnyString& drawable_id, uint16_t tile_index, game::TileOcclusion occlusion)
 {
-    ASSERT(mPaletteType == game::TilemapPaletteType::Tilemap);
+    ASSERT(game::IsTilemapPalette(mPaletteType));
     SetValue(mUI.cmbDrawable, ListItemId(drawable_id));
     SetValue(mUI.cmbOcclusion, occlusion);
     SetPlaceholderText(mUI.cmbDrawable, "Builtin Tile Shape");
@@ -125,20 +125,20 @@ void PaletteMaterial::UseComboModel(QAbstractItemModel* model)
 
 void PaletteMaterial::UpdateComboModel()
 {
-    if (mPaletteType == game::TilemapPaletteType::Tilemap)
+    if (game::IsTilemapPalette(mPaletteType))
     {
         UseComboModel(mTileModel ? mTileModel.data() : mNoTilesModel);
         mUI.cmbMaterial->setIconSize(QSize(32, 32));
         mUI.cmbMaterial->setToolTip("Tile from the tilemap material");
         mUI.btnSelectMaterial->setToolTip("Select tile at palette index");
     }
-    else
+    else if (mPaletteType == game::TilemapPaletteType::MultiMaterial)
     {
         UseComboModel(mMaterialModel);
         mUI.cmbMaterial->setIconSize(QSize());
         mUI.cmbMaterial->setToolTip("Material that is set on the tile");
         mUI.btnSelectMaterial->setToolTip("Select material at palette index");
-    }
+    } else BUG("Missing palette type handling.");
 }
 
 void PaletteMaterial::UpdateMaterialList(const ResourceList& list)
@@ -182,21 +182,30 @@ void PaletteMaterial::ClearPreview()
 
 void PaletteMaterial::SetPaletteType(game::TilemapPaletteType palette)
 {
-    if (palette ==game::TilemapPaletteType::Tilemap)
+    if (palette == game::TilemapPaletteType::Tilemap)
     {
         SetVisible(mUI.cmbDrawable, true);
         SetVisible(mUI.cmbMaterial, true);
+        SetVisible(mUI.cmbOcclusion, true);
+        SetVisible(mUI.btnSelectMaterial, true);
+    }
+    else if (palette == game::TilemapPaletteType::PackedTilemap)
+    {
+        SetVisible(mUI.cmbDrawable, false);
+        SetVisible(mUI.cmbMaterial, true);
+        SetVisible(mUI.cmbOcclusion, false);
         SetVisible(mUI.btnSelectMaterial, true);
     }
     else if (palette == game::TilemapPaletteType::MultiMaterial)
     {
         SetVisible(mUI.cmbDrawable, true);
         SetVisible(mUI.cmbMaterial, true);
+        SetVisible(mUI.cmbOcclusion, true);
         SetVisible(mUI.btnSelectMaterial, true);
     }
     // the preview shows a tile when in tilemap mode. Clear it when leaving
     // the mode, the owner will then refresh the previews as needed.
-    if (mPaletteType == game::TilemapPaletteType::Tilemap && palette != mPaletteType)
+    if (game::IsTilemapPalette(mPaletteType) && !game::IsTilemapPalette(palette))
         ClearPreview();
 
     mPaletteType = palette;
@@ -206,7 +215,7 @@ void PaletteMaterial::SetPaletteType(game::TilemapPaletteType palette)
 void PaletteMaterial::on_btnSelectMaterial_clicked()
 {
     // in tilemap mode the button selects a tile from the tilemap material
-    if (mPaletteType == game::TilemapPaletteType::Tilemap)
+    if (game::IsTilemapPalette(mPaletteType))
     {
         const auto tilemap = mWorkspace->FindMaterialClassById(mTilemapMaterialId);
         if (!tilemap)

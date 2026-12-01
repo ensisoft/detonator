@@ -38,6 +38,7 @@
 #include "graphics/material_class_api.h"
 #include "graphics/material_uniform.h"
 #include "graphics/tilebillboard.h"
+#include "graphics/tilebatch.h"
 #include "editor/app/format.h"
 #include "editor/app/eventlog.h"
 #include "editor/app/workspace.h"
@@ -1893,7 +1894,7 @@ void TilemapWidget::UpdateTilePaletteList()
             continue;
 
         QString text = app::toString("#%1", palette_index);
-        if (palette_type == game::TilemapPaletteType::Tilemap)
+        if (game::IsTilemapPalette(palette_type))
         {
             text = app::toString("#%1 (Tile %2)", palette_index, layer->GetPaletteMaterialTileIndex(palette_index));
         }
@@ -1903,6 +1904,7 @@ void TilemapWidget::UpdateTilePaletteList()
             if (const auto material = mState.workspace->FindMaterialClassById(material_id))
                 text = app::toString("#%1 (%2)", palette_index, material->GetName());
         }
+        else BUG("Missing tilemap palette type handling.");
         mUI.tilePaletteIndex->addItem(text, palette_index);
     }
 }
@@ -2007,7 +2009,7 @@ void TilemapWidget::SelectSelectedTileMaterial()
             ASSERT(layer->SetTilePaletteIndex(palette_index, tile.y, tile.x));
         }
     }
-    else if (palette_type == game::TilemapLayer::PaletteType::Tilemap)
+    else if (game::IsTilemapPalette(palette_type))
     {
         const auto& materialId = layer->GetTilemapMaterialId();
         const auto tilemap = mState.workspace->FindMaterialClassById(materialId);
@@ -2367,7 +2369,7 @@ void TilemapWidget::PaletteMaterialChanged(const PaletteMaterial* widget)
                     layer->GetPaletteOcclusion(palette_index));
             }
         }
-        else if (palette_type == game::TilemapPaletteType::Tilemap)
+        else if (game::IsTilemapPalette(palette_type))
         {
             layer->SetPaletteDrawableId(widget->GetDrawableId(), palette_index);
             layer->SetPaletteOcclusion(widget->GetOcclusion(), palette_index);
@@ -2384,7 +2386,7 @@ void TilemapWidget::PaletteMaterialChanged(const PaletteMaterial* widget)
                     layer->GetPaletteMaterialTileIndex(palette_index),
                     layer->GetPaletteOcclusion(palette_index));
             }
-        }
+        } else BUG("Missing tilemap palette type handling.");
 
         UpdateLayerPaletteUsage();
         RefreshPreviews(false);
@@ -2531,7 +2533,7 @@ void TilemapWidget::DisplayLayerProperties()
         if (layer->HasRenderComponent())
         {
             const auto palette_type = layer->GetPaletteType();
-            if (palette_type == game::TilemapLayerClass::PaletteType::Tilemap)
+            if (game::IsTilemapPalette(palette_type))
             {
                 SetEnabled(mUI.cmbTilemap, true);
                 SetList(mUI.cmbTilemap, mState.workspace->ListTilemapMaterials());
@@ -2647,7 +2649,7 @@ void TilemapWidget::UpdateLayerPalette()
     const auto palette_type = layer->GetPaletteType();
 
     // the widgets need the tiles in order to be able to select a tile.
-    if (palette_type == game::TilemapPaletteType::Tilemap)
+    if (game::IsTilemapPalette(palette_type))
         UpdateTileModel(false);
 
     for (unsigned palette_index = 0; palette_index < palette_max; ++palette_index)
@@ -2664,7 +2666,7 @@ void TilemapWidget::UpdateLayerPalette()
             widget->ClearValues();
             widget->ClearPreview();
         }
-        else if (palette_type == game::TilemapLayerClass::PaletteType::Tilemap)
+        else if (game::IsTilemapPalette(palette_type))
         {
             widget->SetTilemapMaterialId(tilemap_material_id);
             widget->SetTilemapEntry(
@@ -2744,7 +2746,7 @@ void TilemapWidget::PaintScene(gfx::Painter& painter, double sec)
 
             const auto palette_type = layer.GetPaletteType();
 
-            if (palette_type == game::TilemapPaletteType::Tilemap)
+            if (game::IsTilemapPalette(palette_type))
             {
                 const auto materialId = layer.GetTilemapMaterialId();
                 if (materialId.empty())
@@ -2908,12 +2910,89 @@ void TilemapWidget::PaintScene(gfx::Painter& painter, double sec)
                 }
             }
 
+            // The selection of tile billboards is visualized by changing the tile material
+            // in the packet filter (InspectPacket). A packed tilemap layer is rasterized with
+            // a tile batch (a single quad) which can't be inspected per tile. Instead, overdraw
+            // the selected tiles separately as tile billboards with a modified base color.
+            void DrawPackedLayerSelection(const engine::DrawPacket& packet, gfx::Painter& painter) const
+            {
+                if (packet.domain != engine::DrawPacket::Domain::Scene)
+                    return;
+                if (packet.map_layer != mState.map->FindLayerIndex(mLayer))
+                    return;
+
+                const auto& selection = mState.selection;
+                TileSelection temp;
+                if (const auto* select_tool = dynamic_cast<const TileSelectTool*>(mCurrentTool))
+                    temp = select_tool->GetSelection();
+                if (selection.IsEmpty() && temp.IsEmpty())
+                    return;
+                if (mLayer->GetClass().GetResolution() != selection.GetResolution())
+                    return;
+
+                const auto& klass = mLayer->GetClass();
+                const auto tile_scaler = mLayer->GetTileSizeScaler();
+                const auto layer_tile_width  = mState.klass->GetTileWidth() * tile_scaler;
+                const auto layer_tile_height = mState.klass->GetTileHeight() * tile_scaler;
+                const auto layer_tile_depth  = mState.klass->GetTileDepth() * tile_scaler;
+
+                gfx::TileBillboard tiles;
+                tiles.SetTileWorldSize(glm::vec3{layer_tile_width, layer_tile_height, layer_tile_depth});
+                tiles.SetTileRenderWidth(layer_tile_width * mState.klass->GetTileRenderWidthScale());
+                tiles.SetTileRenderHeight(layer_tile_height * mState.klass->GetTileRenderHeightScale());
+                tiles.SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
+                // tile batch is only used when the map is axis aligned.
+                tiles.SetProjection(gfx::TileBillboard::Projection::AxisAligned);
+
+                const auto add_tiles = [&](const TileSelection& tile_selection) {
+                    for (unsigned i=0; i<tile_selection.GetTileCount(); ++i)
+                    {
+                        const auto& selected = tile_selection.GetTile(i);
+                        uint8_t palette_index = 0;
+                        if (!mLayer->GetTilePaletteIndex(&palette_index, selected.y, selected.x))
+                            continue;
+                        // holes and missing palette entries don't have anything to highlight.
+                        if (palette_index == mLayer->GetMaxPaletteIndex() || !klass.HasPaletteIndex(palette_index))
+                            continue;
+
+                        gfx::TileBillboard::Tile tile;
+                        tile.pos.x  = static_cast<float>(selected.x);
+                        tile.pos.y  = static_cast<float>(selected.y);
+                        tile.pos.z  = static_cast<float>(klass.GetDepth());
+                        tile.data.x = static_cast<float>(klass.GetPaletteMaterialTileIndex(palette_index));
+                        tile.data.y = 0.0f;
+                        tiles.AddTile(tile);
+                    }
+                };
+                add_tiles(selection);
+                add_tiles(temp);
+                if (!tiles.GetNumTiles())
+                    return;
+
+                auto material = packet.material->Clone();
+                material->SetUniform<gfx::kBaseColor>(gfx::Color::HotPink);
+
+                // with an axis aligned map the map and scene spaces are the same.
+                painter.Draw(tiles, glm::mat4(1.0f), *material);
+            }
+
             void EndDrawPacket(const RenderSettings& settings, const GPUResources& gpu, const engine::DrawPacket& packet, gfx::Painter& painter) override
             {
-                if (!mState.selection.HasSelection() || !mLayer)
+                if (!mLayer)
+                    return;
+
+                if (dynamic_cast<const gfx::TileBatch*>(packet.drawable.get()))
+                {
+                    DrawPackedLayerSelection(packet, painter);
+                    return;
+                }
+
+                if (!mState.selection.HasSelection())
                     return;
 
                 const auto* batch = dynamic_cast<const gfx::TileBillboard*>(packet.drawable.get());
+                if (!batch)
+                    return;
 
                 const auto layer_index = mState.map->FindLayerIndex(mLayer);
                 if (packet.map_layer != layer_index)
@@ -2976,7 +3055,13 @@ void TilemapWidget::PaintScene(gfx::Painter& painter, double sec)
                 if (packet_layer->GetResolution() != selection.GetResolution())
                     return true;
 
+                // the selection is visualized per tile by changing the material of each
+                // tile billboard. Packed tilemap layers use a tile batch (a single quad
+                // for all tiles) which can't be inspected per tile.
                 const auto* tile_batch = dynamic_cast<const gfx::TileBillboard*>(packet.drawable.get());
+                if (!tile_batch)
+                    return true;
+
                 const auto layer_index = mState.map->FindLayerIndex(mLayer);
 
 
@@ -3765,7 +3850,7 @@ void TilemapWidget::ClearTileModel()
 void TilemapWidget::UpdateTileModel(bool force)
 {
     const auto* layer = GetCurrentLayer();
-    if (!layer || layer->GetPaletteType() != game::TilemapPaletteType::Tilemap)
+    if (!layer || !game::IsTilemapPalette(layer->GetPaletteType()))
         return;
 
     const std::string tilemap_id = layer->GetTilemapMaterialId();
@@ -3818,7 +3903,7 @@ void TilemapWidget::RefreshPreviews(bool force)
     if (const auto* layer = GetCurrentLayer())
     {
         const auto palette = layer->GetPaletteType();
-        if (palette == game::TilemapPaletteType::Tilemap)
+        if (game::IsTilemapPalette(palette))
         {
             UpdateTileModel(force);
 

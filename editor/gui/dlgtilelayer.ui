@@ -49,7 +49,7 @@
    <item>
     <widget class="QGroupBox" name="groupBox">
      <property name="title">
-      <string>Material palette</string>
+      <string>Layer palette</string>
      </property>
      <property name="flat">
       <bool>true</bool>

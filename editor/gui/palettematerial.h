@@ -83,7 +83,7 @@ namespace gui
         app::AnyString GetMaterialId() const
         {
             // in tilemap mode the combobox has tiles and not materials.
-            if (mPaletteType == game::TilemapPaletteType::Tilemap)
+            if (game::IsTilemapPalette(mPaletteType))
                 return app::AnyString();
             return GetItemId(mUI.cmbMaterial);
         }
@@ -107,13 +107,13 @@ namespace gui
         // type is tilemap and the palette entry exists.
         bool HasTileSelection() const
         {
-            return mPaletteType == game::TilemapPaletteType::Tilemap &&
+            return game::IsTilemapPalette(mPaletteType) &&
                    mUI.cmbMaterial->currentIndex() != -1;
         }
 
         unsigned GetTileIndex() const
         {
-            ASSERT(mPaletteType == game::TilemapPaletteType::Tilemap);
+            ASSERT(game::IsTilemapPalette(mPaletteType));
             const auto index = mUI.cmbMaterial->currentIndex();
             ASSERT(index != -1);
             return mUI.cmbMaterial->itemData(index, Qt::UserRole).toUInt();

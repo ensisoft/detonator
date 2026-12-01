@@ -37,6 +37,9 @@
 #include "graphics/particle_engine.h"
 #include "graphics/polygon_mesh.h"
 #include "graphics/tilebillboard.h"
+#include "graphics/tilepalette.h"
+#include "graphics/tilebatch.h"
+#include "graphics/tilebuffer.h"
 #include "graphics/debug_drawable.h"
 #include "graphics/effect_drawable.h"
 #include "graphics/text_material.h"
@@ -62,6 +65,66 @@
 #include "graphics/curve.h"
 
 using namespace game;
+
+namespace {
+// Pack the tile into the tile batch tile data format (see gfx::TileBatchTileFormat).
+// The data is little endian i.e. the palette index is in the lowest bits.
+template<typename TileType>
+constexpr gfx::TileBatchTileFormat GetTileBatchTileFormat() noexcept
+{
+    using Traits = game::detail::TilemapLayerTraits<TileType>;
+    constexpr auto type = Traits::LayerType;
+    if constexpr (type == game::TilemapLayerType::Render)
+        return gfx::TileBatchTileFormat::Render;
+    else if constexpr (type == game::TilemapLayerType::Render_DataUInt4)
+        return gfx::TileBatchTileFormat::Render_Data_UInt4;
+    else if constexpr (type == game::TilemapLayerType::Render_DataSInt4)
+        return gfx::TileBatchTileFormat::Render_Data_SInt4;
+    else if constexpr (type == game::TilemapLayerType::Render_DataUInt8)
+        return gfx::TileBatchTileFormat::Render_Data_UInt8;
+    else if constexpr (type == game::TilemapLayerType::Render_DataSInt8)
+        return gfx::TileBatchTileFormat::Render_Data_SInt8;
+    else if constexpr (type == game::TilemapLayerType::Render_DataUInt24)
+        return gfx::TileBatchTileFormat::Render_Data_UInt24;
+    else if constexpr (type == game::TilemapLayerType::Render_DataSInt24)
+        return gfx::TileBatchTileFormat::Render_Data_SInt24;
+    else static_assert(type == game::TilemapLayerType::Render, "Not a render layer tile type.");
+}
+
+// write the tile into dst. The number of bytes written is
+// gfx::GetBytesPerTile(GetTileBatchTileFormat<TileType>())
+template<typename TileType>
+void PackTileBatchTile(const TileType& tile, std::uint8_t* dst) noexcept
+{
+    using Traits = game::detail::TilemapLayerTraits<TileType>;
+    constexpr auto type = Traits::LayerType;
+    if constexpr (type == game::TilemapLayerType::Render)
+    {
+        dst[0] = tile.index;
+    }
+    else if constexpr (type == game::TilemapLayerType::Render_DataUInt4 ||
+                       type == game::TilemapLayerType::Render_DataSInt4)
+    {
+        dst[0] = static_cast<std::uint8_t>((tile.index & 0xf) | ((static_cast<std::uint8_t>(tile.data) & 0xf) << 4));
+    }
+    else if constexpr (type == game::TilemapLayerType::Render_DataUInt8 ||
+                       type == game::TilemapLayerType::Render_DataSInt8)
+    {
+        dst[0] = tile.index;
+        dst[1] = static_cast<std::uint8_t>(tile.data);
+    }
+    else if constexpr (type == game::TilemapLayerType::Render_DataUInt24 ||
+                       type == game::TilemapLayerType::Render_DataSInt24)
+    {
+        const auto data = static_cast<std::uint32_t>(static_cast<std::int32_t>(tile.data));
+        dst[0] = static_cast<std::uint8_t>(tile.index);
+        dst[1] = static_cast<std::uint8_t>(data & 0xff);
+        dst[2] = static_cast<std::uint8_t>((data >> 8) & 0xff);
+        dst[3] = static_cast<std::uint8_t>((data >> 16) & 0xff);
+    }
+    else static_assert(type == game::TilemapLayerType::Render, "Not a render layer tile type.");
+}
+} // namespace
 
 namespace engine
 {
@@ -820,7 +883,8 @@ void Renderer::ClearPaintState()
 {
     mPaintNodes.clear();
     mLightNodes.clear();
-    mTilemapPalette.clear();
+    mMultiMaterialTilemapLayerPalette.clear();
+    mPackedTilemapLayerPalettes.clear();
     mTilemapMaterials.clear();
 }
 
@@ -2172,13 +2236,13 @@ void Renderer::OffsetPacketLayers(std::vector<DrawPacket>& packets, std::vector<
 }
 
 template<typename LayerType>
-void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
-                                                const game::TilemapLayer& layer,
-                                                const game::URect& visible_region,
-                                                const FrameSettings& settings,
-                                                std::vector<DrawPacket>& packets,
-                                                std::uint16_t layer_index,
-                                                bool use_batching)
+void Renderer::PrepareMapRenderLayerBillboardDrawPackets(const game::Tilemap& map,
+                                                         const game::TilemapLayer& layer,
+                                                         const game::URect& visible_region,
+                                                         const FrameSettings& settings,
+                                                         std::vector<DrawPacket>& packets,
+                                                         std::uint16_t layer_index,
+                                                         bool use_batching)
 
 {
     using TileType = typename LayerType::TileType;
@@ -2284,6 +2348,125 @@ void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
             packets.push_back(std::move(packet));
         }
     }
+}
+
+template<typename LayerType>
+void Renderer::PrepareMapRenderLayerTileBatchDrawPackets(const game::Tilemap& map,
+                                                         const game::TilemapLayer& layer,
+                                                         const game::URect& visible_region,
+                                                         const FrameSettings& settings,
+                                                         std::vector<DrawPacket>& packets,
+                                                         std::uint16_t layer_index,
+                                                         bool use_batching)
+{
+    // The tile batch is a single quad that covers the visible tiles and it's
+    // only valid when the map is axis aligned.
+    ASSERT(layer.GetPaletteType() == game::TilemapLayer::PaletteType::PackedTilemap);
+    ASSERT(map.GetPerspective() == game::Tilemap::Perspective::AxisAligned);
+
+    using TileType = typename LayerType::TileType;
+    using LayerTraits = game::detail::TilemapLayerTraits<TileType>;
+
+    constexpr auto tile_format = GetTileBatchTileFormat<TileType>();
+    // the hole index in the tile data must be the same in the layer and in the shader.
+    static_assert(LayerTraits::MaxPaletteIndex == gfx::GetMaxPaletteIndex(tile_format));
+    constexpr auto bytes_per_tile = gfx::GetBytesPerTile(tile_format);
+
+    const auto* ptr = game::TilemapLayerCast<LayerType>(&layer);
+
+    // note: max_row, max_col are the (exclusive) end of the visible region.
+    const auto tile_row = visible_region.GetY();
+    const auto tile_col = visible_region.GetX();
+    const auto max_row  = visible_region.GetHeight();
+    const auto max_col  = visible_region.GetWidth();
+    if (max_row <= tile_row || max_col <= tile_col)
+        return;
+
+    const auto cols = max_col - tile_col;
+    const auto rows = max_row - tile_row;
+
+    const auto layer_tile_width_units  = map.GetTileWidth()  * layer.GetTileSizeScaler();
+    const auto layer_tile_height_units = map.GetTileHeight() * layer.GetTileSizeScaler();
+
+    const auto& camera = settings.camera;
+    const auto map_view = map.GetPerspective();
+    const auto& map_view_to_clip    = CreateProjectionMatrix(Projection::Orthographic, camera.viewport);
+    const auto& map_world_to_view   = CreateModelViewMatrix(map_view, camera.position, camera.scale,
+                                                            camera.rotation);
+    const auto& scene_view_to_clip  = CreateProjectionMatrix(Projection::Orthographic, camera.viewport);
+    const auto& scene_world_to_view = CreateModelViewMatrix(GameView::AxisAligned, camera.position, camera.scale,
+                                                            camera.rotation);
+    // this matrix will transform coordinates from map's coordinate space to
+    // scene coordinate space. (the scene world coordinate is a coordinate
+    // in the 3D rendering space)
+    const auto& from_map_to_scene = GetProjectionTransformMatrix(map_view_to_clip,
+                                                                 map_world_to_view,
+                                                                 scene_view_to_clip,
+                                                                 scene_world_to_view);
+
+    std::vector<std::uint8_t> tile_data(static_cast<std::size_t>(cols) * rows * bytes_per_tile);
+    auto* dst = tile_data.data();
+    for (unsigned row=tile_row; row<max_row; ++row)
+    {
+        for (unsigned col=tile_col; col<max_col; ++col)
+        {
+            PackTileBatchTile(ptr->GetTile(row, col), dst);
+            dst += bytes_per_tile;
+        }
+    }
+    auto tile_buffer = std::make_shared<gfx::TileBuffer>();
+    tile_buffer->SetTileData(tile_format, cols, rows, std::move(tile_data));
+
+    auto tile_batch = std::make_shared<gfx::TileBatch>(std::move(tile_buffer),
+        GetPackedTileLayerPalette(layer), "tilebatch/" + layer.GetClassId());
+    // todo: check layer flags for whether the layer is marked as static (no runtime changes)
+    // if its static then it never updates (except in editor)
+    tile_batch->SetUploadPolicy(gfx::TileBatch::UploadPolicy::Never);
+
+    // the batch is a unit quad. Scale it to cover all the visible tiles and move
+    // it to where the first visible tile is in the map. Then transform from the
+    // map to the scene.
+    gfx::Transform transform(from_map_to_scene);
+    transform.Push();
+      transform.Resize(cols * layer_tile_width_units, rows * layer_tile_height_units);
+      transform.MoveTo(tile_col * layer_tile_width_units, tile_row * layer_tile_height_units);
+
+    DrawPacket packet;
+    packet.source       = DrawPacket::Source::Map;
+    packet.domain       = DrawPacket::Domain::Scene;
+    packet.projection   = DrawPacket::Projection::Orthographic;
+    packet.pass         = DrawPacket::RenderPass::DrawColor;
+    packet.drawable     = std::move(tile_batch);
+    packet.material     = GetTileMaterial(map, layer_index, 0);
+    packet.transform    = transform;
+    packet.map_row      = tile_row;
+    packet.map_col      = tile_col;
+    packet.map_layer    = layer.GetClass().GetLayer();
+    packet.render_layer = map.GetRenderLayer();
+    packet.packet_index = 0;
+    packet.map_occlusion_sort_key = static_cast<uint8_t>(game::TileOcclusion::None);
+    packets.push_back(std::move(packet));
+}
+
+// Packed tilemap layers are rasterized with a tile batch when the map is axis aligned
+// and the tiles are rendered in their original size. The tile batch is a single quad so
+// it can't draw tiles in a different size than the tile grid pitch (the render scale).
+// Otherwise (and for all the other layers) the tiles are drawn as billboards.
+template<typename LayerType>
+void Renderer::PrepareMapRenderLayerDrawPackets(const game::Tilemap& map,
+                                                const game::TilemapLayer& layer,
+                                                const game::URect& visible_region,
+                                                const FrameSettings& settings,
+                                                std::vector<DrawPacket>& packets,
+                                                std::uint16_t layer_index,
+                                                bool use_batching)
+{
+    if (layer.GetPaletteType() == game::TilemapLayer::PaletteType::PackedTilemap &&
+        map.GetPerspective() == game::Tilemap::Perspective::AxisAligned &&
+        math::equals(map->GetTileRenderWidthScale(), 1.0f) &&
+        math::equals(map->GetTileRenderHeightScale(), 1.0f))
+        PrepareMapRenderLayerTileBatchDrawPackets<LayerType>(map, layer, visible_region, settings, packets, layer_index, use_batching);
+    else PrepareMapRenderLayerBillboardDrawPackets<LayerType>(map, layer, visible_region, settings, packets, layer_index, use_batching);
 }
 
 template<typename LayerType>
@@ -2440,7 +2623,7 @@ std::shared_ptr<const gfx::Material> Renderer::GetTileMaterial(const game::Tilem
     // find the material ID for this index from the layer.
     const auto& layer = map.GetLayer(layer_index);
     const auto layer_palette_type = layer.GetPaletteType();
-    if (layer_palette_type == game::TilemapLayer::PaletteType::Tilemap)
+    if (game::IsTilemapPalette(layer_palette_type))
     {
         const auto tilemap_material_id = layer.GetTilemapMaterialId();
         if (tilemap_material_id.empty())
@@ -2466,10 +2649,10 @@ std::shared_ptr<const gfx::Material> Renderer::GetTileMaterial(const game::Tilem
     ASSERT(layer_palette_type == game::TilemapLayer::PaletteType::MultiMaterial);
 
     // create new layer palette for the material instances if needed.
-    if (layer_index >= mTilemapPalette.size())
-        mTilemapPalette.resize(layer_index+1);
+    if (layer_index >= mMultiMaterialTilemapLayerPalette.size())
+        mMultiMaterialTilemapLayerPalette.resize(layer_index+1);
 
-    auto& layer_palette = mTilemapPalette[layer_index];
+    auto& layer_palette = mMultiMaterialTilemapLayerPalette[layer_index];
 
     // allocate new tile map material node.
     if (material_index >= layer_palette.size())
@@ -2498,6 +2681,42 @@ std::shared_ptr<const gfx::Material> Renderer::GetTileMaterial(const game::Tilem
         layer_material_node.material = gfx::CreateMaterialInstance(klass);
     }
     return layer_material_node.material;
+}
+
+std::shared_ptr<const gfx::TilePalette> Renderer::GetPackedTileLayerPalette(const game::TilemapLayer& layer)
+{
+    ASSERT(layer.GetPaletteType() == game::TilemapLayer::PaletteType::PackedTilemap);
+
+    const auto& klass = layer.GetClass();
+    const auto layer_id = layer.GetClassId();
+    // the hash of the class covers the palette contents.
+    // Actually It's only needed for detecting changes to the palette
+    // but having the other stuff change the hash is harmless. It only
+    // happens in editing anyway.
+    const auto hash = mEditingMode ? klass.GetHash() : 0;
+
+    auto& palette = mPackedTilemapLayerPalettes[layer_id];
+    if (palette && (!mEditingMode || palette->GetContentHash() == hash))
+        return palette;
+
+    if (!palette)
+    {
+        palette = std::make_shared<gfx::TilePalette>("tilepalette/" + layer_id);
+        palette->SetName("TilePalette/" + layer.GetClassName());
+    }
+
+    const auto max_index = layer.GetMaxPaletteIndex();
+    ASSERT(max_index <= gfx::TilePalette::MaxIndex);
+
+    for (unsigned palette_index=0; palette_index<max_index; ++palette_index)
+    {
+        // entries that don't exist (or are outside of the palette range) map to tile 0.
+        const auto tile_index = klass.HasPaletteIndex(palette_index)
+                                    ? klass.GetPaletteMaterialTileIndex(palette_index) : 0;
+        palette->SetTileIndex(palette_index, tile_index);
+    }
+    palette->SetContentHash(hash);
+    return palette;
 }
 
 } // namespace
