@@ -42,8 +42,11 @@ namespace game
     {
     public:
         using TileOcclusion = game::TileOcclusion;
-        using Type = detail::TilemapLayerType;
-        using PaletteType = game::TilemapPaletteType;
+        using Type        = TilemapLayerType;
+        using PaletteType = TilemapPaletteType;
+        using Storage     = TilemapLayerStorage;
+        using Cache       = TilemapLayerCache;
+        using Resolution  = TilemapLayerResolution;
 
         static constexpr size_t InvalidPaletteIndex = 0xff;
 
@@ -57,30 +60,6 @@ namespace game
             Enabled
         };
 
-        enum class Storage {
-            Sparse,
-            Dense
-        };
-        enum class Cache {
-            Automatic,
-            Cache8,
-            Cache16,
-            Cache32,
-            Cache64,
-            Cache128,
-            Cache256,
-            Cache512,
-            Cache1024
-        };
-        enum class Resolution {
-            Original,
-            DownScale8,
-            DownScale4,
-            DownScale2,
-            UpScale2,
-            UpScale4,
-            UpScale8
-        };
         using TileDefaultValue = std::variant<
                 detail::Data_Tile_SInt8,
                 detail::Data_Tile_UInt8,

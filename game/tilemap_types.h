@@ -26,26 +26,12 @@
 #include "warnpop.h"
 
 #include "base/assert.h"
+#include "game/enum.h"
 
 namespace game
 {
      namespace detail {
-        enum class TilemapLayerType {
-            Render,
-            Render_DataSInt4,
-            Render_DataSInt8,
-            Render_DataSInt24,
-
-            Render_DataUInt4,
-            Render_DataUInt8,
-            Render_DataUInt24,
-
-            DataSInt8,
-            DataSInt16,
-
-            DataUInt8,
-            DataUInt16
-        };
+         using TilemapLayerType = game::TilemapLayerType;
 
         template<typename IntType>
         struct RenderDataTile {

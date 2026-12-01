@@ -42,6 +42,7 @@
 #include "game/entity_node_spline_mover.h"
 #include "game/entity_node_spline_mover.h"
 #include "game/entity_node_text_item.h"
+#include "game/tilemap_layer_class.h"
 #include "graphics/texture_map.h"
 #include "graphics/texture_source.h"
 #include "graphics/text_buffer.h"
@@ -76,6 +77,11 @@ namespace game {
     std::string TranslateEnum(RenderView view);
     std::string TranslateEnum(CoordinateSpace space);
     std::string TranslateEnum(TileOcclusion occlusion);
+    std::string TranslateEnum(TilemapPaletteType palette);
+    std::string TranslateEnum(TilemapLayerStorage storage);
+    std::string TranslateEnum(TilemapLayerResolution res);
+    std::string TranslateEnum(TilemapLayerCache cache);
+    std::string TranslateEnum(TilemapLayerType type);
     std::string TranslateEnum(SplineMoverClass::PathCoordinateSpace mode);
     std::string TranslateEnum(CurveClass::Type type);
     std::string TranslateEnum(CurveJointStyle style);
@@ -84,6 +90,7 @@ namespace game {
     std::string TranslateEnum(SplineMoverClass::IterationMode mode);
     std::string TranslateEnum(TextItemClass::VerticalTextAlign align);
     std::string TranslateEnum(TextItemClass::HorizontalTextAlign align);
+
 } // namespace
 
 namespace easing {

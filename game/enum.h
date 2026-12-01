@@ -50,6 +50,49 @@ namespace game {
         MultiMaterial
     };
 
+    enum class TilemapLayerType {
+        Render,
+        Render_DataSInt4,
+        Render_DataSInt8,
+        Render_DataSInt24,
+
+        Render_DataUInt4,
+        Render_DataUInt8,
+        Render_DataUInt24,
+
+        DataSInt8,
+        DataSInt16,
+
+        DataUInt8,
+        DataUInt16
+    };
+
+    enum class TilemapLayerStorage {
+        Sparse,
+        Dense
+    };
+
+    enum class TilemapLayerCache {
+        Automatic,
+        Cache8,
+        Cache16,
+        Cache32,
+        Cache64,
+        Cache128,
+        Cache256,
+        Cache512,
+        Cache1024
+    };
+
+    enum class TilemapLayerResolution {
+        Original,
+        DownScale8,
+        DownScale4,
+        DownScale2,
+        UpScale2,
+        UpScale4,
+        UpScale8
+    };
 
     enum class BasicLightType {
         Ambient, Directional, Spot, Point
