@@ -460,6 +460,8 @@ QString CodeAssistant::DiscoverDynamicCompletions(const QString& word)
         return "game.LinearMover";
     else if (word.endsWith("mover") && word.contains("spline"))
         return "game.SplineMover";
+    else if (word.endsWith("map"))
+        return "game.Map";
     else if (word.endsWith("item"))
     {
         if (word.contains("draw") || word.contains("skin"))

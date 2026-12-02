@@ -285,6 +285,95 @@
             </widget>
            </item>
            <item>
+            <widget class="gui::CollapsibleWidget" name="mapScriptGroup">
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Preferred" vsizetype="Maximum">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
+             <property name="collapsed" stdset="0">
+              <bool>true</bool>
+             </property>
+             <property name="text" stdset="0">
+              <string>Tilemap script</string>
+             </property>
+             <widget class="QWidget" name="mapScriptPage">
+              <layout class="QVBoxLayout" name="mapScriptLayout">
+               <item>
+                <layout class="QHBoxLayout" name="mapScriptRow">
+                 <item>
+                  <widget class="QComboBox" name="cmbMapScript">
+                   <property name="toolTip">
+                    <string>Select the script for this tilemap</string>
+                   </property>
+                   <property name="placeholderText">
+                    <string>None</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QToolButton" name="btnMapScript">
+                   <property name="toolTip">
+                    <string>Script actions</string>
+                   </property>
+                   <property name="text">
+                    <string>...</string>
+                   </property>
+                   <property name="icon">
+                    <iconset resource="../resource/resource.qrc">
+                     <normaloff>:/16x16_ico_png/script.png</normaloff>:/16x16_ico_png/script.png</iconset>
+                   </property>
+                   <property name="popupMode">
+                    <enum>QToolButton::InstantPopup</enum>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </item>
+               <item>
+                <widget class="QGroupBox" name="grpTickAndUpdate">
+                 <property name="title">
+                  <string>Tick and update</string>
+                 </property>
+                 <property name="flat">
+                  <bool>true</bool>
+                 </property>
+                 <layout class="QVBoxLayout" name="tickAndUpdateLayout">
+                  <item>
+                   <widget class="QCheckBox" name="chkTickMapScript">
+                    <property name="toolTip">
+                     <string>Call the Tick function of the map script on every game tick</string>
+                    </property>
+                    <property name="text">
+                     <string>Tick map script</string>
+                    </property>
+                    <property name="checked">
+                     <bool>true</bool>
+                    </property>
+                   </widget>
+                  </item>
+                  <item>
+                   <widget class="QCheckBox" name="chkUpdateMapScript">
+                    <property name="toolTip">
+                     <string>Call the Update function of the map script on every iteration of the game loop</string>
+                    </property>
+                    <property name="text">
+                     <string>Update map script</string>
+                    </property>
+                    <property name="checked">
+                     <bool>true</bool>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </widget>
+           </item>
+           <item>
             <spacer name="verticalSpacer_2">
              <property name="orientation">
               <enum>Qt::Vertical</enum>
@@ -1405,6 +1494,42 @@
     <string>Move layer down one step</string>
    </property>
   </action>
+  <action name="actionNewMapScript">
+   <property name="icon">
+    <iconset resource="../resource/resource.qrc">
+     <normaloff>:/16x16_ico_png/add.png</normaloff>:/16x16_ico_png/add.png</iconset>
+   </property>
+   <property name="text">
+    <string>New script</string>
+   </property>
+   <property name="toolTip">
+    <string>Create a new script for this tilemap</string>
+   </property>
+  </action>
+  <action name="actionEditMapScript">
+   <property name="icon">
+    <iconset resource="../resource/resource.qrc">
+     <normaloff>:/16x16_ico_png/script_go.png</normaloff>:/16x16_ico_png/script_go.png</iconset>
+   </property>
+   <property name="text">
+    <string>Edit script</string>
+   </property>
+   <property name="toolTip">
+    <string>Open the script for editing</string>
+   </property>
+  </action>
+  <action name="actionResetMapScript">
+   <property name="icon">
+    <iconset resource="../resource/resource.qrc">
+     <normaloff>:/16x16_ico_png/reset.png</normaloff>:/16x16_ico_png/reset.png</iconset>
+   </property>
+   <property name="text">
+    <string>Reset script</string>
+   </property>
+   <property name="toolTip">
+    <string>Reset the tilemap script to nothing</string>
+   </property>
+  </action>
   <action name="chkShowViewport">
    <property name="checkable">
     <bool>true</bool>
@@ -1493,6 +1618,11 @@
   <tabstop>cmbPerspective</tabstop>
   <tabstop>renderLayer</tabstop>
   <tabstop>tileScale</tabstop>
+  <tabstop>mapScriptGroup</tabstop>
+  <tabstop>cmbMapScript</tabstop>
+  <tabstop>btnMapScript</tabstop>
+  <tabstop>chkTickMapScript</tabstop>
+  <tabstop>chkUpdateMapScript</tabstop>
   <tabstop>widget</tabstop>
   <tabstop>zoom</tabstop>
   <tabstop>cmbGrid</tabstop>

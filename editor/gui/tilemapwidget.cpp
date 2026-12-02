@@ -21,6 +21,8 @@
 #include "warnpush.h"
 #  include <QAbstractTableModel>
 #  include <QMessageBox>
+#  include <QMenu>
+#  include <QFile>
 #include "warnpop.h"
 
 #include <functional>
@@ -48,6 +50,8 @@
 #include "editor/gui/tool.h"
 #include "editor/gui/nerd.h"
 #include "editor/gui/tilemapwidget.h"
+#include "editor/gui/scriptwidget.h"
+#include "editor/gui/dlgscriptvarname.h"
 #include "editor/gui/utility.h"
 #include "editor/gui/settings.h"
 #include "editor/gui/dlgtilelayer.h"
@@ -867,6 +871,17 @@ TilemapWidget::TilemapWidget(app::Workspace* workspace)
     PopulateFromEnum<game::TilemapLayerClass::Cache>(mUI.cmbLayerCache);
     PopulateFromEnum<game::TilemapLayerClass::Resolution>(mUI.cmbLayerResolution);
     PopulateFromEnum<game::TilemapLayerClass::PaletteType>(mUI.cmbPaletteType);
+
+    SetList(mUI.cmbMapScript, mState.workspace->ListUserDefinedScripts());
+
+    auto* script_menu = new QMenu(this);
+    script_menu->addAction(mUI.actionNewMapScript);
+    script_menu->addAction(mUI.actionEditMapScript);
+    script_menu->addSeparator();
+    script_menu->addAction(mUI.actionResetMapScript);
+    mUI.btnMapScript->setMenu(script_menu);
+    SetEnabled(mUI.actionEditMapScript,  false);
+    SetEnabled(mUI.actionResetMapScript, false);
 
     mBrushMenu = new QMenu(this);
     mBrushMenu->menuAction()->setIcon(QIcon("level:brush.png"));
@@ -1836,6 +1851,97 @@ void TilemapWidget::on_renderLayer_valueChanged(int)
     SetMapProperties();
 }
 
+void TilemapWidget::on_cmbMapScript_currentIndexChanged(int)
+{
+    SetMapProperties();
+    const auto has_script = !mState.klass->GetScriptFile().empty();
+    SetEnabled(mUI.actionEditMapScript,  has_script);
+    SetEnabled(mUI.actionResetMapScript, has_script);
+}
+void TilemapWidget::on_chkTickMapScript_stateChanged(int)
+{
+    SetMapProperties();
+}
+void TilemapWidget::on_chkUpdateMapScript_stateChanged(int)
+{
+    SetMapProperties();
+}
+
+void TilemapWidget::on_actionNewMapScript_triggered()
+{
+    app::Script script;
+    // use the script ID as the file name so that we can
+    // avoid naming clashes and always find the correct lua
+    // file even if the tilemap is later renamed.
+    const auto& uri  = app::toString("ws://lua/%1.lua", script.GetId());
+    const auto& file = mState.workspace->MapFileToFilesystem(uri);
+
+    if (app::FileExists(file))
+    {
+        QMessageBox msg(this);
+        msg.setIcon(QMessageBox::Question);
+        msg.setWindowTitle(tr("File already exists"));
+        msg.setText(tr("Overwrite existing script file?\n%1").arg(file));
+        msg.setStandardButtons(QMessageBox::Yes | QMessageBox::Cancel);
+        if (msg.exec() == QMessageBox::Cancel)
+            return;
+    }
+
+    QString name = app::GenerateScriptVarName(GetValue(mUI.mapName), "map");
+
+    DlgScriptVarName dlg(this, name, "map");
+    if (dlg.exec() == QDialog::Rejected)
+        return;
+
+    name = dlg.GetName();
+    if (name.isEmpty())
+        return;
+
+    const QString source = GenerateTilemapScriptSource(name);
+
+    QFile::FileError err_val = QFile::FileError::NoError;
+    QString err_str;
+    if (!app::WriteTextFile(file, source, &err_val, &err_str))
+    {
+        ERROR("Failed to write file. [file='%1', err_val=%2, err_str='%3']", file, err_val, err_str);
+        QMessageBox msg(this);
+        msg.setIcon(QMessageBox::Critical);
+        msg.setWindowTitle("Error Occurred");
+        msg.setText(tr("Failed to write the script file. [%1]").arg(err_str));
+        msg.setStandardButtons(QMessageBox::Ok);
+        msg.exec();
+        return;
+    }
+
+    script.SetFileURI(uri);
+    script.SetName(GetValue(mUI.mapName));
+    app::ScriptResource resource(script, GetValue(mUI.mapName));
+    mState.workspace->SaveResource(resource);
+    mState.klass->SetScriptFile(script.GetId());
+
+    auto* widget = new ScriptWidget(mState.workspace, resource);
+    emit OpenNewWidget(widget);
+
+    // the new script resource triggers a combo list rebuild through
+    // OnAddResource but make sure the selection is up to date regardless.
+    SetList(mUI.cmbMapScript, mState.workspace->ListUserDefinedScripts());
+    DisplayMapProperties();
+}
+
+void TilemapWidget::on_actionEditMapScript_triggered()
+{
+    const auto& id = (QString)GetItemId(mUI.cmbMapScript);
+    if (id.isEmpty())
+        return;
+    emit OpenResource(id);
+}
+
+void TilemapWidget::on_actionResetMapScript_triggered()
+{
+    mState.klass->SetScriptFile("");
+    DisplayMapProperties();
+}
+
 void TilemapWidget::on_chkLayerVisible_stateChanged(int)
 {
     ModifyCurrentLayer();
@@ -2227,7 +2333,12 @@ void TilemapWidget::StartTool(const QString& id)
 
 void TilemapWidget::OnAddResource(const app::Resource* resource)
 {
-    if (resource->IsMaterial())
+    if (resource->IsScript())
+    {
+        SetList(mUI.cmbMapScript, mState.workspace->ListUserDefinedScripts());
+        DisplayMapProperties();
+    }
+    else if (resource->IsMaterial())
     {
         UpdateMaterialLists();
     }
@@ -2240,7 +2351,14 @@ void TilemapWidget::OnAddResource(const app::Resource* resource)
 }
 void TilemapWidget::OnRemoveResource(const app::Resource* resource)
 {
-    if (resource->IsMaterial())
+    if (resource->IsScript())
+    {
+        if (mState.klass->GetScriptFile() == resource->GetIdUtf8())
+            mState.klass->SetScriptFile("");
+        SetList(mUI.cmbMapScript, mState.workspace->ListUserDefinedScripts());
+        DisplayMapProperties();
+    }
+    else if (resource->IsMaterial())
     {
         ReplaceDeletedResources();
         UpdateMaterialLists();
@@ -2282,7 +2400,12 @@ void TilemapWidget::OnRemoveResource(const app::Resource* resource)
 }
 void TilemapWidget::OnUpdateResource(const app::Resource* resource)
 {
-    if (resource->IsMaterial())
+    if (resource->IsScript())
+    {
+        SetList(mUI.cmbMapScript, mState.workspace->ListUserDefinedScripts());
+        DisplayMapProperties();
+    }
+    else if (resource->IsMaterial())
     {
         UpdateMaterialLists();
 
@@ -2469,6 +2592,9 @@ void TilemapWidget::SetMapProperties()
     mState.klass->SetTileRenderWidthScale(tile_scale.x);
     mState.klass->SetTileRenderHeightScale(tile_scale.y);
     mState.klass->SetRenderLayer(GetValue(mUI.renderLayer));
+    mState.klass->SetScriptFile(GetItemId(mUI.cmbMapScript));
+    mState.klass->SetFlag(game::TilemapClass::Flags::TickMap,   GetValue(mUI.chkTickMapScript));
+    mState.klass->SetFlag(game::TilemapClass::Flags::UpdateMap, GetValue(mUI.chkUpdateMapScript));
 }
 
 void TilemapWidget::SetLayerProperties()
@@ -2499,6 +2625,13 @@ void TilemapWidget::DisplayMapProperties()
     SetValue(mUI.tileScale,      glm::vec2(mState.klass->GetTileRenderWidthScale(), mState.klass->GetTileRenderHeightScale()));
     SetValue(mUI.renderLayer,    mState.klass->GetRenderLayer());
     SetValue(mUI.mapSize,        Bytes{total});
+
+    const auto& script = mState.klass->GetScriptFile();
+    SetValue(mUI.cmbMapScript, ListItemId(script));
+    SetValue(mUI.chkTickMapScript,   mState.klass->TestFlag(game::TilemapClass::Flags::TickMap));
+    SetValue(mUI.chkUpdateMapScript, mState.klass->TestFlag(game::TilemapClass::Flags::UpdateMap));
+    SetEnabled(mUI.actionEditMapScript,  !script.empty());
+    SetEnabled(mUI.actionResetMapScript, !script.empty());
 }
 
 void TilemapWidget::DisplayLayerProperties()
@@ -3998,4 +4131,35 @@ void TilemapWidget::RefreshPreviews(bool force)
         ClearTileModel();
     }
 }
+
+QString GenerateTilemapScriptSource(QString map)
+{
+    map = app::GenerateScriptVarName(map);
+
+    QString source(R"(
+-- Tilemap '%1' script.
+-- This script will be called for every instance of '%1' during gameplay.
+-- You're free to delete functions you don't need.
+
+-- Called when the map begins play.
+function BeginPlay(%1, scene)
+end
+
+-- Called when the map ends play.
+function EndPlay(%1, scene)
+end
+
+-- Called on every low frequency game tick.
+-- Only called when 'Tick map script' is enabled for the tilemap.
+function Tick(%1, game_time, dt)
+end
+
+-- Called on every iteration of game loop.
+-- Only called when 'Update map script' is enabled for the tilemap.
+function Update(%1, game_time, dt)
+end
+)");
+    return source.arg(map);
+}
+
 } // namespace

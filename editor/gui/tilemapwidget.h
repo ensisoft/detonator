@@ -108,6 +108,12 @@ namespace gui
         void on_layerDepth_valueChanged(int);
         void on_layerIndex_valueChanged(int);
         void on_renderLayer_valueChanged(int);
+        void on_cmbMapScript_currentIndexChanged(int);
+        void on_chkTickMapScript_stateChanged(int);
+        void on_chkUpdateMapScript_stateChanged(int);
+        void on_actionNewMapScript_triggered();
+        void on_actionEditMapScript_triggered();
+        void on_actionResetMapScript_triggered();
         void on_chkLayerVisible_stateChanged(int);
         void on_chkLayerEnabled_stateChanged(int);
         void on_chkLayerReadOnly_stateChanged(int);
@@ -214,4 +220,6 @@ namespace gui
 
         UIAnimator mAnimator;
     };
+    QString GenerateTilemapScriptSource(QString map);
+
 } // namespace

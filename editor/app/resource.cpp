@@ -602,6 +602,8 @@ QStringList ListResourceDependencies(const game::TilemapClass& map, const QVaria
 {
     QStringList ret;
 
+    PushBack(ret, map.GetScriptFile());
+
     for (size_t i=0; i<map.GetNumLayers(); ++i)
     {
         const auto& layer = map.GetLayer(i);
