@@ -537,9 +537,7 @@ void GraphicsDevice::Draw(const gfx::Program& program,
         myprog->ApplyTextureState(program_state, mDefaultMinTextureFilter, mDefaultMagTextureFilter);
     );
 
-    // disabled for now because the uniform info is not accurate with respect
-    // to GLSL conditional compiling.
-    //myprog->ValidateProgramState(program_state);
+    TRACE_CALL("ValidateState", myprog->ValidateProgramState(program_state));
 
     TRACE_CALL("SetRasterState", mDevice->SetRasterState(state));
 

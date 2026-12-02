@@ -59,7 +59,8 @@ bool DeviceProgram::Build(const std::vector<ShaderPtr>& shaders)
     }
 
     std::string build_info;
-    auto program = mDevice->BuildProgram(shader_handles, &build_info);
+    dev::ProgramUniformInfo active_uniforms;
+    auto program = mDevice->BuildProgram(shader_handles, &build_info, &active_uniforms);
     if (!program.IsValid())
     {
         ERROR("Program build error. [name='%1']",  mName);
@@ -95,11 +96,19 @@ bool DeviceProgram::Build(const std::vector<ShaderPtr>& shaders)
         const auto& uniforms = ptr->GetUniformInfo();
         for (const auto& uniform : uniforms)
         {
-            UniformInfo info;
-            info.type  = uniform.type;
-            info.name  = uniform.name;
-            info.has_binding = false;
-            mUniformInfo.push_back(std::move(info));
+            // only track the uniforms that are actually in the program
+            // this takes care of conditional compiling . Our "shader parser"
+            // is not capable of evaluating conditional compilation properly
+            // and we don't want to implement the whole fricken GLSL compiler
+            // frontend...
+            if (const auto* active_uniform = base::SafeFind(active_uniforms.uniforms, uniform.name))
+            {
+                UniformInfo info;
+                info.type  = uniform.type;
+                info.name  = uniform.name;
+                info.has_binding = false;
+                mUniformInfo.push_back(std::move(info));
+            }
         }
         ptr->ClearSource();
     }

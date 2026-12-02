@@ -19,7 +19,7 @@
 #include "config.h"
 
 #include <string>
-#include <unordered_map>
+#include <vector>
 #include <cstddef>
 
 #include "device/graphics.h"
@@ -70,6 +70,7 @@ namespace gfx
         dev::GraphicsProgram mProgram;
         std::string mName;
         std::string mGpuId;
+
         struct UniformInfo {
             Shader::UniformType type;
             std::string name;
