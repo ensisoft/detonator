@@ -262,6 +262,7 @@ LuaRuntime::~LuaRuntime()
     mEntityEnvs.clear();
     mWindowEnvs.clear();
     mSceneEnv.reset();
+    mMapEnv.reset();
     mGameEnv.reset();
     mLuaState.reset();
 }
@@ -830,6 +831,37 @@ void LuaRuntime::BeginPlay(Scene* scene, Tilemap* map)
         }
     }
 
+    std::unique_ptr<sol::environment> map_env;
+    if (map && (*map)->HasScriptFile())
+    {
+        const auto& klass = map->GetClass();
+        const auto& script = klass.GetScriptFile();
+        const auto& script_buff = mDataLoader->LoadEngineDataId(script);
+        if (!script_buff)
+        {
+            ERROR("Failed to load tilemap class script file. [class='%1', script='%2']", klass.GetName(), script);
+        }
+        else
+        {
+            map_env = std::make_unique<sol::environment>(*mLuaState, sol::create, mLuaState->globals());
+            (*map_env)["__script_id__"] = script;
+
+            const auto& script_file = script_buff->GetSourceName();
+            const auto& script_view = script_buff->GetStringView();
+            const auto& chunk_name  = script_buff->GetName();
+            const auto& result = mLuaState->script(script_view, *map_env, chunk_name);
+            if (!result.valid())
+            {
+                const sol::error err = result;
+                ERROR("Lua script error. [file='%1', error='%2']", script_file, err.what());
+                // see the comment about throwing in the scene script loading above.
+                throw std::runtime_error(err.what());
+            }
+            DEBUG("Tilemap class script loaded. [class='%1', file='%2']", klass.GetName(), script_file);
+        }
+    }
+
+    mMapEnv     = std::move(map_env);
     mSceneEnv   = std::move(scene_env);
     mEntityEnvs = std::move(entity_env_map);
     mAnimatorEnvs = std::move(animator_env_map);
@@ -844,6 +876,9 @@ void LuaRuntime::BeginPlay(Scene* scene, Tilemap* map)
 
     if (mSceneEnv)
         CallLua(*mSceneEnv, "BeginPlay", scene, map);
+
+    if (mMapEnv)
+        CallLua(*mMapEnv, "BeginPlay", map, scene);
 
     for (size_t i=0; i<scene->GetNumEntities(); ++i)
     {
@@ -874,7 +909,11 @@ void LuaRuntime::EndPlay(Scene* scene, Tilemap* map)
     if (mSceneEnv)
         CallLua(*mSceneEnv, "EndPlay", scene, map);
 
+    if (mMapEnv)
+        CallLua(*mMapEnv, "EndPlay", map, scene);
+
     mSceneEnv.reset();
+    mMapEnv.reset();
     mEntityEnvs.clear();
     mScene = nullptr;
     mTilemap = nullptr;
@@ -910,6 +949,19 @@ void LuaRuntime::Tick(double game_time, double dt)
             }
         }
     }
+
+    if (mScene)
+    {
+        if (mTilemap && mMapEnv)
+        {
+            if (mTilemap->TestFlag(game::Tilemap::Flags::TickMap))
+            {
+                TRACE_CALL("Lua::Map::Tick",
+                    CallLua(*mMapEnv, "Tick", mTilemap, game_time, dt));
+            }
+        }
+    }
+
 }
 void LuaRuntime::Update(double game_time, double dt)
 {
@@ -926,6 +978,15 @@ void LuaRuntime::Update(double game_time, double dt)
     {
         TRACE_CALL("Lua::Scene::Update",
                    CallLua(*mSceneEnv, "Update", mScene, game_time, dt));
+    }
+
+    if (mTilemap && mMapEnv)
+    {
+        if (mTilemap->TestFlag(Tilemap::Flags::UpdateMap))
+        {
+            TRACE_CALL("Lua::Map::Update",
+                CallLua(*mMapEnv, "Update", mTilemap, game_time, dt));
+        }
     }
 
     // currently unit_test_lua doesn't have class library set
@@ -1406,7 +1467,14 @@ sol::object LuaRuntime::CallCrossEnvMethod(sol::object object, const std::string
     sol::environment* env = nullptr;
     std::string target_name;
     std::string target_type;
-    if (object.is<game::Scene*>())
+    if (object.is<game::Tilemap*>())
+    {
+        auto* map = object.as<game::Tilemap*>();
+        env = mMapEnv.get();
+        target_name = map->GetClassName();
+        target_type = "Map";
+    }
+    else if (object.is<game::Scene*>())
     {
         auto* scene = object.as<game::Scene*>();
         env = mSceneEnv.get();
@@ -1438,7 +1506,7 @@ sol::object LuaRuntime::CallCrossEnvMethod(sol::object object, const std::string
     {
         ERROR("Your game tried to call a Lua method across Lua environments.");
         ERROR("But the target object type is unsupported.");
-        ERROR("Only Entity, EntityStateController, Scene or Window object are supported.");
+        ERROR("Only Entity, EntityStateController, Scene, Map or Window object are supported.");
         throw GameError("Unsupported object type in CallMethod method call");
 
     }

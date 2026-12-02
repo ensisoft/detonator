@@ -114,6 +114,7 @@ namespace engine
         std::unordered_map<std::string, std::shared_ptr<sol::environment>> mEntityEnvs;
         std::unordered_map<std::string, std::unique_ptr<sol::environment>> mWindowEnvs;
         std::unique_ptr<sol::environment> mSceneEnv;
+        std::unique_ptr<sol::environment> mMapEnv;
         std::unique_ptr<sol::environment> mGameEnv;
         std::queue<Action> mActionQueue;
         std::vector<DebugDrawCmd> mDebugDrawQueue;

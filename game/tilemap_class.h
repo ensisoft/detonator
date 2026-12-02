@@ -90,6 +90,8 @@ namespace game
         { return mName; }
         inline std::string GetScriptFile() const noexcept
         { return mScriptFile;}
+        inline bool HasScriptFile() const noexcept
+        { return !mScriptFile.empty(); }
         inline unsigned GetMapWidth() const noexcept
         { return mWidth; }
         inline unsigned GetMapHeight() const noexcept

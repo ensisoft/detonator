@@ -40,6 +40,7 @@ namespace game
     {
     public:
         using Class = TilemapClass;
+        using Flags = TilemapClass::Flags;
         using Perspective = TilemapClass::Perspective;
 
         Tilemap(const std::shared_ptr<const TilemapClass>& klass);
@@ -84,6 +85,8 @@ namespace game
         bool TestPlaneCoordinate(const glm::vec2& xy, const TilemapLayer& layer) const noexcept;
         bool TestPlaneCoordinate(const glm::vec2& xy, size_t layer_index) const noexcept;
 
+        inline bool TestFlag(Flags flag) const noexcept
+        { return mClass->TestFlag(flag); }
         inline std::size_t GetNumLayers() const noexcept
         { return mLayers.size(); }
         inline std::string GetClassName() const noexcept
