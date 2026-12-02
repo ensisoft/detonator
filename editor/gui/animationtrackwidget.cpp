@@ -56,6 +56,14 @@
 #include "editor/gui/translation.h"
 
 namespace {
+
+// The relative scale of a transform actuator is a factor of the node class scale.
+// This returns the factor that takes the class scale to the given node scale.
+glm::vec2 DivideScale(const glm::vec2& scale, const glm::vec2& klass_scale)
+{
+    return glm::vec2(klass_scale.x != 0.0f ? scale.x / klass_scale.x : 1.0f,
+                     klass_scale.y != 0.0f ? scale.y / klass_scale.y : 1.0f);
+}
     // shared entity class objects.
     // shared between entity widget and this track widget
     // whenever an editor session is restored.
@@ -1261,7 +1269,11 @@ void AnimationTrackWidget::on_transformEndPos_ValueChanged(const Vector2* vector
 {
     if (auto* node = GetCurrentEntityNode())
     {
-        node->SetTranslation(vector->GetValue());
+        // a relative actuator's value is an offset from the node class value
+        glm::vec2 pos = vector->GetValue();
+        if (GetValue(mUI.transformIsRelative))
+            pos += node->GetClass().GetTranslation();
+        node->SetTranslation(pos);
         SetSelectedAnimatorProperties();
     }
 }
@@ -1270,7 +1282,10 @@ void AnimationTrackWidget::on_transformEndSize_ValueChanged(const Vector2* vecto
 {
     if (auto* node = GetCurrentEntityNode())
     {
-        node->SetSize(vector->GetValue());
+        glm::vec2 size = vector->GetValue();
+        if (GetValue(mUI.transformIsRelative))
+            size += node->GetClass().GetSize();
+        node->SetSize(size);
         SetSelectedAnimatorProperties();
     }
 }
@@ -1279,7 +1294,11 @@ void AnimationTrackWidget::on_transformEndScale_ValueChanged(const Vector2* vect
 {
     if (auto* node = GetCurrentEntityNode())
     {
-        node->SetScale(vector->GetValue());
+        // a relative scale is a factor of the node class scale
+        glm::vec2 scale = vector->GetValue();
+        if (GetValue(mUI.transformIsRelative))
+            scale *= node->GetClass().GetScale();
+        node->SetScale(scale);
         SetSelectedAnimatorProperties();
     }
 }
@@ -1288,7 +1307,10 @@ void AnimationTrackWidget::on_transformEndRotation_valueChanged(double value)
 {
     if (auto* node = GetCurrentEntityNode())
     {
-        node->SetRotation(qDegreesToRadians(value));
+        float rotation = qDegreesToRadians(value);
+        if (GetValue(mUI.transformIsRelative))
+            rotation += node->GetClass().GetRotation();
+        node->SetRotation(rotation);
         SetSelectedAnimatorProperties();
     }
 }
@@ -1307,6 +1329,33 @@ void AnimationTrackWidget::on_actuatorIsStatic_toggled(bool on)
 {
     SetSelectedAnimatorProperties();
     SetSelectedTriggerProperties();
+}
+
+void AnimationTrackWidget::on_transformIsRelative_toggled(bool on)
+{
+    // The node instance shows the end state of the actuator. Keep that state as is
+    // and only change how it's presented: absolute values or offsets from the node
+    // class values which is what a relative animator stores.
+    if (const auto* node = GetCurrentEntityNode())
+    {
+        const auto& klass  = node->GetClass();
+        glm::vec2 pos      = node->GetTranslation();
+        glm::vec2 size     = node->GetSize();
+        glm::vec2 scale    = node->GetScale();
+        float rotation     = node->GetRotation();
+        if (on)
+        {
+            pos      -= klass.GetTranslation();
+            size     -= klass.GetSize();
+            scale     = DivideScale(scale, klass.GetScale());
+            rotation -= klass.GetRotation();
+        }
+        SetValue(mUI.transformEndPos,      pos);
+        SetValue(mUI.transformEndSize,     size);
+        SetValue(mUI.transformEndScale,    scale);
+        SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
+    }
+    SetSelectedAnimatorProperties();
 }
 
 void AnimationTrackWidget::on_kinematicEndVelo_ValueChanged(const Vector2* vector)
@@ -1420,6 +1469,7 @@ void AnimationTrackWidget::SetActuatorUIDefaults()
     SetValue(mUI.actuatorStartTime, 0.0f);
     SetValue(mUI.actuatorEndTime, 0.0f);
     SetValue(mUI.actuatorIsStatic, false);
+    SetValue(mUI.transformIsRelative, false);
     SetValue(mUI.transformInterpolation, game::TransformAnimatorClass::Interpolation::Cosine);
     SetValue(mUI.transformEndPos,   glm::vec2(0.0f, 0.0f));
     SetValue(mUI.transformEndSize,  glm::vec2(0.0f, 0.0f));
@@ -1516,6 +1566,7 @@ void AnimationTrackWidget::SetSelectedAnimatorProperties()
         transform->SetEndSize(GetValue(mUI.transformEndSize));
         transform->SetEndScale(GetValue(mUI.transformEndScale));
         transform->SetEndRotation(qDegreesToRadians((float) GetValue(mUI.transformEndRotation)));
+        transform->SetFlag(game::AnimatorClass::Flags::TransformationIsRelative, GetValue(mUI.transformIsRelative));
         // the transformations that the actuator performs are not edited here.
         // They are set up when the actuator is created from the context menu.
 
@@ -1784,10 +1835,23 @@ void AnimationTrackWidget::on_btnTransformReset_clicked()
         const auto& size    = klass.GetSize();
         const auto& scale   = klass.GetScale();
         const auto rotation = klass.GetRotation();
-        SetValue(mUI.transformEndPos,      pos);
-        SetValue(mUI.transformEndSize,     size);
-        SetValue(mUI.transformEndScale,    scale);
-        SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
+        if (GetValue(mUI.transformIsRelative))
+        {
+            // a relative animator stores offsets from the node class values and
+            // a scale factor. The original node class values are then an offset
+            // of zero and a scale factor of one.
+            SetValue(mUI.transformEndPos,      glm::vec2(0.0f, 0.0f));
+            SetValue(mUI.transformEndSize,     glm::vec2(0.0f, 0.0f));
+            SetValue(mUI.transformEndScale,    glm::vec2(1.0f, 1.0f)); // a factor, 1 is no change
+            SetValue(mUI.transformEndRotation, 0.0f);
+        }
+        else
+        {
+            SetValue(mUI.transformEndPos,      pos);
+            SetValue(mUI.transformEndSize,     size);
+            SetValue(mUI.transformEndScale,    scale);
+            SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
+        }
 
         // apply the reset to the visualization entity and to its node instance.
         node->SetTranslation(pos);
@@ -1898,6 +1962,7 @@ void AnimationTrackWidget::TimelineAnimatorChanged(const TimelineWidget::Timelin
         SetValue(mUI.transformEndScale, scale);
         SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
         SetValue(mUI.actuatorIsStatic, ptr->TestFlag(game::TransformAnimatorClass::Flags::StaticInstance));
+        SetValue(mUI.transformIsRelative, ptr->TestFlag(game::TransformAnimatorClass::Flags::TransformationIsRelative));
         SetEnabled(mUI.actuatorIsStatic, true);
 
         // only show the UI for the transformations that the actuator performs.
@@ -1919,10 +1984,22 @@ void AnimationTrackWidget::TimelineAnimatorChanged(const TimelineWidget::Timelin
         mUI.actuatorProperties->setCurrentWidget(mUI.transformActuator);
         mUI.curve->SetFunction(ptr->GetInterpolation());
 
-        node->SetTranslation(pos);
-        node->SetSize(size);
-        node->SetScale(scale);
-        node->SetRotation(rotation);
+        // the end values of a relative animator are offsets from the node class values.
+        if (ptr->TestFlag(game::TransformAnimatorClass::Flags::TransformationIsRelative))
+        {
+            const auto& klass = node->GetClass();
+            node->SetTranslation(klass.GetTranslation() + pos);
+            node->SetSize(klass.GetSize() + size);
+            node->SetScale(klass.GetScale() * scale);
+            node->SetRotation(klass.GetRotation() + rotation);
+        }
+        else
+        {
+            node->SetTranslation(pos);
+            node->SetSize(size);
+            node->SetScale(scale);
+            node->SetRotation(rotation);
+        }
     }
     else if (const auto* ptr = dynamic_cast<const game::PropertyAnimatorClass*>(selected_animator))
     {
@@ -2595,10 +2672,19 @@ void AnimationTrackWidget::UpdateTransformActuatorUI()
         return;
     if (const auto* node = GetCurrentEntityNode())
     {
-        const auto& pos      = node->GetTranslation();
-        const auto& size     = node->GetSize();
-        const auto& rotation = node->GetRotation();
-        const auto& scale    = node->GetScale();
+        glm::vec2 pos      = node->GetTranslation();
+        glm::vec2 size     = node->GetSize();
+        float rotation     = node->GetRotation();
+        glm::vec2 scale    = node->GetScale();
+
+        if (GetValue(mUI.transformIsRelative))
+        {
+            const auto& klass = node->GetClass();
+            pos      -= klass.GetTranslation();
+            size     -= klass.GetSize();
+            scale     = DivideScale(scale, klass.GetScale());
+            rotation -= klass.GetRotation();
+        }
         SetValue(mUI.transformEndPos,   pos);
         SetValue(mUI.transformEndSize,  size);
         SetValue(mUI.transformEndScale, scale);

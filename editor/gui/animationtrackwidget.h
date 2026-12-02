@@ -127,6 +127,7 @@ namespace gui
         void on_setvalEndValue_ValueChanged();
         void on_setvalJoint_currentIndexChanged(int index);
         void on_actuatorIsStatic_toggled(bool on);
+        void on_transformIsRelative_toggled(bool on);
 
         void on_kinematicInterpolation_currentIndexChanged(int index);
         void on_kinematicTarget_currentIndexChanged(int index);

@@ -72,30 +72,30 @@ namespace game
         void SetEndScale(float x, float y)
         { mEndScale = glm::vec2(x, y); }
 
-        inline void EnableRotation(bool enabled) noexcept
+        void EnableRotation(bool enabled) noexcept
         { mTransformations.set(Transformations::Rotate, enabled); }
-        inline void EnableTranslation(bool enabled) noexcept
+        void EnableTranslation(bool enabled) noexcept
         { mTransformations.set(Transformations::Translate, enabled); ; }
-        inline void EnableScaling(bool enabled) noexcept
+        void EnableScaling(bool enabled) noexcept
         { mTransformations.set(Transformations::Scale, enabled); }
-        inline void EnableResize(bool enabled) noexcept
+        void EnableResize(bool enabled) noexcept
         { mTransformations.set(Transformations::Resize, enabled); }
 
-        inline auto IsRotationEnable() const noexcept
+        auto IsRotationEnable() const noexcept
         { return mTransformations.test(Transformations::Rotate); }
-        inline auto IsTranslationEnabled() const noexcept
+        auto IsTranslationEnabled() const noexcept
         { return mTransformations.test(Transformations::Translate); }
-        inline auto IsScalingEnabled() const noexcept
+        auto IsScalingEnabled() const noexcept
         { return mTransformations.test(Transformations::Scale); }
-        inline auto IsResizeEnabled() const noexcept
+        auto IsResizeEnabled() const noexcept
         { return mTransformations.test(Transformations::Resize); }
 
-        inline auto GetTransformationBits() const noexcept
+        auto GetTransformationBits() const noexcept
         { return mTransformations; }
         void ClearTransformBits() noexcept
         { mTransformations.clear(); }
 
-        virtual Type GetType() const override
+        Type GetType() const override
         { return Type::TransformAnimator; }
         void IntoJson(data::Writer& data) const override;
         bool FromJson(const data::Reader& data) override;
@@ -129,19 +129,19 @@ namespace game
         void Apply(EntityNode& node, float t) override;
         void Finish(EntityNode& node) override;
 
-        virtual float GetStartTime() const override
+        float GetStartTime() const override
         { return mClass->GetStartTime(); }
-        virtual float GetDuration() const override
+        float GetDuration() const override
         { return mClass->GetDuration(); }
-        virtual std::string GetNodeId() const override
+        std::string GetNodeId() const override
         { return mClass->GetNodeId(); }
-        virtual std::string GetClassId() const override
+        std::string GetClassId() const override
         { return mClass->GetId(); }
-        virtual std::string GetClassName() const override
+        std::string GetClassName() const override
         { return mClass->GetName(); }
-        virtual std::unique_ptr<Animator> Copy() const override
+        std::unique_ptr<Animator> Copy() const override
         { return std::make_unique<TransformAnimator>(*this); }
-        virtual Type GetType() const override
+        Type GetType() const override
         { return Type::TransformAnimator; }
 
         void SetEndPosition(const glm::vec2& pos);
@@ -149,24 +149,27 @@ namespace game
         void SetEndSize(const glm::vec2& size);
         void SetEndRotation(float angle);
 
-        inline void SetEndPosition(float x, float y)
+        void SetEndPosition(float x, float y)
         { SetEndPosition(glm::vec2(x, y)); }
-        inline void SetEndScale(float x, float y)
+        void SetEndScale(float x, float y)
         { SetEndScale(glm::vec2(x, y)); }
-        inline void SetEndSize(float x, float y)
+        void SetEndSize(float x, float y)
         { SetEndSize(glm::vec2(x, y)); }
     private:
-        struct Instance {
+        struct TransformData {
             glm::vec2 end_position;
             glm::vec2 end_size;
             glm::vec2 end_scale;
             float end_rotation = 0.0f;
         };
-        Instance GetInstance() const;
+        TransformData GetTransformation() const;
+        TransformData GetEndResult() const;
     private:
         std::shared_ptr<const TransformAnimatorClass> mClass;
         // exists only if StaticInstance is not set.
-        std::optional<Instance> mDynamicInstance;
+        std::optional<TransformData> mTransformData;
+        // exists only if the end transformation is relative
+        std::optional<TransformData> mEndResult;
         // The starting state for the transformation.
         // the transform animator will then interpolate between the
         // current starting and expected ending state.

@@ -912,7 +912,115 @@
               <property name="bottomMargin">
                <number>0</number>
               </property>
-              <item row="4" column="2" colspan="2">
+              <item row="0" column="1" colspan="5">
+               <widget class="QComboBox" name="transformInterpolation">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+               </widget>
+              </item>
+              <item row="5" column="0">
+               <widget class="QLabel" name="labelTransformEndRotation">
+                <property name="text">
+                 <string>Rotation</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="labelTransformEndPos">
+                <property name="text">
+                 <string>Position</string>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="0">
+               <widget class="QLabel" name="labelTransformEndScale">
+                <property name="text">
+                 <string>Scale</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1" colspan="5">
+               <widget class="gui::Vector2" name="transformEndPos">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="x">
+                 <double>0.000000000000000</double>
+                </property>
+                <property name="y">
+                 <double>0.000000000000000</double>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1" colspan="5">
+               <widget class="gui::Vector2" name="transformEndSize">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="x">
+                 <double>0.000000000000000</double>
+                </property>
+                <property name="y">
+                 <double>0.000000000000000</double>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="1" colspan="5">
+               <widget class="gui::Vector2" name="transformEndScale">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="x">
+                 <double>1.000000000000000</double>
+                </property>
+                <property name="y">
+                 <double>1.000000000000000</double>
+                </property>
+               </widget>
+              </item>
+              <item row="5" column="4" colspan="2">
+               <widget class="QPushButton" name="btnTransformReset">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="text">
+                 <string>Reset</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="labelTransformEndSize">
+                <property name="text">
+                 <string>Size</string>
+                </property>
+               </widget>
+              </item>
+              <item row="5" column="2" colspan="2">
                <layout class="QHBoxLayout" name="horizontalLayout_6">
                 <item>
                  <widget class="QPushButton" name="btnTransformPlus90">
@@ -942,109 +1050,7 @@
                 </item>
                </layout>
               </item>
-              <item row="0" column="0">
-               <widget class="QLabel" name="label_15">
-                <property name="text">
-                 <string>Interpolation</string>
-                </property>
-               </widget>
-              </item>
-              <item row="0" column="1" colspan="5">
-               <widget class="QComboBox" name="transformInterpolation">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="0">
-               <widget class="QLabel" name="labelTransformEndPos">
-                <property name="text">
-                 <string>Position</string>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="1" colspan="5">
-               <widget class="gui::Vector2" name="transformEndPos">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="focusPolicy">
-                 <enum>Qt::WheelFocus</enum>
-                </property>
-                <property name="x">
-                 <double>0.0</double>
-                </property>
-                <property name="y">
-                 <double>0.0</double>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="labelTransformEndSize">
-                <property name="text">
-                 <string>Size</string>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="1" colspan="5">
-               <widget class="gui::Vector2" name="transformEndSize">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="focusPolicy">
-                 <enum>Qt::WheelFocus</enum>
-                </property>
-                <property name="x">
-                 <double>0.0</double>
-                </property>
-                <property name="y">
-                 <double>0.0</double>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="0">
-               <widget class="QLabel" name="labelTransformEndScale">
-                <property name="text">
-                 <string>Scale</string>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="1" colspan="5">
-               <widget class="gui::Vector2" name="transformEndScale">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="focusPolicy">
-                 <enum>Qt::WheelFocus</enum>
-                </property>
-                <property name="x">
-                 <double>1.0</double>
-                </property>
-                <property name="y">
-                 <double>1.0</double>
-                </property>
-               </widget>
-              </item>
-              <item row="4" column="0">
-               <widget class="QLabel" name="labelTransformEndRotation">
-                <property name="text">
-                 <string>Rotation</string>
-                </property>
-               </widget>
-              </item>
-              <item row="4" column="1">
+              <item row="5" column="1">
                <widget class="QDoubleSpinBox" name="transformEndRotation">
                 <property name="wrapping">
                  <bool>true</bool>
@@ -1060,16 +1066,20 @@
                 </property>
                </widget>
               </item>
-              <item row="4" column="4" colspan="2">
-               <widget class="QPushButton" name="btnTransformReset">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
+              <item row="0" column="0">
+               <widget class="QLabel" name="label_15">
+                <property name="text">
+                 <string>Interpolation</string>
+                </property>
+               </widget>
+              </item>
+              <item row="6" column="0" colspan="6">
+               <widget class="QCheckBox" name="transformIsRelative">
+                <property name="toolTip">
+                 <string>The end values are relative to the starting state of the node instead of absolute. E.g. the position is how much to move from the current position.</string>
                 </property>
                 <property name="text">
-                 <string>Reset</string>
+                 <string>Relative to starting state</string>
                 </property>
                </widget>
               </item>
@@ -1760,11 +1770,6 @@
  </widget>
  <customwidgets>
   <customwidget>
-   <class>gui::Vector2</class>
-   <extends>QWidget</extends>
-   <header>vector2.h</header>
-  </customwidget>
-  <customwidget>
    <class>color_widgets::ColorPreview</class>
    <extends>QWidget</extends>
    <header>color_preview.hpp</header>
@@ -1785,6 +1790,11 @@
    <extends>QFrame</extends>
    <header>curvewidget.h</header>
    <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>gui::Vector2</class>
+   <extends>QWidget</extends>
+   <header>vector2.h</header>
   </customwidget>
   <customwidget>
    <class>gui::GfxWidget</class>
@@ -1845,6 +1855,7 @@
   <tabstop>btnTransformPlus90</tabstop>
   <tabstop>btnTransformMinus90</tabstop>
   <tabstop>btnTransformReset</tabstop>
+  <tabstop>transformIsRelative</tabstop>
   <tabstop>setvalInterpolation</tabstop>
   <tabstop>setvalName</tabstop>
   <tabstop>setvalJoint</tabstop>

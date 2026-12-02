@@ -96,12 +96,12 @@ TransformAnimator::TransformAnimator(std::shared_ptr<const TransformAnimatorClas
 {
     if (!mClass->TestFlag(Flags::StaticInstance))
     {
-        Instance instance;
-        instance.end_position = mClass->GetEndPosition();
-        instance.end_size     = mClass->GetEndSize();
-        instance.end_scale    = mClass->GetEndScale();
-        instance.end_rotation = mClass->GetEndRotation();
-        mDynamicInstance      = instance;
+        TransformData transform_data;
+        transform_data.end_position = mClass->GetEndPosition();
+        transform_data.end_size     = mClass->GetEndSize();
+        transform_data.end_scale    = mClass->GetEndScale();
+        transform_data.end_rotation = mClass->GetEndRotation();
+        mTransformData = transform_data;
     }
 }
 
@@ -111,10 +111,23 @@ void TransformAnimator::Start(EntityNode& node)
     mStartSize     = node.GetSize();
     mStartScale    = node.GetScale();
     mStartRotation = node.GetRotation();
+
+    if (mClass->TestFlag(Flags::TransformationIsRelative))
+    {
+        const auto& transform_data = GetTransformation();
+
+        TransformData end_result;
+        end_result.end_position = mStartPosition + transform_data.end_position;
+        end_result.end_rotation = mStartRotation + transform_data.end_rotation;
+        end_result.end_scale    = mStartScale * transform_data.end_scale;
+        end_result.end_size     = mStartSize + transform_data.end_size;
+        mEndResult = end_result;
+    }
+
 }
 void TransformAnimator::Apply(EntityNode& node, float t)
 {
-    const auto& inst = GetInstance();
+    const auto& inst = GetEndResult();
 
     // apply interpolated state on the node.
     const auto method = mClass->GetInterpolation();
@@ -150,7 +163,7 @@ void TransformAnimator::Apply(EntityNode& node, float t)
 }
 void TransformAnimator::Finish(EntityNode& node)
 {
-    const auto& inst = GetInstance();
+    const auto& inst = GetEndResult();
 
     const auto bits = mClass->GetTransformationBits();
     if (bits.test(Transformations::Translate))
@@ -173,7 +186,7 @@ void TransformAnimator::SetEndPosition(const glm::vec2& pos)
         WARN("Ignoring transform animator position set on static animator instance. [name=%1]", mClass->GetName());
         return;
     }
-    mDynamicInstance.value().end_position = pos;
+    mTransformData.value().end_position = pos;
 }
 void TransformAnimator::SetEndScale(const glm::vec2& scale)
 {
@@ -182,7 +195,7 @@ void TransformAnimator::SetEndScale(const glm::vec2& scale)
         WARN("Ignoring transform animator scale set on static animator instance. [name=%1]", mClass->GetName());
         return;
     }
-    mDynamicInstance.value().end_scale = scale;
+    mTransformData.value().end_scale = scale;
 }
 void TransformAnimator::SetEndSize(const glm::vec2& size)
 {
@@ -191,7 +204,7 @@ void TransformAnimator::SetEndSize(const glm::vec2& size)
         WARN("Ignoring transform animator size set on static animator instance. [name=%1]", mClass->GetName());
         return;
     }
-    mDynamicInstance.value().end_size = size;
+    mTransformData.value().end_size = size;
 }
 
 void TransformAnimator::SetEndRotation(float angle)
@@ -201,14 +214,15 @@ void TransformAnimator::SetEndRotation(float angle)
         WARN("Ignoring transform animator rotation set on static animator instance. [name=%1]", mClass->GetName());
         return;
     }
-    mDynamicInstance.value().end_rotation = angle;
+    mTransformData.value().end_rotation = angle;
 }
 
-TransformAnimator::Instance TransformAnimator::GetInstance() const
+TransformAnimator::TransformData TransformAnimator::GetTransformation() const
 {
-    if (mDynamicInstance.has_value())
-        return mDynamicInstance.value();
-    Instance inst;
+    if (mTransformData.has_value())
+        return mTransformData.value();
+
+    TransformData inst;
     inst.end_size     = mClass->GetEndSize();
     inst.end_scale    = mClass->GetEndScale();
     inst.end_rotation = mClass->GetEndRotation();
@@ -216,5 +230,12 @@ TransformAnimator::Instance TransformAnimator::GetInstance() const
     return inst;
 }
 
+TransformAnimator::TransformData TransformAnimator::GetEndResult() const
+{
+    if (mEndResult.has_value())
+        return mEndResult.value();
+
+    return GetTransformation();
+}
 
 } // namespace

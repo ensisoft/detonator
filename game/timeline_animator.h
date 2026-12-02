@@ -53,7 +53,10 @@ namespace game
             MaterialAnimator
         };
         enum class Flags {
-            StaticInstance
+            StaticInstance,
+            // Use transformations relative to the current transformation
+            // instead of absolute coordinates etc.
+            TransformationIsRelative
         };
         // dtor.
         virtual ~AnimatorClass() = default;
