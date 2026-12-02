@@ -124,10 +124,6 @@ namespace gui
         void on_transformEndSize_ValueChanged(const Vector2* vector);
         void on_transformEndScale_ValueChanged(const Vector2* vector);
         void on_transformEndRotation_valueChanged(double value);
-        void on_translate_stateChanged(int);
-        void on_resize_stateChanged(int);
-        void on_rotate_stateChanged(int);
-        void on_scale_stateChanged(int);
         void on_setvalEndValue_ValueChanged();
         void on_setvalJoint_currentIndexChanged(int index);
         void on_actuatorIsStatic_toggled(bool on);

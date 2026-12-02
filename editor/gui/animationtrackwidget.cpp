@@ -1293,23 +1293,6 @@ void AnimationTrackWidget::on_transformEndRotation_valueChanged(double value)
     }
 }
 
-void AnimationTrackWidget::on_translate_stateChanged(int)
-{
-    SetSelectedAnimatorProperties();
-}
-void AnimationTrackWidget::on_resize_stateChanged(int)
-{
-    SetSelectedAnimatorProperties();
-}
-void AnimationTrackWidget::on_rotate_stateChanged(int)
-{
-    SetSelectedAnimatorProperties();
-}
-void AnimationTrackWidget::on_scale_stateChanged(int)
-{
-    SetSelectedAnimatorProperties();
-}
-
 void AnimationTrackWidget::on_setvalEndValue_ValueChanged()
 {
     SetSelectedAnimatorProperties();
@@ -1533,10 +1516,8 @@ void AnimationTrackWidget::SetSelectedAnimatorProperties()
         transform->SetEndSize(GetValue(mUI.transformEndSize));
         transform->SetEndScale(GetValue(mUI.transformEndScale));
         transform->SetEndRotation(qDegreesToRadians((float) GetValue(mUI.transformEndRotation)));
-        transform->EnableResize(GetValue(mUI.resize));
-        transform->EnableRotation(GetValue(mUI.rotate));
-        transform->EnableTranslation(GetValue(mUI.translate));
-        transform->EnableScaling(GetValue(mUI.scale));
+        // the transformations that the actuator performs are not edited here.
+        // They are set up when the actuator is created from the context menu.
 
         mUI.curve->SetFunction(transform->GetInterpolation());
     }
@@ -1917,16 +1898,23 @@ void AnimationTrackWidget::TimelineAnimatorChanged(const TimelineWidget::Timelin
         SetValue(mUI.transformEndScale, scale);
         SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
         SetValue(mUI.actuatorIsStatic, ptr->TestFlag(game::TransformAnimatorClass::Flags::StaticInstance));
-        SetValue(mUI.translate, ptr->IsTranslationEnabled());
-        SetValue(mUI.resize, ptr->IsResizeEnabled());
-        SetValue(mUI.scale, ptr->IsScalingEnabled());
-        SetValue(mUI.rotate, ptr->IsRotationEnable());
         SetEnabled(mUI.actuatorIsStatic, true);
 
-        SetEnabled(mUI.transformEndPos,   ptr->IsTranslationEnabled());
-        SetEnabled(mUI.transformEndSize,  ptr->IsResizeEnabled());
-        SetEnabled(mUI.transformEndScale, ptr->IsScalingEnabled());
-        SetEnabled(mUI.transformEndRotation, ptr->IsRotationEnable());
+        // only show the UI for the transformations that the actuator performs.
+        const bool has_translate = ptr->IsTranslationEnabled();
+        const bool has_resize    = ptr->IsResizeEnabled();
+        const bool has_scale     = ptr->IsScalingEnabled();
+        const bool has_rotate    = ptr->IsRotationEnable();
+        SetVisible(mUI.labelTransformEndPos,      has_translate);
+        SetVisible(mUI.transformEndPos,           has_translate);
+        SetVisible(mUI.labelTransformEndSize,     has_resize);
+        SetVisible(mUI.transformEndSize,          has_resize);
+        SetVisible(mUI.labelTransformEndScale,    has_scale);
+        SetVisible(mUI.transformEndScale,         has_scale);
+        SetVisible(mUI.labelTransformEndRotation, has_rotate);
+        SetVisible(mUI.transformEndRotation,      has_rotate);
+        SetVisible(mUI.btnTransformPlus90,        has_rotate);
+        SetVisible(mUI.btnTransformMinus90,       has_rotate);
 
         mUI.actuatorProperties->setCurrentWidget(mUI.transformActuator);
         mUI.curve->SetFunction(ptr->GetInterpolation());
