@@ -20,7 +20,7 @@
 
 #include <string>
 #include <vector>
-#include <variant>
+#include <unordered_map>
 
 #include "base/color4f.h"
 #include "device/handle.h"
@@ -36,6 +36,25 @@ namespace dev
     using Framebuffer     = detail::ResourceHandle<ResourceType::FrameBuffer>;
 
     struct VertexLayout;
+
+    struct ProgramUniformInfo {
+        enum class Type {
+            // uniform block (the block itself, not the members)
+            UniformBlock,
+            Sampler2D,
+            Sampler2DArray,
+            USampler2D,
+            // any other uniform that is not part of a uniform block
+            Other
+        };
+        struct Uniform {
+            // the name of the uniform as in the shader source,
+            // i.e. arrays don't have the trailing [0].
+            Type type = Type::Other;
+        };
+        // a map of uniforms keyed by the uniform name.
+        std::unordered_map<std::string, Uniform> uniforms;
+    };
 
     class GraphicsDevice
     {
@@ -82,7 +101,8 @@ namespace dev
 
         virtual GraphicsShader CompileShader(const std::string& source, ShaderType type, std::string* compile_info) = 0;
 
-        virtual GraphicsProgram BuildProgram(const std::vector<GraphicsShader>& shaders, std::string* build_info) = 0;
+        virtual GraphicsProgram BuildProgram(const std::vector<GraphicsShader>& shaders, std::string* build_info,
+                                             ProgramUniformInfo* uniform_info) = 0;
 
         virtual TextureObject AllocateTexture2D(unsigned texture_width,
                                                 unsigned texture_height, TextureFormat format) = 0;

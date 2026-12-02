@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cassert>
 #include <cstring> // for memcpy
+#include <algorithm>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -298,6 +299,9 @@ struct OpenGLFunctions
     PFNGLGETSTRINGPROC               glGetString;
     PFNGLGETUNIFORMLOCATIONPROC      glGetUniformLocation;
     PFNGLGETUNIFORMBLOCKINDEXPROC    glGetUniformBlockIndex;
+    PFNGLGETACTIVEUNIFORMPROC        glGetActiveUniform;
+    PFNGLGETACTIVEUNIFORMSIVPROC     glGetActiveUniformsiv;
+    PFNGLGETACTIVEUNIFORMBLOCKNAMEPROC glGetActiveUniformBlockName;
     PFNGLUNIFORMBLOCKBINDINGPROC     glUniformBlockBinding;
     PFNGLUNIFORM1UIPROC              glUniform1ui;
     PFNGLUNIFORM2UIPROC              glUniform2ui;
@@ -616,6 +620,9 @@ public:
         RESOLVE(glGetString);
         RESOLVE(glGetUniformLocation);
         RESOLVE(glGetUniformBlockIndex);
+        RESOLVE(glGetActiveUniform);
+        RESOLVE(glGetActiveUniformsiv);
+        RESOLVE(glGetActiveUniformBlockName);
         RESOLVE(glUniformBlockBinding);
         RESOLVE(glUniform1ui);
         RESOLVE(glUniform2ui);
@@ -1530,7 +1537,78 @@ public:
         return {static_cast<unsigned>(shader), type};
     }
 
-    dev::GraphicsProgram BuildProgram(const std::vector<dev::GraphicsShader>& shaders, std::string* build_info) override
+    // Query the uniforms that are active in the linked program.
+    void QueryActiveUniforms(GLuint program, dev::ProgramUniformInfo& info) const
+    {
+        using Type = dev::ProgramUniformInfo::Type;
+
+        info.uniforms.clear();
+
+        GLint uniform_count = 0;
+        GL_CALL(glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &uniform_count));
+
+        GLint max_name_length = 0;
+        GL_CALL(glGetProgramiv(program, GL_ACTIVE_UNIFORM_MAX_LENGTH, &max_name_length));
+
+        std::vector<GLchar> name_buffer(std::max(max_name_length, 1));
+
+        for (GLint i=0; i<uniform_count; ++i)
+        {
+            // the members of uniform blocks are also listed as active uniforms. skip
+            // them since the block itself is listed separately. (block index -1 means
+            // that the uniform is not in a block.)
+            const GLuint index = i;
+            GLint block_index = -1;
+            GL_CALL(glGetActiveUniformsiv(program, 1, &index, GL_UNIFORM_BLOCK_INDEX, &block_index));
+            if (block_index != -1)
+                continue;
+
+            GLsizei length = 0;
+            GLint size = 0;
+            GLenum type = GL_NONE;
+            GL_CALL(glGetActiveUniform(program, i, (GLsizei)name_buffer.size(), &length, &size, &type, name_buffer.data()));
+
+            dev::ProgramUniformInfo::Uniform uniform;
+            std::string name;
+            name.assign(name_buffer.data(), length);
+            // arrays are reported with the [0] postfix
+            if (name.size() > 3 && name.compare(name.size()-3, 3, "[0]") == 0)
+                name.resize(name.size()-3);
+
+            if (type == GL_SAMPLER_2D)
+                uniform.type = Type::Sampler2D;
+            else if (type == GL_SAMPLER_2D_ARRAY)
+                uniform.type = Type::Sampler2DArray;
+            else if (type == GL_UNSIGNED_INT_SAMPLER_2D)
+                uniform.type = Type::USampler2D;
+            else uniform.type = Type::Other;
+
+            info.uniforms[std::move(name)] = std::move(uniform);
+        }
+
+        GLint block_count = 0;
+        GL_CALL(glGetProgramiv(program, GL_ACTIVE_UNIFORM_BLOCKS, &block_count));
+
+        GLint max_block_name_length = 0;
+        GL_CALL(glGetProgramiv(program, GL_ACTIVE_UNIFORM_BLOCK_MAX_NAME_LENGTH, &max_block_name_length));
+
+        name_buffer.resize(std::max(max_block_name_length, 1));
+
+        for (GLint i=0; i<block_count; ++i)
+        {
+            GLsizei length = 0;
+            GL_CALL(glGetActiveUniformBlockName(program, i, (GLsizei)name_buffer.size(), &length, name_buffer.data()));
+
+            dev::ProgramUniformInfo::Uniform uniform;
+            std::string name;
+            name.assign(name_buffer.data(), length);
+            uniform.type = Type::UniformBlock;
+            info.uniforms[std::move(name)] = std::move(uniform);
+        }
+    }
+
+    dev::GraphicsProgram BuildProgram(const std::vector<dev::GraphicsShader>& shaders, std::string* build_info,
+                                      dev::ProgramUniformInfo* uniform_info) override
     {
         GLuint program = mGL.glCreateProgram();
         for (const auto& shader: shaders)
@@ -1554,6 +1632,9 @@ public:
             GL_CALL(glDeleteProgram(program));
             return {0};
         }
+        if (uniform_info)
+            QueryActiveUniforms(program, *uniform_info);
+
         return {program};
     }
 
