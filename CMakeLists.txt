@@ -381,6 +381,7 @@ add_library(GameLib
     game/scriptvar.cpp
     game/spline.cpp
     game/tilemap.cpp
+    game/tilemap_class.cpp
     game/tilemap_layer.cpp
     game/tilemap_layer_class.cpp
     game/timeline_transform_animator.cpp)

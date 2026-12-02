@@ -146,6 +146,7 @@ add_executable(UnitTest
     ../game/curve_types.cpp
     ../game/curve.cpp
     ../game/tilemap.cpp
+    ../game/tilemap_class.cpp
     ../game/tilemap_layer.cpp
     ../game/tilemap_layer_class.cpp
     ../uikit/animation.cpp
@@ -326,6 +327,7 @@ set(ENGINE_SRC
   ${CMAKE_CURRENT_LIST_DIR}/../game/curve.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../game/curve_types.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../game/tilemap.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../game/tilemap_class.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../game/tilemap_layer.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../game/tilemap_layer_class.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../game/timeline_transform_animator.cpp
