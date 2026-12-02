@@ -730,7 +730,14 @@ bool PolygonMeshInstance::ApplyDynamicState(const Environment& env, const DrawCa
         else if (mPerceptualGeometry.has_value())
             perceptual_geometry = &mPerceptualGeometry.value();
 
-        ASSERT(perceptual_geometry);
+        // this check used to be an assert (and it should be...) but when we're doing
+        // preloading the engine doesn't setup the call properly.
+        if (!perceptual_geometry)
+        {
+            GFX_PAINT_ERROR("Polygon mesh draw is missing perceptual geometry data. [name='%1']",
+                mClass->GetName());
+            return false;
+        }
 
         if (perceptual_geometry->enable_perceptual_3D_override)
             flags |= static_cast<unsigned>(DrawableFlags::EnablePerceptual3DOverride);
