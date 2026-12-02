@@ -4232,45 +4232,72 @@ void TilemapWidget::ReplaceDeletedResources()
             tile.material_instance.reset();
         }
     }
-    for (unsigned i=0; i<mState.klass->GetNumLayers(); ++i)
+    for (unsigned i=0; i<mState.map->GetNumLayers(); ++i)
     {
-        auto& layer = mState.klass->GetLayer(i);
-        if (!layer.HasRenderComponent())
+        auto& layer_instance = mState.map->GetLayer(i);
+        auto& layer_class = mState.klass->GetLayer(i);
+        if (!layer_instance.HasRenderComponent())
             continue;
 
-        const auto& tilemap_material_id = layer.GetTilemapMaterialId();
-        if (!tilemap_material_id.empty())
+        if (game::IsTilemapPalette(layer_instance.GetPaletteType()))
         {
+            // the tile palette indices index into the tilemap material so when
+            // the material is gone the indices are meaningless. Reset the layer
+            // tiles to nothing. This must only happen when the material is
+            // actually gone, this function also runs on load and on any material delete.
+            const auto& tilemap_material_id = layer_instance.GetTilemapMaterialId();
+            if (tilemap_material_id.empty())
+                continue;
+
             if (!mState.workspace->IsValidMaterial(tilemap_material_id))
             {
-                layer.SetTilemapMaterialId("");
-                WARN("Tilemap layer tilemap material was reset to nothing. [layer='%1']",
-                    layer.GetName());
+                layer_class.SetTilemapMaterialId("");
+                layer_class.ClearPalette();
+                const auto nothing_index = layer_class.GetMaxPaletteIndex();
+                const auto default_index = layer_class.GetDefaultTilePaletteMaterialIndex();
+                const auto cols = layer_class.MapDimension(mState.klass->GetMapWidth());
+                const auto rows = layer_class.MapDimension(mState.klass->GetMapHeight());
+                for (unsigned row=0; row<rows; ++row)
+                {
+                    for (unsigned col=0; col<cols; ++col)
+                    {
+                        std::uint8_t palette_index = 0;
+                        ASSERT(layer_instance.GetTilePaletteIndex(&palette_index, row, col));
+                        if (palette_index == nothing_index)
+                            continue;
+                        if (palette_index != default_index)
+                            layer_instance.SetTilePaletteIndex(nothing_index, row, col);
+                    }
+                }
+                WARN("Tilemap layer tilemap material was reset to nothing and tiles were cleared. [layer='%1']",
+                     layer_class.GetName());
             }
         }
-
-        for (unsigned i=0; i<layer.GetMaxPaletteIndex(); ++i)
+        else
         {
-            const auto& material = layer.GetPaletteMaterialId(i);
-            const auto& drawable = layer.GetPaletteDrawableId(i);
-
-            if (!material.empty())
+            for (unsigned i=0; i<layer_class.GetMaxPaletteIndex(); ++i)
             {
-                if (!mState.workspace->IsValidMaterial(material))
+                const auto& material = layer_class.GetPaletteMaterialId(i);
+                const auto& drawable = layer_class.GetPaletteDrawableId(i);
+
+                if (!material.empty())
                 {
-                    layer.SetPaletteMaterialId("_checkerboard", i);
-                    WARN("Tilemap layer palette material was reset to checkerboard. [layer='%1']",
-                         layer.GetName());
+                    if (!mState.workspace->IsValidMaterial(material))
+                    {
+                        layer_class.SetPaletteMaterialId("_checkerboard", i);
+                        WARN("Tilemap layer palette material was reset to checkerboard. [layer='%1']",
+                             layer_class.GetName());
+                    }
                 }
-            }
 
-            if (!drawable.empty())
-            {
-                if (!mState.workspace->IsValidDrawable(drawable))
+                if (!drawable.empty())
                 {
-                    layer.SetPaletteDrawableId("", i);
-                    WARN("Tilemap layer palette drawable was reset to nothing. [layer='%1']",
-                        layer.GetName());
+                    if (!mState.workspace->IsValidDrawable(drawable))
+                    {
+                        layer_class.SetPaletteDrawableId("", i);
+                        WARN("Tilemap layer palette drawable was reset to nothing. [layer='%1']",
+                            layer_class.GetName());
+                    }
                 }
             }
         }
