@@ -1008,6 +1008,11 @@ inline void SetValue(QDoubleSpinBox* spin, float val)
     }
     spin->setValue(val);
 }
+inline void SetSuffix(gui::Vector2* vec, const app::AnyString& suffix)
+{
+    vec->setSuffix(suffix);
+}
+
 inline void SetSuffix(QDoubleSpinBox* spin, const app::AnyString& suffix)
 {
     QSignalBlocker s(spin);

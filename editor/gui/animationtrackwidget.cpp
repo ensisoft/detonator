@@ -190,6 +190,19 @@ AnimationTrackWidget::AnimationTrackWidget(app::Workspace* workspace)
     mRenderer.SetEditingMode(true);
 
     mUI.setupUi(this);
+
+    // the value range of the transform actuator end values
+    mUI.transformEndPos->setMinimum(-10000.0);
+    mUI.transformEndPos->setMaximum(10000.0);
+    mUI.transformEndSize->setMinimum(-10000.0);
+    mUI.transformEndSize->setMaximum(10000.0);
+    mUI.transformEndScale->setMinimum(0.0);
+    mUI.transformEndScale->setMaximum(10000.0);
+    // the value range of the kinematic actuator end values
+    mUI.kinematicEndVelo->setMinimum(-1000.0);
+    mUI.kinematicEndVelo->setMaximum(1000.0);
+    mUI.kinematicEndAccel->setMinimum(-1000.0);
+    mUI.kinematicEndAccel->setMaximum(1000.0);
     mUI.actionPlay->setEnabled(true);
     mUI.actionPause->setEnabled(false);
     mUI.actionStop->setEnabled(false);
@@ -1244,65 +1257,29 @@ void AnimationTrackWidget::on_timeline_customContextMenuRequested(QPoint)
     menu.exec(QCursor::pos());
 }
 
-void AnimationTrackWidget::on_transformEndPosX_valueChanged(double value)
+void AnimationTrackWidget::on_transformEndPos_ValueChanged(const Vector2* vector)
 {
     if (auto* node = GetCurrentEntityNode())
     {
-        auto pos = node->GetTranslation();
-        pos.x = value;
-        node->SetTranslation(pos);
+        node->SetTranslation(vector->GetValue());
         SetSelectedAnimatorProperties();
     }
 }
 
-void AnimationTrackWidget::on_transformEndPosY_valueChanged(double value)
+void AnimationTrackWidget::on_transformEndSize_ValueChanged(const Vector2* vector)
 {
     if (auto* node = GetCurrentEntityNode())
     {
-        auto pos = node->GetTranslation();
-        pos.y = value;
-        node->SetTranslation(pos);
-        SetSelectedAnimatorProperties();
-    }
-}
-void AnimationTrackWidget::on_transformEndSizeX_valueChanged(double value)
-{
-    if (auto* node = GetCurrentEntityNode())
-    {
-        auto size = node->GetSize();
-        size.x = value;
-        node->SetSize(size);
-        SetSelectedAnimatorProperties();
-    }
-}
-void AnimationTrackWidget::on_transformEndSizeY_valueChanged(double value)
-{
-    if (auto* node = GetCurrentEntityNode())
-    {
-        auto size = node->GetSize();
-        size.y = value;
-        node->SetSize(size);
-        SetSelectedAnimatorProperties();
-    }
-}
-void AnimationTrackWidget::on_transformEndScaleX_valueChanged(double value)
-{
-    if (auto* node = GetCurrentEntityNode())
-    {
-        auto scale = node->GetScale();
-        scale.x = value;
-        node->SetScale(scale);
+        node->SetSize(vector->GetValue());
         SetSelectedAnimatorProperties();
     }
 }
 
-void AnimationTrackWidget::on_transformEndScaleY_valueChanged(double value)
+void AnimationTrackWidget::on_transformEndScale_ValueChanged(const Vector2* vector)
 {
     if (auto* node = GetCurrentEntityNode())
     {
-        auto scale = node->GetScale();
-        scale.y = value;
-        node->SetScale(scale);
+        node->SetScale(vector->GetValue());
         SetSelectedAnimatorProperties();
     }
 }
@@ -1349,11 +1326,7 @@ void AnimationTrackWidget::on_actuatorIsStatic_toggled(bool on)
     SetSelectedTriggerProperties();
 }
 
-void AnimationTrackWidget::on_kinematicEndVeloX_valueChanged(double value)
-{
-    SetSelectedAnimatorProperties();
-}
-void AnimationTrackWidget::on_kinematicEndVeloY_valueChanged(double value)
+void AnimationTrackWidget::on_kinematicEndVelo_ValueChanged(const Vector2* vector)
 {
     SetSelectedAnimatorProperties();
 }
@@ -1362,11 +1335,7 @@ void AnimationTrackWidget::on_kinematicEndVeloZ_valueChanged(double value)
     SetSelectedAnimatorProperties();
 }
 
-void AnimationTrackWidget::on_kinematicEndAccelX_valueChanged(double value)
-{
-    SetSelectedAnimatorProperties();
-}
-void AnimationTrackWidget::on_kinematicEndAccelY_valueChanged(double value)
+void AnimationTrackWidget::on_kinematicEndAccel_ValueChanged(const Vector2* vector)
 {
     SetSelectedAnimatorProperties();
 }
@@ -1469,12 +1438,9 @@ void AnimationTrackWidget::SetActuatorUIDefaults()
     SetValue(mUI.actuatorEndTime, 0.0f);
     SetValue(mUI.actuatorIsStatic, false);
     SetValue(mUI.transformInterpolation, game::TransformAnimatorClass::Interpolation::Cosine);
-    SetValue(mUI.transformEndPosX, 0.0f);
-    SetValue(mUI.transformEndPosY, 0.0f);
-    SetValue(mUI.transformEndSizeX, 0.0f);
-    SetValue(mUI.transformEndSizeY, 0.0f);
-    SetValue(mUI.transformEndScaleX, 0.0f);
-    SetValue(mUI.transformEndScaleY, 0.0f);
+    SetValue(mUI.transformEndPos,   glm::vec2(0.0f, 0.0f));
+    SetValue(mUI.transformEndSize,  glm::vec2(0.0f, 0.0f));
+    SetValue(mUI.transformEndScale, glm::vec2(1.0f, 1.0f));
     SetValue(mUI.transformEndRotation, 0.0f);
     SetValue(mUI.setvalInterpolation, game::PropertyAnimatorClass::Interpolation::Cosine);
     SetValue(mUI.setvalName, game::PropertyAnimatorClass::PropertyName::Drawable_TimeScale);
@@ -1482,12 +1448,11 @@ void AnimationTrackWidget::SetActuatorUIDefaults()
     SetValue(mUI.setvalJoint, -1);
     SetValue(mUI.kinematicTarget, game::KinematicAnimatorClass::Target::RigidBody);
     SetValue(mUI.kinematicInterpolation, game::KinematicAnimatorClass::Interpolation::Cosine);
-    SetValue(mUI.kinematicEndVeloX, 0.0f);
-    SetValue(mUI.kinematicEndVeloY, 0.0f);
+    SetValue(mUI.kinematicEndVelo, glm::vec2(0.0f, 0.0f));
     SetValue(mUI.kinematicEndVeloZ, 0.0f);
-    SetValue(mUI.kinematicEndAccelX, 0.0f);
-    SetValue(mUI.kinematicEndAccelY, 0.0f);
+    SetValue(mUI.kinematicEndAccel, glm::vec2(0.0f, 0.0f));
     SetValue(mUI.kinematicEndAccelZ, 0.0f);
+    UpdateKinematicUnits();
     SetValue(mUI.materialInterpolation, game::MaterialAnimatorClass::Interpolation::Cosine);
     SetValue(mUI.itemFlags, game::BooleanPropertyAnimatorClass::PropertyName::Drawable_VisibleInGame);
     SetValue(mUI.flagAction, game::BooleanPropertyAnimatorClass::PropertyAction::On);
@@ -1564,9 +1529,9 @@ void AnimationTrackWidget::SetSelectedAnimatorProperties()
     if (auto* transform = dynamic_cast<game::TransformAnimatorClass*>(animator))
     {
         transform->SetInterpolation(GetValue(mUI.transformInterpolation));
-        transform->SetEndPosition(GetValue(mUI.transformEndPosX), GetValue(mUI.transformEndPosY));
-        transform->SetEndSize(GetValue(mUI.transformEndSizeX), GetValue(mUI.transformEndSizeY));
-        transform->SetEndScale(GetValue(mUI.transformEndScaleX), GetValue(mUI.transformEndScaleY));
+        transform->SetEndPosition(GetValue(mUI.transformEndPos));
+        transform->SetEndSize(GetValue(mUI.transformEndSize));
+        transform->SetEndScale(GetValue(mUI.transformEndScale));
         transform->SetEndRotation(qDegreesToRadians((float) GetValue(mUI.transformEndRotation)));
         transform->EnableResize(GetValue(mUI.resize));
         transform->EnableRotation(GetValue(mUI.rotate));
@@ -1781,12 +1746,8 @@ void AnimationTrackWidget::SetSelectedAnimatorProperties()
     }
     else if (auto* kinematic = dynamic_cast<game::KinematicAnimatorClass*>(animator))
     {
-        glm::vec2 linear_velocity;
-        glm::vec2 linear_acceleration;
-        linear_velocity.x = GetValue(mUI.kinematicEndVeloX);
-        linear_velocity.y = GetValue(mUI.kinematicEndVeloY);
-        linear_acceleration.x = GetValue(mUI.kinematicEndAccelX);
-        linear_acceleration.y = GetValue(mUI.kinematicEndAccelY);
+        const glm::vec2 linear_velocity     = GetValue(mUI.kinematicEndVelo);
+        const glm::vec2 linear_acceleration = GetValue(mUI.kinematicEndAccel);
 
         kinematic->SetTarget(GetValue(mUI.kinematicTarget));
         kinematic->SetInterpolation(GetValue(mUI.kinematicInterpolation));
@@ -1842,12 +1803,9 @@ void AnimationTrackWidget::on_btnTransformReset_clicked()
         const auto& size    = klass.GetSize();
         const auto& scale   = klass.GetScale();
         const auto rotation = klass.GetRotation();
-        SetValue(mUI.transformEndPosX,     pos.x);
-        SetValue(mUI.transformEndPosY,     pos.y);
-        SetValue(mUI.transformEndSizeX,    size.x);
-        SetValue(mUI.transformEndSizeY,    size.y);
-        SetValue(mUI.transformEndScaleX,   scale.x);
-        SetValue(mUI.transformEndScaleY,   scale.y);
+        SetValue(mUI.transformEndPos,      pos);
+        SetValue(mUI.transformEndSize,     size);
+        SetValue(mUI.transformEndScale,    scale);
         SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
 
         // apply the reset to the visualization entity and to its node instance.
@@ -1954,12 +1912,9 @@ void AnimationTrackWidget::TimelineAnimatorChanged(const TimelineWidget::Timelin
         const auto& scale = ptr->GetEndScale();
         const auto rotation = ptr->GetEndRotation();
         SetValue(mUI.transformInterpolation, ptr->GetInterpolation());
-        SetValue(mUI.transformEndPosX, pos.x);
-        SetValue(mUI.transformEndPosY, pos.y);
-        SetValue(mUI.transformEndSizeX, size.x);
-        SetValue(mUI.transformEndSizeY, size.y);
-        SetValue(mUI.transformEndScaleX, scale.x);
-        SetValue(mUI.transformEndScaleY, scale.y);
+        SetValue(mUI.transformEndPos,   pos);
+        SetValue(mUI.transformEndSize,  size);
+        SetValue(mUI.transformEndScale, scale);
         SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
         SetValue(mUI.actuatorIsStatic, ptr->TestFlag(game::TransformAnimatorClass::Flags::StaticInstance));
         SetValue(mUI.translate, ptr->IsTranslationEnabled());
@@ -1968,12 +1923,9 @@ void AnimationTrackWidget::TimelineAnimatorChanged(const TimelineWidget::Timelin
         SetValue(mUI.rotate, ptr->IsRotationEnable());
         SetEnabled(mUI.actuatorIsStatic, true);
 
-        SetEnabled(mUI.transformEndPosX, ptr->IsTranslationEnabled());
-        SetEnabled(mUI.transformEndPosY, ptr->IsTranslationEnabled());
-        SetEnabled(mUI.transformEndSizeX, ptr->IsResizeEnabled());
-        SetEnabled(mUI.transformEndSizeY, ptr->IsResizeEnabled());
-        SetEnabled(mUI.transformEndScaleY, ptr->IsScalingEnabled());
-        SetEnabled(mUI.transformEndScaleY, ptr->IsScalingEnabled());
+        SetEnabled(mUI.transformEndPos,   ptr->IsTranslationEnabled());
+        SetEnabled(mUI.transformEndSize,  ptr->IsResizeEnabled());
+        SetEnabled(mUI.transformEndScale, ptr->IsScalingEnabled());
         SetEnabled(mUI.transformEndRotation, ptr->IsRotationEnable());
 
         mUI.actuatorProperties->setCurrentWidget(mUI.transformActuator);
@@ -2083,10 +2035,8 @@ void AnimationTrackWidget::TimelineAnimatorChanged(const TimelineWidget::Timelin
         SetValue(mUI.kinematicInterpolation, ptr->GetInterpolation());
         SetValue(mUI.kinematicEndVeloZ,      ptr->GetEndAngularVelocity());
         SetValue(mUI.kinematicEndAccelZ,     ptr->GetEndAngularAcceleration());
-        SetValue(mUI.kinematicEndVeloX,      linear_velocity.x);
-        SetValue(mUI.kinematicEndVeloY,      linear_velocity.y);
-        SetValue(mUI.kinematicEndAccelX,     linear_acceleration.x);
-        SetValue(mUI.kinematicEndAccelY,     linear_acceleration.y);
+        SetValue(mUI.kinematicEndVelo,       linear_velocity);
+        SetValue(mUI.kinematicEndAccel,      linear_acceleration);
         UpdateKinematicUnits();
 
         mUI.curve->SetFunction(ptr->GetInterpolation());
@@ -2661,12 +2611,9 @@ void AnimationTrackWidget::UpdateTransformActuatorUI()
         const auto& size     = node->GetSize();
         const auto& rotation = node->GetRotation();
         const auto& scale    = node->GetScale();
-        SetValue(mUI.transformEndPosX, pos.x);
-        SetValue(mUI.transformEndPosY, pos.y);
-        SetValue(mUI.transformEndSizeX, size.x);
-        SetValue(mUI.transformEndSizeY, size.y);
-        SetValue(mUI.transformEndScaleX, scale.x);
-        SetValue(mUI.transformEndScaleY, scale.y);
+        SetValue(mUI.transformEndPos,   pos);
+        SetValue(mUI.transformEndSize,  size);
+        SetValue(mUI.transformEndScale, scale);
         SetValue(mUI.transformEndRotation, qRadiansToDegrees(rotation));
     }
 }
@@ -2915,26 +2862,20 @@ void AnimationTrackWidget::UpdateKinematicUnits()
     const game::KinematicAnimatorClass::Target target = GetValue(mUI.kinematicTarget);
     if (target == game::KinematicAnimatorClass::Target::RigidBody)
     {
-        SetSuffix(mUI.kinematicEndVeloX, " m/s");
-        SetSuffix(mUI.kinematicEndVeloY, " m/s");
+        SetSuffix(mUI.kinematicEndVelo, " m/s");
         SetSuffix(mUI.kinematicEndVeloZ, " rad/s");
-        SetSuffix(mUI.kinematicEndAccelX, " m/s²");
-        SetSuffix(mUI.kinematicEndAccelY, " m/s²");
+        SetSuffix(mUI.kinematicEndAccel, " m/s²");
         SetSuffix(mUI.kinematicEndAccelZ, " rad/s²");
-        SetEnabled(mUI.kinematicEndAccelX, false);
-        SetEnabled(mUI.kinematicEndAccelY, false);
+        SetEnabled(mUI.kinematicEndAccel, false);
         SetEnabled(mUI.kinematicEndAccelZ, false);
     }
     else if (target == game::KinematicAnimatorClass::Target::LinearMover)
     {
-        SetSuffix(mUI.kinematicEndVeloX, " u/s");
-        SetSuffix(mUI.kinematicEndVeloY, " u/s");
+        SetSuffix(mUI.kinematicEndVelo, " u/s");
         SetSuffix(mUI.kinematicEndVeloZ, " rad/s");
-        SetSuffix(mUI.kinematicEndAccelX, " u/s²");
-        SetSuffix(mUI.kinematicEndAccelY, " u/s²");
+        SetSuffix(mUI.kinematicEndAccel, " u/s²");
         SetSuffix(mUI.kinematicEndAccelZ, " rad/s²");
-        SetEnabled(mUI.kinematicEndAccelX, true);
-        SetEnabled(mUI.kinematicEndAccelY, true);
+        SetEnabled(mUI.kinematicEndAccel, true);
         SetEnabled(mUI.kinematicEndAccelZ, true);
     } else BUG("Missing kinematic actuator target type.");
 }

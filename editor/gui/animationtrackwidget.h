@@ -120,12 +120,9 @@ namespace gui
         void on_transformInterpolation_currentIndexChanged(int index);
         void on_setvalInterpolation_currentIndexChanged(int index);
         void on_setvalName_currentIndexChanged(int index);
-        void on_transformEndPosX_valueChanged(double value);
-        void on_transformEndPosY_valueChanged(double value);
-        void on_transformEndSizeX_valueChanged(double value);
-        void on_transformEndSizeY_valueChanged(double value);
-        void on_transformEndScaleX_valueChanged(double value);
-        void on_transformEndScaleY_valueChanged(double value);
+        void on_transformEndPos_ValueChanged(const Vector2* vector);
+        void on_transformEndSize_ValueChanged(const Vector2* vector);
+        void on_transformEndScale_ValueChanged(const Vector2* vector);
         void on_transformEndRotation_valueChanged(double value);
         void on_translate_stateChanged(int);
         void on_resize_stateChanged(int);
@@ -137,11 +134,9 @@ namespace gui
 
         void on_kinematicInterpolation_currentIndexChanged(int index);
         void on_kinematicTarget_currentIndexChanged(int index);
-        void on_kinematicEndVeloX_valueChanged(double value);
-        void on_kinematicEndVeloY_valueChanged(double value);
+        void on_kinematicEndVelo_ValueChanged(const Vector2* vector);
         void on_kinematicEndVeloZ_valueChanged(double value);
-        void on_kinematicEndAccelX_valueChanged(double value);
-        void on_kinematicEndAccelY_valueChanged(double value);
+        void on_kinematicEndAccel_ValueChanged(const Vector2* vector);
         void on_kinematicEndAccelZ_valueChanged(double value);
 
         void on_itemFlags_currentIndexChanged(int);

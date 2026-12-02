@@ -912,7 +912,7 @@
               <property name="bottomMargin">
                <number>0</number>
               </property>
-              <item row="3" column="2" colspan="2">
+              <item row="4" column="2" colspan="2">
                <layout class="QHBoxLayout" name="horizontalLayout_6">
                 <item>
                  <widget class="QPushButton" name="btnTransformPlus90">
@@ -942,116 +942,10 @@
                 </item>
                </layout>
               </item>
-              <item row="1" column="1">
-               <widget class="QDoubleSpinBox" name="transformEndPosX">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimum">
-                 <double>-10000.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>10000.000000000000000</double>
-                </property>
-                <property name="stepType">
-                 <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="3">
-               <widget class="QDoubleSpinBox" name="transformEndSizeY">
-                <property name="minimum">
-                 <double>-10000.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>10000.000000000000000</double>
-                </property>
-                <property name="stepType">
-                 <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="5">
-               <widget class="QDoubleSpinBox" name="transformEndScaleY">
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>10000.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.100000000000000</double>
-                </property>
-                <property name="stepType">
-                 <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                </property>
-                <property name="value">
-                 <double>1.000000000000000</double>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="0">
-               <widget class="QLabel" name="label_23">
-                <property name="styleSheet">
-                 <string notr="true">color: rgb(0, 200, 0)</string>
-                </property>
-                <property name="text">
-                 <string>X Pos</string>
-                </property>
-               </widget>
-              </item>
               <item row="0" column="0">
                <widget class="QLabel" name="label_15">
                 <property name="text">
                  <string>Interpolation</string>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="4">
-               <widget class="QLabel" name="label_29">
-                <property name="styleSheet">
-                 <string notr="true">color: rgb(200,0, 0)</string>
-                </property>
-                <property name="text">
-                 <string>Y Scale</string>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="2">
-               <widget class="QLabel" name="label_2">
-                <property name="styleSheet">
-                 <string notr="true">color: rgb(200,0, 0)</string>
-                </property>
-                <property name="text">
-                 <string>Y Size</string>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="5">
-               <widget class="QDoubleSpinBox" name="transformEndScaleX">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>10000.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.100000000000000</double>
-                </property>
-                <property name="stepType">
-                 <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                </property>
-                <property name="value">
-                 <double>1.000000000000000</double>
                 </property>
                </widget>
               </item>
@@ -1065,14 +959,92 @@
                 </property>
                </widget>
               </item>
+              <item row="1" column="0">
+               <widget class="QLabel" name="label_transformEndPos">
+                <property name="text">
+                 <string>Position</string>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1" colspan="5">
+               <widget class="gui::Vector2" name="transformEndPos">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="x">
+                 <double>0.0</double>
+                </property>
+                <property name="y">
+                 <double>0.0</double>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="label_transformEndSize">
+                <property name="text">
+                 <string>Size</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1" colspan="5">
+               <widget class="gui::Vector2" name="transformEndSize">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="x">
+                 <double>0.0</double>
+                </property>
+                <property name="y">
+                 <double>0.0</double>
+                </property>
+               </widget>
+              </item>
               <item row="3" column="0">
+               <widget class="QLabel" name="label_transformEndScale">
+                <property name="text">
+                 <string>Scale</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1" colspan="5">
+               <widget class="gui::Vector2" name="transformEndScale">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="x">
+                 <double>1.0</double>
+                </property>
+                <property name="y">
+                 <double>1.0</double>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="0">
                <widget class="QLabel" name="label_28">
                 <property name="text">
                  <string>Rotation</string>
                 </property>
                </widget>
               </item>
-              <item row="3" column="1">
+              <item row="4" column="1">
                <widget class="QDoubleSpinBox" name="transformEndRotation">
                 <property name="wrapping">
                  <bool>true</bool>
@@ -1088,17 +1060,7 @@
                 </property>
                </widget>
               </item>
-              <item row="1" column="4">
-               <widget class="QLabel" name="label_25">
-                <property name="styleSheet">
-                 <string notr="true">color: rgb(0, 200, 0)</string>
-                </property>
-                <property name="text">
-                 <string>X Scale</string>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="4" colspan="2">
+              <item row="4" column="4" colspan="2">
                <widget class="QPushButton" name="btnTransformReset">
                 <property name="sizePolicy">
                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
@@ -1111,65 +1073,7 @@
                 </property>
                </widget>
               </item>
-              <item row="1" column="2">
-               <widget class="QLabel" name="label_24">
-                <property name="styleSheet">
-                 <string notr="true">color: rgb(0, 200, 0)</string>
-                </property>
-                <property name="text">
-                 <string>X Size</string>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="3">
-               <widget class="QDoubleSpinBox" name="transformEndSizeX">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimum">
-                 <double>-10000.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>10000.000000000000000</double>
-                </property>
-                <property name="stepType">
-                 <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="label_26">
-                <property name="styleSheet">
-                 <string notr="true">color: rgb(200,0, 0)</string>
-                </property>
-                <property name="text">
-                 <string>Y Pos</string>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="1">
-               <widget class="QDoubleSpinBox" name="transformEndPosY">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimum">
-                 <double>-10000.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>10000.000000000000000</double>
-                </property>
-                <property name="stepType">
-                 <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                </property>
-               </widget>
-              </item>
-              <item row="4" column="0" colspan="6">
+              <item row="5" column="0" colspan="6">
                <layout class="QHBoxLayout" name="horizontalLayout">
                 <item>
                  <widget class="QCheckBox" name="translate">
@@ -1389,52 +1293,36 @@
                </widget>
               </item>
               <item row="2" column="1">
-               <layout class="QHBoxLayout" name="horizontalLayout_5">
-                <item>
-                 <widget class="QDoubleSpinBox" name="kinematicEndVeloX">
-                  <property name="suffix">
-                   <string> m/s</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-1000.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>0.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QDoubleSpinBox" name="kinematicEndVeloY">
-                  <property name="suffix">
-                   <string> m/s</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-1000.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>0.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
+               <widget class="gui::Vector2" name="kinematicEndVelo">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="suffix">
+                 <string> m/s</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="gui::Vector2" name="kinematicEndAccel">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
+                <property name="suffix">
+                 <string> m/s²</string>
+                </property>
+               </widget>
               </item>
               <item row="1" column="0">
                <widget class="QLabel" name="label_18">
@@ -1449,54 +1337,6 @@
                  <string>Linear velocity</string>
                 </property>
                </widget>
-              </item>
-              <item row="3" column="1">
-               <layout class="QHBoxLayout" name="horizontalLayout_7">
-                <item>
-                 <widget class="QDoubleSpinBox" name="kinematicEndAccelX">
-                  <property name="suffix">
-                   <string> m/s²</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-1000.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>0.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QDoubleSpinBox" name="kinematicEndAccelY">
-                  <property name="suffix">
-                   <string> m/s²</string>
-                  </property>
-                  <property name="minimum">
-                   <double>-1000.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>0.100000000000000</double>
-                  </property>
-                  <property name="stepType">
-                   <enum>QAbstractSpinBox::AdaptiveDecimalStepType</enum>
-                  </property>
-                  <property name="value">
-                   <double>0.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
               </item>
               <item row="3" column="0">
                <widget class="QLabel" name="label_19">
@@ -1952,6 +1792,11 @@
  </widget>
  <customwidgets>
   <customwidget>
+   <class>gui::Vector2</class>
+   <extends>QWidget</extends>
+   <header>vector2.h</header>
+  </customwidget>
+  <customwidget>
    <class>color_widgets::ColorPreview</class>
    <extends>QWidget</extends>
    <header>color_preview.hpp</header>
@@ -2025,12 +1870,9 @@
   <tabstop>materialInterpolation</tabstop>
   <tabstop>btnMaterialParameters</tabstop>
   <tabstop>transformInterpolation</tabstop>
-  <tabstop>transformEndPosX</tabstop>
-  <tabstop>transformEndPosY</tabstop>
-  <tabstop>transformEndSizeX</tabstop>
-  <tabstop>transformEndSizeY</tabstop>
-  <tabstop>transformEndScaleX</tabstop>
-  <tabstop>transformEndScaleY</tabstop>
+  <tabstop>transformEndPos</tabstop>
+  <tabstop>transformEndSize</tabstop>
+  <tabstop>transformEndScale</tabstop>
   <tabstop>transformEndRotation</tabstop>
   <tabstop>btnTransformPlus90</tabstop>
   <tabstop>btnTransformMinus90</tabstop>
@@ -2045,10 +1887,8 @@
   <tabstop>setvalEndValue</tabstop>
   <tabstop>kinematicInterpolation</tabstop>
   <tabstop>kinematicTarget</tabstop>
-  <tabstop>kinematicEndVeloX</tabstop>
-  <tabstop>kinematicEndVeloY</tabstop>
-  <tabstop>kinematicEndAccelX</tabstop>
-  <tabstop>kinematicEndAccelY</tabstop>
+  <tabstop>kinematicEndVelo</tabstop>
+  <tabstop>kinematicEndAccel</tabstop>
   <tabstop>kinematicEndVeloZ</tabstop>
   <tabstop>kinematicEndAccelZ</tabstop>
   <tabstop>itemFlags</tabstop>
