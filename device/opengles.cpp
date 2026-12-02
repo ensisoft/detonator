@@ -1539,12 +1539,9 @@ public:
             GL_CALL(glAttachShader(program, shader.GetHandle()));
         }
         GL_CALL(glLinkProgram(program));
-        GL_CALL(glValidateProgram(program));
 
         GLint link_status = 0;
-        GLint valid_status = 0;
         GL_CALL(glGetProgramiv(program, GL_LINK_STATUS, &link_status));
-        GL_CALL(glGetProgramiv(program, GL_VALIDATE_STATUS, &valid_status));
 
         GLint length = 0;
         GL_CALL(glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length));
@@ -1552,7 +1549,7 @@ public:
         build_info->resize(length);
         GL_CALL(glGetProgramInfoLog(program, length, nullptr, &(*build_info)[0]));
 
-        if (link_status == 0 || valid_status == 0)
+        if (link_status == 0)
         {
             GL_CALL(glDeleteProgram(program));
             return {0};
