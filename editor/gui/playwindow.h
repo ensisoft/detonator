@@ -36,6 +36,7 @@
 #include "base/trace.h"
 #include "base/threadpool.h"
 #include "game/scene_class.h"
+#include "game/tilemap_class.h"
 #include "engine/library/library.h"
 #include "editor/app/eventlog.h"
 #include "editor/gui/dlgeventlog.h"
@@ -87,6 +88,7 @@ namespace gui
         bool LoadPreview(const std::shared_ptr<const game::EntityClass>& entity, game::SceneProjection projection);
         bool LoadPreview(const std::shared_ptr<const game::SceneClass>& scene);
         bool LoadPreview(const std::shared_ptr<const uik::Window>& window);
+        bool LoadPreview(const std::shared_ptr<const game::TilemapClass>& map);
 
         void ConfigurePreviewRenderer(const engine::Engine::RendererConfig& config);
 

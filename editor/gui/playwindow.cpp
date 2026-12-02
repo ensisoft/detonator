@@ -494,6 +494,8 @@ public:
     {
         if (name == "_entity_preview_scene_" || (mEntityPreviewScene && mEntityPreviewScene->GetName() == name))
             return mEntityPreviewScene;
+        else if (name == "_map_preview_scene_" || (mMapPreviewScene && mMapPreviewScene->GetName() == name))
+            return mMapPreviewScene;
         else if (name == "_scene_preview_")
             return mScenePreview;
         return mWorkspace.FindSceneClassByName(name);
@@ -502,16 +504,24 @@ public:
     {
         if (id == "_entity_preview_scene_" || (mEntityPreviewScene && mEntityPreviewScene->GetId() == id))
             return mEntityPreviewScene;
+        else if (id == "_map_preview_scene_" || (mMapPreviewScene && mMapPreviewScene->GetId() == id))
+            return mMapPreviewScene;
         else if (id == "_scene_preview_")
             return mScenePreview;
         return mWorkspace.FindSceneClassById(id);
     }
     ClassHandle<const game::TilemapClass> FindTilemapClassById(const std::string& id) const override
     {
+        if (id == "_map_preview_" || (mMapPreview && mMapPreview->GetId() == id))
+            return mMapPreview;
         return mWorkspace.FindTilemapClassById(id);
     }
     void SetUIPreview(const std::shared_ptr<const uik::Window>& window)
     { mUIPreview = window; }
+    void SetMapPreviewScene(const std::shared_ptr<const game::SceneClass>& scene)
+    { mMapPreviewScene = scene; }
+    void SetMapPreview(const std::shared_ptr<const game::TilemapClass>& map)
+    { mMapPreview = map; }
     void SetScenePreview(const std::shared_ptr<const game::SceneClass>& scene)
     { mScenePreview = scene; }
     void SetEntityPreviewScene(const std::shared_ptr<const game::SceneClass>& klass)
@@ -525,6 +535,8 @@ public:
     { return mEntityPreview; }
     auto GetScenePreview() const
     { return mScenePreview; }
+    auto GetMapPreview() const
+    { return mMapPreview; }
 
 private:
     const app::Workspace& mWorkspace;
@@ -532,6 +544,8 @@ private:
     std::shared_ptr<const game::EntityClass> mEntityPreview;
     std::shared_ptr<const game::SceneClass> mScenePreview;
     std::shared_ptr<const uik::Window> mUIPreview;
+    std::shared_ptr<const game::SceneClass> mMapPreviewScene;
+    std::shared_ptr<const game::TilemapClass> mMapPreview;
 };
 
 
@@ -976,6 +990,30 @@ bool PlayWindow::LoadPreview(const std::shared_ptr<const uik::Window>& window)
 
     const auto& settings = mWorkspace.GetProjectSettings();
     InitPreview(settings.preview_ui_script);
+    return true;
+}
+
+bool PlayWindow::LoadPreview(const std::shared_ptr<const game::TilemapClass>& map)
+{
+    if (!LoadLibrary())
+        return false;
+
+    mClassLibrary = std::make_unique<ClassLibrary>(mWorkspace);
+    mClassLibrary->SetMapPreview(map);
+
+    // when doing a preview for a map we must setup a temporary / dummy scene
+    // that refers to the map in order for the scene to have a tilemap.
+    auto scene = std::make_shared<game::SceneClass>();
+    scene->SetName("_map_preview_scene_");
+    scene->SetTilemapId(map->GetId());
+    mClassLibrary->SetMapPreviewScene(scene);
+
+    QTimer::singleShot(10, [map, this]() {
+        SetWindowTitle(this, map->GetName());
+    });
+
+    const auto& settings = mWorkspace.GetProjectSettings();
+    InitPreview(settings.preview_map_script);
     return true;
 }
 
@@ -1438,6 +1476,15 @@ void PlayWindow::InitPreview(const QString& script)
                 klass.type = engine::ClassLibrary::ClassType::Entity;
                 klass.name = entity->GetName();
                 klass.id   = entity->GetId();
+                mEngine->PreloadClass(klass, 0, 1, screen.get());
+            }
+
+            if (auto map = mClassLibrary->GetMapPreview())
+            {
+                engine::Engine::ContentClass klass;
+                klass.type = engine::ClassLibrary::ClassType::Tilemap;
+                klass.name = map->GetName();
+                klass.id   = map->GetId();
                 mEngine->PreloadClass(klass, 0, 1, screen.get());
             }
 

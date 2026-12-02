@@ -92,6 +92,7 @@ void IntoJson(QJsonObject& project, const ProjectSettings& settings)
     JsonWrite(project, "preview_entity_script"   ,  settings.preview_entity_script);
     JsonWrite(project, "preview_scene_script"    ,  settings.preview_scene_script);
     JsonWrite(project, "preview_ui_script"       ,  settings.preview_ui_script);
+    JsonWrite(project, "preview_map_script"      ,  settings.preview_map_script);
 }
 
 void FromJson(const QJsonObject& project, ProjectSettings& settings)
@@ -166,6 +167,7 @@ void FromJson(const QJsonObject& project, ProjectSettings& settings)
     JsonReadSafe(project, "preview_entity_script"     , &settings.preview_entity_script);
     JsonReadSafe(project, "preview_scene_script"      , &settings.preview_scene_script);
     JsonReadSafe(project, "preview_ui_script"         , &settings.preview_ui_script);
+    JsonReadSafe(project, "preview_map_script"        , &settings.preview_map_script);
 }
 
 } // namespace

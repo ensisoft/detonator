@@ -40,6 +40,7 @@ namespace gui
 {
     class MouseTool;
     class PaletteMaterial;
+    class PlayWindow;
 
     class TilemapWidget : public MainWidget
     {
@@ -75,6 +76,7 @@ namespace gui
         bool OnKeyDown(QKeyEvent* key) override;
         bool GetStats(Stats* stats) const override;
         void Refresh() override;
+        void RunGameLoopOnce() override;
         void OnAddResource(const app::Resource* resource) override;
         void OnRemoveResource(const app::Resource* resource) override;
         void OnUpdateResource(const app::Resource* resource) override;
@@ -86,6 +88,7 @@ namespace gui
         void on_tileScale_ValueChanged(const Vector2*);
         void on_btnApplyMapSize_clicked();
         void on_actionSave_triggered();
+        void on_actionPreview_triggered();
         void on_actionNewLayer_triggered();
         void on_actionEditLayer_triggered();
         void on_actionDeleteLayer_triggered();
@@ -212,6 +215,8 @@ namespace gui
             float camera_offset_y = 0.0f;
             engine::Renderer renderer;
         } mState;
+        // Preview window (if any)
+        std::unique_ptr<PlayWindow> mPreview;
 
         Settings mTileToolSettings;
 

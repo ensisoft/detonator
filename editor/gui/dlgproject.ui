@@ -1816,6 +1816,41 @@
             </property>
            </widget>
           </item>
+          <item row="3" column="1">
+           <layout class="QHBoxLayout" name="horizontalLayout_mapscript">
+            <item>
+             <widget class="QLineEdit" name="edtPreviewMapScript">
+              <property name="sizePolicy">
+               <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                <horstretch>0</horstretch>
+                <verstretch>0</verstretch>
+               </sizepolicy>
+              </property>
+              <property name="text">
+               <string>app://scripts/preview/map.lua</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QToolButton" name="btnSelectPreviewMapScript">
+              <property name="text">
+               <string>Browse ...</string>
+              </property>
+              <property name="icon">
+               <iconset resource="../resource/resource.qrc">
+                <normaloff>:/16x16_ico_png/folder.png</normaloff>:/16x16_ico_png/folder.png</iconset>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="3" column="0">
+           <widget class="QLabel" name="label_map_script">
+            <property name="text">
+             <string>Map script</string>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>
@@ -2064,6 +2099,8 @@
   <tabstop>btnSelectPreviewSceneScript</tabstop>
   <tabstop>edtPreviewUIScript</tabstop>
   <tabstop>btnSelectPreviewUIScript</tabstop>
+  <tabstop>edtPreviewMapScript</tabstop>
+  <tabstop>btnSelectPreviewMapScript</tabstop>
   <tabstop>viewportWidth</tabstop>
   <tabstop>viewportHeight</tabstop>
   <tabstop>btnAccept</tabstop>

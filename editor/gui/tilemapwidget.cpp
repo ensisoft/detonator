@@ -59,6 +59,7 @@
 #include "editor/gui/dlgmaterial.h"
 #include "editor/gui/dlgtiletool.h"
 #include "editor/gui/palettematerial.h"
+#include "editor/gui/playwindow.h"
 #include "editor/gui/translation.h"
 
 namespace{
@@ -1360,6 +1361,8 @@ void TilemapWidget::InitializeSettings(const UISettings& settings)
 }
 void TilemapWidget::AddActions(QToolBar& bar)
 {
+    bar.addAction(mUI.actionPreview);
+    bar.addSeparator();
     bar.addAction(mUI.actionSave);
     bar.addSeparator();
     bar.addAction(mUI.actionNewLayer);
@@ -1367,6 +1370,8 @@ void TilemapWidget::AddActions(QToolBar& bar)
 
 void TilemapWidget::AddActions(QMenu& menu)
 {
+    menu.addAction(mUI.actionPreview);
+    menu.addSeparator();
     menu.addAction(mUI.actionSave);
     menu.addSeparator();
     menu.addAction(mUI.actionNewLayer);
@@ -1591,6 +1596,13 @@ void TilemapWidget::ReloadTextures()
 }
 void TilemapWidget::Shutdown()
 {
+    if (mPreview)
+    {
+        mPreview->Shutdown();
+        mPreview->close();
+        mPreview.reset();
+    }
+
     mUI.widget->Dispose();
 }
 void TilemapWidget::Update(double dt)
@@ -1686,9 +1698,52 @@ bool TilemapWidget::GetStats(Stats* stats) const
     stats->device.streaming_vbo_mem_alloc = dev_stats.streaming_vbo_mem_alloc;
     return true;
 }
+void TilemapWidget::RunGameLoopOnce()
+{
+    // WARNING: Calling into PlayWindow will change the OpenGL context on *this* thread
+    if (!mPreview)
+        return;
+
+    if (mPreview->IsClosed())
+    {
+        mPreview->SaveState("preview_window");
+        mPreview->Shutdown();
+        mPreview->close();
+        mPreview.reset();
+    }
+    else
+    {
+        mPreview->RunGameLoopOnce();
+    }
+}
 void TilemapWidget::Refresh()
 {
+    if (mPreview && !mPreview->IsClosed())
+    {
+        mPreview->NonGameTick();
+    }
+
     RefreshPreviews(false);
+}
+
+void TilemapWidget::on_actionPreview_triggered()
+{
+    if (mPreview)
+    {
+        mPreview->ActivateWindow();
+    }
+    else
+    {
+        // we have to save the data files before the preview can run,
+        // to make sure that content is as-expected and the files exist.
+        on_actionSave_triggered();
+
+        auto preview = std::make_unique<PlayWindow>(*mState.workspace);
+        preview->LoadState("preview_window", this);
+        preview->ShowWithWAR();
+        preview->LoadPreview(mState.klass);
+        mPreview = std::move(preview);
+    }
 }
 
 void TilemapWidget::on_mapName_textChanged()

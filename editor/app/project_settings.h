@@ -236,6 +236,8 @@ namespace app
         QString preview_scene_script = "app://scripts/preview/scene.lua";
         // Which script to run when previewing a UI
         QString preview_ui_script = "app://scripts/preview/ui.lua";
+        // Which script to run when previewing a tilemap.
+        QString preview_map_script = "app://scripts/preview/map.lua";
     };
 
     void IntoJson(QJsonObject& json, const ProjectSettings& settings);

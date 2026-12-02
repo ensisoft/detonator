@@ -45,6 +45,7 @@ namespace gui
         void on_btnSelectPreviewEntityScript_clicked();
         void on_btnSelectPreviewSceneScript_clicked();
         void on_btnSelectPreviewUIScript_clicked();
+        void on_btnSelectPreviewMapScript_clicked();
     private:
         Ui::DlgProject mUI;
     private:
