@@ -40,7 +40,10 @@ namespace game
 
 TilemapClass::TilemapClass()
   : mId(base::RandomString(10))
-{}
+{
+    mFlags.set(Flags::TickMap,   true);
+    mFlags.set(Flags::UpdateMap, true);
+}
 TilemapClass::TilemapClass(const TilemapClass& other)
 {
     mId              = other.mId;
@@ -52,6 +55,8 @@ TilemapClass::TilemapClass(const TilemapClass& other)
     mTileRenderScale = other.mTileRenderScale;
     mScriptFile      = other.mScriptFile;
     mPerspective     = other.mPerspective;
+    mFlags           = other.mFlags;
+    mScriptVars      = other.mScriptVars;
     for (auto& layer : other.mLayers)
     {
         mLayers.push_back(std::make_shared<TilemapLayerClass>(*layer));
@@ -144,6 +149,68 @@ size_t TilemapClass::FindLayerIndex(const TilemapLayerClass* layer) const
     return mLayers.size();
 }
 
+void TilemapClass::AddScriptVar(const ScriptVar& var)
+{
+    mScriptVars.push_back(var);
+}
+void TilemapClass::AddScriptVar(ScriptVar&& var)
+{
+    mScriptVars.push_back(std::move(var));
+}
+void TilemapClass::DeleteScriptVar(size_t index)
+{
+    ASSERT(index < mScriptVars.size());
+    mScriptVars.erase(mScriptVars.begin() + index);
+}
+void TilemapClass::SetScriptVar(size_t index, const ScriptVar& var)
+{
+    ASSERT(index < mScriptVars.size());
+    mScriptVars[index] = var;
+}
+void TilemapClass::SetScriptVar(size_t index, ScriptVar&& var)
+{
+    ASSERT(index < mScriptVars.size());
+    mScriptVars[index] = std::move(var);
+}
+ScriptVar& TilemapClass::GetScriptVar(size_t index)
+{
+    ASSERT(index < mScriptVars.size());
+    return mScriptVars[index];
+}
+ScriptVar* TilemapClass::FindScriptVarByName(const std::string& name)
+{
+    for (auto& var : mScriptVars)
+        if (var.GetName() == name)
+            return &var;
+    return nullptr;
+}
+ScriptVar* TilemapClass::FindScriptVarById(const std::string& id)
+{
+    for (auto& var : mScriptVars)
+        if (var.GetId() == id)
+            return &var;
+    return nullptr;
+}
+const ScriptVar& TilemapClass::GetScriptVar(size_t index) const
+{
+    ASSERT(index < mScriptVars.size());
+    return mScriptVars[index];
+}
+const ScriptVar* TilemapClass::FindScriptVarByName(const std::string& name) const
+{
+    for (const auto& var : mScriptVars)
+        if (var.GetName() == name)
+            return &var;
+    return nullptr;
+}
+const ScriptVar* TilemapClass::FindScriptVarById(const std::string& id) const
+{
+    for (const auto& var : mScriptVars)
+        if (var.GetId() == id)
+            return &var;
+    return nullptr;
+}
+
 size_t TilemapClass::GetHash() const
 {
     size_t hash = 0;
@@ -156,9 +223,14 @@ size_t TilemapClass::GetHash() const
     hash = base::hash_combine(hash, mTileWorldSize),
     hash = base::hash_combine(hash, mTileRenderScale);
     hash = base::hash_combine(hash, mPerspective);
+    hash = base::hash_combine(hash, mFlags);
     for (const auto& layer : mLayers)
     {
         hash = base::hash_combine(hash, layer->GetHash());
+    }
+    for (const auto& var : mScriptVars)
+    {
+        hash = base::hash_combine(hash, var.GetHash());
     }
     return hash;
 }
@@ -204,6 +276,8 @@ TilemapClass TilemapClass::Clone() const
     ret.mTileRenderScale = mTileRenderScale;
     ret.mScriptFile      = mScriptFile;
     ret.mPerspective     = mPerspective;
+    ret.mFlags           = mFlags;
+    ret.mScriptVars      = mScriptVars;
     for (const auto& layer : mLayers)
     {
         auto clone = std::make_shared<TilemapLayerClass>(*layer);
@@ -229,6 +303,8 @@ TilemapClass& TilemapClass::operator=(const TilemapClass& other)
     std::swap(mTileWorldSize,   tmp.mTileWorldSize);
     std::swap(mTileRenderScale, tmp.mTileRenderScale);
     std::swap(mPerspective,     tmp.mPerspective);
+    std::swap(mFlags,           tmp.mFlags);
+    std::swap(mScriptVars,      tmp.mScriptVars);
     return *this;
 }
 
@@ -243,12 +319,19 @@ void TilemapClass::IntoJson(data::Writer& data) const
     data.Write("tile_world_size",   mTileWorldSize);
     data.Write("tile_render_scale", mTileRenderScale);
     data.Write("perspective",       mPerspective);
+    data.Write("flags",             mFlags);
 
     for (const auto& layer : mLayers)
     {
         auto chunk = data.NewWriteChunk();
         layer->IntoJson(*chunk);
         data.AppendChunk("layers", std::move(chunk));
+    }
+    for (const auto& var : mScriptVars)
+    {
+        auto chunk = data.NewWriteChunk();
+        var.IntoJson(*chunk);
+        data.AppendChunk("vars", std::move(chunk));
     }
 }
 
@@ -264,6 +347,7 @@ bool TilemapClass::FromJson(const data::Reader& data)
     ok &= data.Read("tile_world_size",   &mTileWorldSize);
     ok &= data.Read("tile_render_scale", &mTileRenderScale);
     ok &= data.Read("perspective",       &mPerspective);
+    ok &= data.Read("flags",             &mFlags);
 
     for (unsigned i=0; i<data.GetNumChunks("layers"); ++i)
     {
@@ -273,6 +357,14 @@ bool TilemapClass::FromJson(const data::Reader& data)
             WARN("Failed to load tilemap layer. [map='%1', layer='%2']", mName, layer->GetName());
 
         mLayers.push_back(layer);
+    }
+    for (unsigned i=0; i<data.GetNumChunks("vars"); ++i)
+    {
+        const auto& chunk = data.GetReadChunk("vars", i);
+        ScriptVar var;
+        if (var.FromJson(*chunk))
+            mScriptVars.push_back(std::move(var));
+        else WARN("Failed to load tilemap script variable. [map='%1', var='%2']", mName, var.GetName());
     }
     return ok;
 }
@@ -286,6 +378,13 @@ Tilemap::Tilemap(const std::shared_ptr<const TilemapClass>& klass)
         const auto map_width    = klass->GetMapWidth();
         const auto map_height   = klass->GetMapHeight();
         mLayers.push_back(CreateTilemapLayer(layer_klass, map_width, map_height));
+    }
+    // make copies of mutable script variables.
+    for (size_t i=0; i<klass->GetNumScriptVars(); ++i)
+    {
+        auto var = klass->GetScriptVar(i);
+        if (!var.IsReadOnly())
+            mScriptVars.push_back(std::move(var));
     }
 }
 
@@ -387,6 +486,27 @@ std::size_t Tilemap::FindLayerIndex(const TilemapLayer* layer) const noexcept
             return i;
     }
     return mLayers.size();
+}
+
+const ScriptVar* Tilemap::FindScriptVarByName(const std::string& name) const
+{
+    // first check the mutable variables per this instance then check the class.
+    for (const auto& var : mScriptVars)
+    {
+        if (var.GetName() == name)
+            return &var;
+    }
+    return mClass->FindScriptVarByName(name);
+}
+const ScriptVar* Tilemap::FindScriptVarById(const std::string& id) const
+{
+    // first check the mutable variables per this instance then check the class.
+    for (const auto& var : mScriptVars)
+    {
+        if (var.GetId() == id)
+            return &var;
+    }
+    return mClass->FindScriptVarById(id);
 }
 
 void Tilemap::SwapLayers(size_t src, size_t dst) noexcept

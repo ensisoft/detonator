@@ -32,17 +32,26 @@
 #include <cstdint>
 
 #include "base/assert.h"
+#include "base/bitflag.h"
 #include "data/fwd.h"
 #include "game/enum.h"
 #include "game/types.h"
 #include "game/tilemap_types.h"
 #include "game/tilemap_layer.h"
+#include "game/scriptvar.h"
 
 namespace game
 {
     class TilemapClass
     {
     public:
+        enum class Flags {
+            // Tick the map in the script
+            TickMap,
+            // Update the map in the script
+            UpdateMap
+        };
+
         using Perspective = RenderView;
 
         TilemapClass();
@@ -74,9 +83,13 @@ namespace game
         { mTileRenderScale.y = scale; }
         inline void SetRenderLayer(int layer) noexcept
         { mRenderLayer = layer; }
+        inline void SetFlag(Flags flag, bool on_off) noexcept
+        { mFlags.set(flag, on_off); }
 
         inline std::size_t GetNumLayers() const noexcept
         { return mLayers.size(); }
+        inline std::size_t GetNumScriptVars() const noexcept
+        { return mScriptVars.size(); }
         inline std::string GetId() const noexcept
         { return mId; }
         inline std::string GetName() const noexcept
@@ -105,6 +118,10 @@ namespace game
         { return mTileRenderScale.y; }
         inline int GetRenderLayer() const noexcept
         { return mRenderLayer; }
+        inline bool TestFlag(Flags flag) const noexcept
+        { return mFlags.test(flag); }
+        inline const auto& GetFlags() const noexcept
+        { return mFlags; }
 
         void AddLayer(const TilemapLayerClass& layer);
         void AddLayer(TilemapLayerClass&& layer);
@@ -123,6 +140,33 @@ namespace game
         const TilemapLayerClass* FindLayerByName(const std::string& name) const;
 
         std::size_t FindLayerIndex(const TilemapLayerClass* layer) const;
+
+        // Add a new scripting variable to the list of variables.
+        // No checks are made to whether a variable by that name
+        // already exists.
+        void AddScriptVar(const ScriptVar& var);
+        void AddScriptVar(ScriptVar&& var);
+        // Delete the scripting variable at the given index.
+        // The index must be a valid index.
+        void DeleteScriptVar(size_t index);
+        // Set the properties (copy over) the scripting variable at the given index.
+        // The index must be a valid index.
+        void SetScriptVar(size_t index, const ScriptVar& var);
+        void SetScriptVar(size_t index, ScriptVar&& var);
+        // Get the scripting variable at the given index.
+        // The index must be a valid index.
+        ScriptVar& GetScriptVar(size_t index);
+        // Find a scripting variable with the given name. If no such variable
+        // exists then nullptr is returned.
+        ScriptVar* FindScriptVarByName(const std::string& name);
+        ScriptVar* FindScriptVarById(const std::string& id);
+        // Get the scripting variable at the given index.
+        // The index must be a valid index.
+        const ScriptVar& GetScriptVar(size_t index) const;
+        // Find a scripting variable with the given name. If no such variable
+        // exists then nullptr is returned.
+        const ScriptVar* FindScriptVarByName(const std::string& name) const;
+        const ScriptVar* FindScriptVarById(const std::string& id) const;
 
         std::size_t GetHash() const;
         std::shared_ptr<TilemapLayerClass> GetSharedLayerClass(size_t index);
@@ -147,7 +191,9 @@ namespace game
         glm::vec3 mTileWorldSize = {0.0f, 0.0f, 0.0f};
         glm::vec2 mTileRenderScale = {1.0f, 1.0f};
         Perspective mPerspective = Perspective::AxisAligned;
+        base::bitflag<Flags> mFlags;
         std::vector<std::shared_ptr<TilemapLayerClass>> mLayers;
+        std::vector<ScriptVar> mScriptVars;
     };
 
 
@@ -179,6 +225,14 @@ namespace game
         void SwapLayers(size_t src, size_t dst) noexcept;
 
         std::size_t FindLayerIndex(const TilemapLayer* layer) const noexcept;
+
+        // Find a scripting variable.
+        // Returns nullptr if there was no variable by this name.
+        // Note that the const here only implies that the object
+        // may not change in terms of c++ semantics. The actual *value*
+        // can still be changed as long as the variable is not read only.
+        const ScriptVar* FindScriptVarByName(const std::string& name) const;
+        const ScriptVar* FindScriptVarById(const std::string& id) const;
 
         // Map a coordinate on the tile plane to rows and columns.
         // The result will be clamped to the map bounds.
@@ -222,7 +276,7 @@ namespace game
     private:
         std::shared_ptr<const TilemapClass> mClass;
         std::vector<std::unique_ptr<TilemapLayer>> mLayers;
-
+        std::vector<ScriptVar> mScriptVars;
     };
 
     std::unique_ptr<Tilemap> CreateTilemap(const std::shared_ptr<const TilemapClass>& klass);

@@ -409,6 +409,12 @@ void test_tilemap_class()
     klass.SetScriptFile("foobar.lua");
     klass.SetRenderLayer(-4);
 
+    // defaults
+    TEST_REQUIRE(klass.TestFlag(game::TilemapClass::Flags::TickMap)   == true);
+    TEST_REQUIRE(klass.TestFlag(game::TilemapClass::Flags::UpdateMap) == true);
+    klass.SetFlag(game::TilemapClass::Flags::TickMap,   false);
+    klass.SetFlag(game::TilemapClass::Flags::UpdateMap, true);
+
     game::TilemapLayerClass layer0;
     layer0.SetName("layer0");
     layer0.SetType(game::TilemapLayerClass::Type::Render);
@@ -419,12 +425,81 @@ void test_tilemap_class()
     layer0.SetType(game::TilemapLayerClass::Type::DataUInt8);
     klass.AddLayer(layer1);
 
+    // script variables of various types
+    klass.AddScriptVar(game::ScriptVar("int",    123,                              game::ScriptVar::ReadOnly));
+    klass.AddScriptVar(game::ScriptVar("float",  1.5f,                             game::ScriptVar::ReadWrite));
+    klass.AddScriptVar(game::ScriptVar("bool",   true,                             game::ScriptVar::ReadWrite));
+    klass.AddScriptVar(game::ScriptVar("string", std::string("hello"),             game::ScriptVar::ReadOnly));
+    klass.AddScriptVar(game::ScriptVar("vec2",   glm::vec2(1.0f, -2.0f),           game::ScriptVar::ReadWrite));
+    klass.AddScriptVar(game::ScriptVar("color",  game::Color4f(game::Color::Red),  game::ScriptVar::ReadOnly));
+    klass.AddScriptVar(game::ScriptVar("array",  std::vector<int>{6, 0, -4},       game::ScriptVar::ReadOnly));
+    TEST_REQUIRE(klass.GetNumScriptVars() == 7);
+    TEST_REQUIRE(klass.FindScriptVarByName("int"));
+    TEST_REQUIRE(klass.FindScriptVarByName("nope") == nullptr);
+    TEST_REQUIRE(klass.FindScriptVarById(klass.GetScriptVar(1).GetId()) == &klass.GetScriptVar(1));
+    TEST_REQUIRE(klass.FindScriptVarById("nope") == nullptr);
+
+    const auto check_vars = [](const game::TilemapClass& map) {
+        using Type = game::ScriptVar::Type;
+        TEST_REQUIRE(map.GetNumScriptVars() == 7);
+
+        const auto* v = map.FindScriptVarByName("int");
+        TEST_REQUIRE(v);
+        TEST_REQUIRE(v->GetType() == Type::Integer);
+        TEST_REQUIRE(v->IsArray() == false);
+        TEST_REQUIRE(v->IsReadOnly() == true);
+        TEST_REQUIRE(v->GetValue<int>() == 123);
+
+        v = map.FindScriptVarByName("float");
+        TEST_REQUIRE(v);
+        TEST_REQUIRE(v->GetType() == Type::Float);
+        TEST_REQUIRE(v->IsReadOnly() == false);
+        TEST_REQUIRE(v->GetValue<float>() == real::float32(1.5f));
+
+        v = map.FindScriptVarByName("bool");
+        TEST_REQUIRE(v);
+        TEST_REQUIRE(v->GetType() == Type::Boolean);
+        TEST_REQUIRE(v->IsReadOnly() == false);
+        TEST_REQUIRE(v->GetValue<bool>() == true);
+
+        v = map.FindScriptVarByName("string");
+        TEST_REQUIRE(v);
+        TEST_REQUIRE(v->GetType() == Type::String);
+        TEST_REQUIRE(v->IsReadOnly() == true);
+        TEST_REQUIRE(v->GetValue<std::string>() == "hello");
+
+        v = map.FindScriptVarByName("vec2");
+        TEST_REQUIRE(v);
+        TEST_REQUIRE(v->GetType() == Type::Vec2);
+        TEST_REQUIRE(v->IsReadOnly() == false);
+        TEST_REQUIRE(v->GetValue<glm::vec2>() == glm::vec2(1.0f, -2.0f));
+
+        v = map.FindScriptVarByName("color");
+        TEST_REQUIRE(v);
+        TEST_REQUIRE(v->GetType() == Type::Color);
+        TEST_REQUIRE(v->IsReadOnly() == true);
+        TEST_REQUIRE(v->GetValue<game::Color4f>() == game::Color4f(game::Color::Red));
+
+        v = map.FindScriptVarByName("array");
+        TEST_REQUIRE(v);
+        TEST_REQUIRE(v->GetType() == Type::Integer);
+        TEST_REQUIRE(v->IsArray() == true);
+        TEST_REQUIRE(v->IsReadOnly() == true);
+        const auto& arr = v->GetArray<int>();
+        TEST_REQUIRE(arr.size() == 3);
+        TEST_REQUIRE(arr[0] == 6);
+        TEST_REQUIRE(arr[1] == 0);
+        TEST_REQUIRE(arr[2] == -4);
+    };
+    check_vars(klass);
+
     {
         data::JsonObject json;
         klass.IntoJson(json);
         game::TilemapClass ret;
         TEST_REQUIRE(ret.FromJson(json));
         TEST_REQUIRE(ret.GetHash() == klass.GetHash());
+        check_vars(ret);
         TEST_REQUIRE(ret.GetName() == "foobar");
         TEST_REQUIRE(ret.GetScriptFile() == "foobar.lua");
         TEST_REQUIRE(ret.GetMapWidth() == 200);
@@ -439,6 +514,9 @@ void test_tilemap_class()
     {
         game::TilemapClass copy(klass);
         TEST_REQUIRE(copy.GetHash() == klass.GetHash());
+        check_vars(copy);
+        TEST_REQUIRE(copy.TestFlag(game::TilemapClass::Flags::TickMap)   == false);
+        TEST_REQUIRE(copy.TestFlag(game::TilemapClass::Flags::UpdateMap) == true);
     }
 
     {
@@ -451,6 +529,9 @@ void test_tilemap_class()
         TEST_REQUIRE(clone.GetTileWidth() == 5.0f);
         TEST_REQUIRE(clone.GetTileHeight() == 8.0f);
         TEST_REQUIRE(clone.GetTileRenderScale() == glm::vec2(2.0f, 3.0f));
+        check_vars(clone);
+        TEST_REQUIRE(clone.TestFlag(game::TilemapClass::Flags::TickMap)   == false);
+        TEST_REQUIRE(clone.TestFlag(game::TilemapClass::Flags::UpdateMap) == true);
     }
 
     // assignment
@@ -458,6 +539,41 @@ void test_tilemap_class()
         game::TilemapClass foo;
         foo = klass;
         TEST_REQUIRE(foo.GetHash() == klass.GetHash());
+        check_vars(foo);
+        TEST_REQUIRE(foo.TestFlag(game::TilemapClass::Flags::TickMap)   == false);
+        TEST_REQUIRE(foo.TestFlag(game::TilemapClass::Flags::UpdateMap) == true);
+    }
+
+    // flag change affects the hash
+    {
+        game::TilemapClass copy(klass);
+        const auto hash = copy.GetHash();
+        copy.SetFlag(game::TilemapClass::Flags::UpdateMap, false);
+        TEST_REQUIRE(copy.GetHash() != hash);
+    }
+
+    // hash changes when a variable changes
+    {
+        game::TilemapClass copy(klass);
+        const auto hash = copy.GetHash();
+        copy.GetScriptVar(1).SetValue(4.5f); // "float" is read-write
+        TEST_REQUIRE(copy.GetHash() != hash);
+        copy.DeleteScriptVar(0);
+        TEST_REQUIRE(copy.GetNumScriptVars() == 6);
+        TEST_REQUIRE(copy.FindScriptVarByName("int") == nullptr);
+    }
+
+    // instance: only mutable vars are copied, lookup falls back to the class.
+    {
+        game::Tilemap map(klass);
+        const auto* ro = map.FindScriptVarByName("int");
+        TEST_REQUIRE(ro);
+        TEST_REQUIRE(ro == map.GetClass().FindScriptVarByName("int")); // from class
+        const auto* rw = map.FindScriptVarByName("float");
+        TEST_REQUIRE(rw);
+        TEST_REQUIRE(rw != map.GetClass().FindScriptVarByName("float")); // instance copy
+        TEST_REQUIRE(map.FindScriptVarById(rw->GetId()) == rw);
+        TEST_REQUIRE(map.FindScriptVarByName("nope") == nullptr);
     }
 }
 
