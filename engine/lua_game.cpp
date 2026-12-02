@@ -518,6 +518,10 @@ void BindGameLib(sol::state& L)
 
     auto classlib = table.new_usertype<ClassLibrary>("ClassLibrary");
     classlib["FindEntityClassByName"]     = &ClassLibrary::FindEntityClassByName;
+    classlib["FindEntityClass"]           = &ClassLibrary::FindEntityClassByName;
+    classlib["FindSceneClass"]            = &ClassLibrary::FindSceneClassByName;
+    classlib["FindUI"]                    = &ClassLibrary::FindUIByName;
+    classlib["FindAudioGraphClass"]       = &ClassLibrary::FindAudioGraphClassByName;
     classlib["FindEntityClassById"]       = &ClassLibrary::FindEntityClassById;
     classlib["FindSceneClassByName"]      = &ClassLibrary::FindSceneClassByName;
     classlib["FindSceneClassById"]        = &ClassLibrary::FindSceneClassById;
@@ -742,6 +746,7 @@ void BindGameLib(sol::state& L)
     body["GetNumJoints"]                        = &RigidBody::GetNumJoints;
     body["GetJoint"]                            = GetMutable(&RigidBody::GetJoint);
     body["FindJointByName"]                     = &RigidBody::FindJointByName;
+    body["FindJoint"]                           = &RigidBody::FindJointByName;
     body["FindJointByClassId"]                  = &RigidBody::FindJointByClassId;
     body["IsEnabled"]                           = &RigidBody::IsEnabled;
     body["IsSensor"]                            = &RigidBody::IsSensor;
@@ -1100,7 +1105,7 @@ void BindGameLib(sol::state& L)
             return sol::make_object(lua, sol::nil);
         };
 
-    animation["FindAnimatorByName"] =
+    const auto find_animator_by_name =
         [](game::Animation* animation, const std::string& name, sol::this_state state) {
             sol::state_view lua(state);
 
@@ -1122,6 +1127,8 @@ void BindGameLib(sol::state& L)
 
             return sol::make_object(lua, sol::nil);
         };
+    animation["FindAnimatorByName"] = find_animator_by_name;
+    animation["FindAnimator"]       = find_animator_by_name;
 
     using EntityNodeList = ResultVector<EntityNode*>;
     auto entity_node_list = table.new_usertype<EntityNodeList>("EntityNodeList");
@@ -1183,6 +1190,7 @@ void BindGameLib(sol::state& L)
     entity["FindNodeByInstanceId"] = GetMutable(&Entity::FindNodeByInstanceId);
     entity["FindScriptVarById"]    = &Entity::FindScriptVarById;
     entity["FindScriptVarByName"]  = &Entity::FindScriptVarByName;
+    entity["FindScriptVar"]        = &Entity::FindScriptVarByName;
     entity["PlayIdle"]             = &Entity::PlayIdle;
     entity["PlayAnimationByName"]  = &Entity::PlayAnimationByName;
     entity["PlayAnimationById"]    = &Entity::PlayAnimationById;
@@ -1344,6 +1352,7 @@ void BindGameLib(sol::state& L)
     scene_class["GetScriptVar"]        = GetMutable(&SceneClass::GetScriptVar);
     scene_class["FindScriptVarById"]   = GetMutable(&SceneClass::FindScriptVarById);
     scene_class["FindScriptVarByName"] = GetMutable(&SceneClass::FindScriptVarByName);
+    scene_class["FindScriptVar"]       = GetMutable(&SceneClass::FindScriptVarByName);
     scene_class["GetLeftBoundary"]     = [](const SceneClass& klass, sol::this_state state) {
         const float* val = klass.GetLeftBoundary();
         sol::state_view lua(state);
@@ -1418,6 +1427,7 @@ void BindGameLib(sol::state& L)
     map["GetPerspective"]       = [](Tilemap& map) { return base::ToString(map.GetPerspective()); };
     map["GetLayer"]             = GetMutable(&Tilemap::GetLayer);
     map["FindLayerByClassName"] = GetMutable(&Tilemap::FindLayerByClassName);
+    map["FindLayer"]            = GetMutable(&Tilemap::FindLayerByClassName);
     map["FindLayerByClassId"]   = GetMutable(&Tilemap::FindLayerByClassId);
     map["MapToTile"]            = sol::overload(
         [](Tilemap& map, TilemapLayer& layer, const glm::vec2& point) {
@@ -1504,6 +1514,7 @@ void BindGameLib(sol::state& L)
     scene["FindEntityByInstanceName"]   = GetMutable(&Scene::FindEntityByInstanceName);
     scene["FindScriptVarById"]          = &Scene::FindScriptVarById;
     scene["FindScriptVarByName"]        = &Scene::FindScriptVarByName;
+    scene["FindScriptVar"]              = &Scene::FindScriptVarByName;
     scene["KillEntity"]                 = &Scene::KillEntity;
     scene["FindEntityTransform"]        = &Scene::FindEntityTransform;
     scene["FindEntityNodeTransform"]    = &Scene::FindEntityNodeTransform;

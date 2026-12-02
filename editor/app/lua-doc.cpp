@@ -1140,18 +1140,22 @@ void InitLuaDoc()
     DOC_TABLE("game.ClassLibrary");
     DOC_METHOD_1("game.EntityClass", "FindEntityClassByName", "Find an entity class by name.<br>"
                                                               "Returns nil if no such class object could be found.","string", "name");
+    DOC_METHOD_1("game.EntityClass", "FindEntityClass", "Shorthand for FindEntityClassByName", "string", "name");
     DOC_METHOD_1("game.EntityClass", "FindEntityClassById", "Find an entity class by class ID.<br>"
                                                             "Returns nil if no such class object could be found.","string", "id");
     DOC_METHOD_1("game.SceneClass", "FindSceneClassByName", "Find a scene class by name.<br>"
                                                             "Returns nil if no such class object could be found.","string", "name");
+    DOC_METHOD_1("game.SceneClass", "FindSceneClass", "Shorthand for FindSceneClassByName", "string", "name");
     DOC_METHOD_1("game.SceneClass", "FindSceneClassById", "Find a scene class by class ID.<br>"
                                                           "Returns nil if no such class object could be found.","string", "id");
     DOC_METHOD_1("audio.GraphClass", "FindAudioGraphClassByName", "Find an audio graph class by name.<br>"
                                                             "Returns nil if no such class object could be found.","string", "name");
+    DOC_METHOD_1("audio.GraphClass", "FindAudioGraphClass", "Shorthand for FindAudioGraphClassByName", "string", "name");
     DOC_METHOD_1("audio.GraphClass", "FindAudioGraphClassById", "Find an audio graph class by class ID.<br>"
                                                           "Returns nil if no such class object could be found.","string", "id");
     DOC_METHOD_1("uik.Window", "FindUIByName", "Find a UI Window by name.<br>"
                                                "Returns nil if no such window object could be found.","string", "name");
+    DOC_METHOD_1("uik.Window", "FindUI", "Shorthand for FindUIByName", "string", "name");
     DOC_METHOD_1("uik.Window", "FindUIById", "Find a UI Window by ID.<br>"
                                                "Returns nil if no such window object could be found.","string", "id");
 
@@ -1637,6 +1641,7 @@ void InitLuaDoc()
                                                         "Returns nil if no such animator could be found.<br>"
                                                         "In case multiple animator have the same name it's unspecified which one is returned.<br>",
                  "string", "name");
+    DOC_METHOD_1("game.Animator", "FindAnimator", "Shorthand for FindAnimatorByName", "string", "name");
 
     DOC_TABLE("game.Entity");
     DOC_METHOD_0("bool|float|string|int|vec2", "index", "Lua index meta method.<br>"
@@ -1726,6 +1731,7 @@ void InitLuaDoc()
                  "game.EntityEvent", "event");
     DOC_METHOD_1("game.ScriptVar", "FindScriptVarById", "Find a script variable by ID. Returns nil if no such variable was found.", "string", "id");
     DOC_METHOD_1("game.ScriptVar", "FindScriptVarByName", "Find a script variable byt name. Returns nil if no such variable was found.", "string", "name");
+    DOC_METHOD_1("game.ScriptVar", "FindScriptVar", "Shorthand for FindScriptVarByName", "string", "name");
     DOC_METHOD_2("game.EntityNodeList", "HitTest", "Perform a simplistic hit test to see which nodes boxes intersect with the given point.",
                  "float", "x", "float", "y");
     DOC_METHOD_1("game.EntityNodeList", "HitTest", "Perform a simplistic hit test to see which nodes boxes intersect with the given point.",
@@ -1830,6 +1836,7 @@ void InitLuaDoc()
     DOC_METHOD_1("game.ScriptVar", "FindScriptVarByName", "Find a script variable by name.<br>"
                                                           "Returns nil if no such script variable could be found.",
                  "string", "name");
+    DOC_METHOD_1("game.ScriptVar", "FindScriptVar", "Shorthand for FindScriptVarByName", "string", "name");
     DOC_METHOD_0("float|nil", "GetLeftBoundary", "Get the left boundary of the scene if any. If not set then nil is returned.");
     DOC_METHOD_0("float|nil", "GetRightBoundary", "Get the right boundary of the scene if any. If not set then nil is returned.");
     DOC_METHOD_0("float|nil", "GetTopBoundary", "Get the top boundary of the scene if any. If not set then nil is returned.");
@@ -1872,6 +1879,11 @@ void InitLuaDoc()
     DOC_METHOD_0("float", "GetTileWidth", "Get the width of the tile in units.");
     DOC_METHOD_0("float", "GetTileHeight", "Get the height of the tile in units.");
     DOC_METHOD_1("game.MapLayer", "GetLayer", "Get a map layer at the given index. The index must be valid.", "unsigned", "index");
+    DOC_METHOD_1("game.MapLayer", "FindLayerByClassName", "Find a map layer by its class name.<br>"
+                                                          "Returns nil if no such layer could be found.", "string", "name");
+    DOC_METHOD_1("game.MapLayer", "FindLayer", "Shorthand for FindLayerByClassName", "string", "name");
+    DOC_METHOD_1("game.MapLayer", "FindLayerByClassId", "Find a map layer by its class ID.<br>"
+                                                        "Returns nil if no such layer could be found.", "string", "id");
     DOC_METHOD_1("number, number", "MapToTile", "Map a point on the tile layer plane to a tile (row, col) coordinate.<br>"
                                                 "The result is *not* clamped, thus it's possible to produce negative values or row/col that would be out of bounds on tile grid.<br>"
                                                 "Use ClampRowCol to clamp the coordinates to a valid range.",
@@ -2027,6 +2039,7 @@ void InitLuaDoc()
                  "base.FPoint|glm.vec2", "point", "float", "radius", "string", "mode");
     DOC_METHOD_1("game.ScriptVar", "FindScriptVarById", "Find a script variable by its ID. Returns nil if no such variable was found.", "string", "id");
     DOC_METHOD_1("game.ScriptVar", "FindScriptVarByName", "Find a script variable byt its name. Returns nil if no such variable was found.", "string", "name");
+    DOC_METHOD_1("game.ScriptVar", "FindScriptVar", "Shorthand for FindScriptVarByName", "string", "name");
 
     DOC_TABLE("game.RayCastResult");
     DOC_OBJECT_PROPERTY("game.EntityNode", "node", "The entity node (with rigid body) that intersected with the ray.");
