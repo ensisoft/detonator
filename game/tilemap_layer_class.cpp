@@ -84,7 +84,7 @@ public:
         const auto dst_layer_width_tiles = klass.MapDimension(dst_map_size.GetWidth());
         const auto dst_layer_height_tiles = klass.MapDimension(dst_map_size.GetHeight());
 
-        const auto& default_tile = klass.template GetDefaultTileValue<Tile>();
+        const auto& default_tile = klass.GetDefaultTileValue<Tile>();
 
         const auto max_rows = std::min(src_layer_height_tiles, dst_layer_height_tiles);
         const auto max_cols = std::min(src_layer_width_tiles, dst_layer_width_tiles);
@@ -177,7 +177,7 @@ public:
         dst_layer.SaveState(dst);
     }
 
-    virtual void LoadState(const game::TilemapData& data) override
+    void LoadState(const game::TilemapData& data) override
     {
         Header header;
         data.Read(&header, sizeof(header), 0);
@@ -204,7 +204,7 @@ public:
         mBlockHeight = header.block_height;
         mBlocks      = std::move(blocks);
     }
-    virtual void SaveState(game::TilemapData& data) const override
+    void SaveState(game::TilemapData& data) const override
     {
         Header header;
         header.block_count        = mBlocks.size();
@@ -213,10 +213,10 @@ public:
         data.Write(&header, sizeof(header), 0);
     }
 
-    virtual void LoadCache(const game::TilemapData& data, const Tile& default_tile,
-                           TileCache& cache, size_t cache_index,
-                           unsigned layer_width_tiles,
-                           unsigned layer_height_tiles) const override
+    void LoadCache(const game::TilemapData& data, const Tile& default_tile,
+                   TileCache& cache, size_t cache_index,
+                   unsigned layer_width_tiles,
+                   unsigned layer_height_tiles) const override
     {
         const auto layer_tile_count  = layer_width_tiles * layer_height_tiles;
         const auto cache_size_tiles  = cache.size();
@@ -272,10 +272,10 @@ public:
             }
         }
     }
-    virtual void SaveCache(game::TilemapData& data, const Tile& default_tile,
-                           const TileCache& cache, size_t cache_index,
-                           unsigned layer_width_tiles,
-                           unsigned layer_height_tiles) override
+    void SaveCache(game::TilemapData& data, const Tile& default_tile,
+                   const TileCache& cache, size_t cache_index,
+                   unsigned layer_width_tiles,
+                   unsigned layer_height_tiles) override
     {
 
         const auto layer_tile_count  = layer_width_tiles * layer_height_tiles;
@@ -349,7 +349,7 @@ public:
             data.Write(&cache[i], sizeof(Tile),  block->data_byte_offset + inside_block_tile_index * sizeof(Tile));
         }
     }
-    virtual size_t GetByteCount() const override
+    size_t GetByteCount() const override
     {
         return mBlocks.size() * sizeof(TileBlock);
     }
@@ -460,30 +460,30 @@ public:
             dst.Write(&row_buffer[0], dst_row_size, dst_row_offset + header_size);
         }
     }
-    virtual void LoadState(const game::TilemapData& data) override
+    void LoadState(const game::TilemapData& data) override
     {}
-    virtual void SaveState(game::TilemapData& data) const override
+    void SaveState(game::TilemapData& data) const override
     {}
 
-    virtual void LoadCache(const game::TilemapData& data, const Tile& default_tile,
-                           TileCache& cache, size_t cache_index,
-                           unsigned layer_width_tiles,
-                           unsigned layer_height_tiles) const override
+    void LoadCache(const game::TilemapData& data, const Tile& default_tile,
+                   TileCache& cache, size_t cache_index,
+                   unsigned layer_width_tiles,
+                   unsigned layer_height_tiles) const override
     {
         const auto [bytes_read, buff_byte_offset] = ToBytes(cache_index, cache.size(), layer_width_tiles, layer_height_tiles);
 
         data.Read(cache.data(), bytes_read, buff_byte_offset + sizeof(Header));
     }
-    virtual void SaveCache(game::TilemapData& data, const Tile& default_tile,
-                           const TileCache& cache, size_t cache_index,
-                           unsigned layer_width_tiles,
-                           unsigned layer_height_tiles) override
+    void SaveCache(game::TilemapData& data, const Tile& default_tile,
+                   const TileCache& cache, size_t cache_index,
+                   unsigned layer_width_tiles,
+                   unsigned layer_height_tiles) override
     {
         const auto [bytes_write, buff_byte_offset] = ToBytes(cache_index, cache.size(), layer_width_tiles, layer_height_tiles);
 
         data.Write(cache.data(), bytes_write, buff_byte_offset + sizeof(Header));
     }
-    virtual size_t GetByteCount() const override
+    size_t GetByteCount() const override
     {
         return 0;
     }
