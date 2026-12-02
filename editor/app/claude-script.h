@@ -47,6 +47,9 @@ namespace app
     //   delay <ms>               -- wait for the given number of milliseconds
     //   take-screenshot <id> <file>  -- take a screenshot of the resource and save to file
     //   list-resources <file>    -- export a JSON list of all resources (id, name, type) to file
+    //   start-preview <id>       -- start the preview (test run) of a resource in a preview window
+    //   stop-preview <id>        -- stop the preview of a resource and close the preview window
+    //   take-preview-screenshot <id> <file> -- save a PNG screenshot of the resource's running preview window
     //   start-game               -- launch the game in a play window inside the editor process
     //   take-game-screenshot <file> -- save a PNG screenshot of the running game's play window
     //   replay-events <file>     -- replay a JSON window event script (key/mouse events) in the running game.
@@ -95,6 +98,16 @@ namespace app
         struct ListResources {
             AnyString file;
         };
+        struct StartPreview {
+            AnyString id;
+        };
+        struct StopPreview {
+            AnyString id;
+        };
+        struct TakePreviewScreenshot {
+            AnyString id;
+            AnyString file;
+        };
         struct StartGame {};
         struct StopGame {};
         struct ReplayGameEvents {
@@ -122,6 +135,9 @@ namespace app
             ZoomOut,
             SaveWorkspace,
             ListResources,
+            StartPreview,
+            StopPreview,
+            TakePreviewScreenshot,
             StartGame,
             StopGame,
             TakeGameScreenshot,

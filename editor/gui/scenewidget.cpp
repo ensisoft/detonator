@@ -1606,6 +1606,29 @@ void SceneWidget::on_actionEditEntityClass_triggered()
     on_btnEditEntity_clicked();
 }
 
+bool SceneWidget::StartPreview()
+{
+    on_actionPreview_triggered();
+    return mPreview != nullptr;
+}
+bool SceneWidget::StopPreview()
+{
+    if (!mPreview)
+        return false;
+    mPreview->SaveState("preview_window");
+    mPreview->Shutdown();
+    mPreview->close();
+    mPreview.reset();
+    return true;
+}
+
+bool SceneWidget::TakePreviewScreenshot(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->TakeScreenshot(file);
+}
+
 void SceneWidget::on_actionPreview_triggered()
 {
     if (mPreview)

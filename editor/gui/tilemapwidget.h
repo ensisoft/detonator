@@ -77,6 +77,9 @@ namespace gui
         bool GetStats(Stats* stats) const override;
         void Refresh() override;
         void RunGameLoopOnce() override;
+        bool StartPreview() override;
+        bool StopPreview() override;
+        bool TakePreviewScreenshot(const app::AnyString& file) override;
         void OnAddResource(const app::Resource* resource) override;
         void OnRemoveResource(const app::Resource* resource) override;
         void OnUpdateResource(const app::Resource* resource) override;

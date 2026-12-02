@@ -4945,6 +4945,54 @@ void MainWindow::ExecuteClaudeScript(float dt)
                 command->message = "Screenshot failed";
             }
         }
+        else if (const auto* p = std::get_if<app::ClaudeScript::StartPreview>(cmd))
+        {
+            if (auto* widget = FindWidget(p->id))
+            {
+                if (!widget->StartPreview())
+                {
+                    command->status = Status::Error;
+                    command->message = "Preview not supported or failed to start";
+                }
+            }
+            else
+            {
+                command->status = Status::Error;
+                command->message = "Invalid resource ID";
+            }
+        }
+        else if (const auto* p = std::get_if<app::ClaudeScript::TakePreviewScreenshot>(cmd))
+        {
+            if (auto* widget = FindWidget(p->id))
+            {
+                if (!widget->TakePreviewScreenshot(p->file))
+                {
+                    command->status = Status::Error;
+                    command->message = "Preview is not running or screenshot failed";
+                }
+            }
+            else
+            {
+                command->status = Status::Error;
+                command->message = "Invalid resource ID";
+            }
+        }
+        else if (const auto* p = std::get_if<app::ClaudeScript::StopPreview>(cmd))
+        {
+            if (auto* widget = FindWidget(p->id))
+            {
+                if (!widget->StopPreview())
+                {
+                    command->status = Status::Error;
+                    command->message = "Preview is not running";
+                }
+            }
+            else
+            {
+                command->status = Status::Error;
+                command->message = "Invalid resource ID";
+            }
+        }
         else if (const auto* p = std::get_if<app::ClaudeScript::ListResources>(cmd))
         {
             if (!mWorkspace->ExportResourceList(p->file))

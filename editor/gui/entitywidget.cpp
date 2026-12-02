@@ -2988,6 +2988,29 @@ void EntityWidget::on_actionSave_triggered()
     mOriginalHash = ComputeHash();
 }
 
+bool EntityWidget::StartPreview()
+{
+    on_actionPreview_triggered();
+    return mPreview != nullptr;
+}
+bool EntityWidget::StopPreview()
+{
+    if (!mPreview)
+        return false;
+    mPreview->SaveState("preview_window");
+    mPreview->Shutdown();
+    mPreview->close();
+    mPreview.reset();
+    return true;
+}
+
+bool EntityWidget::TakePreviewScreenshot(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->TakeScreenshot(file);
+}
+
 void EntityWidget::on_actionPreview_triggered()
 {
     if (mPreview)

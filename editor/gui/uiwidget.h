@@ -68,6 +68,9 @@ namespace gui
         void ReloadShaders() override;
         void ReloadTextures() override;
         void RunGameLoopOnce() override;
+        bool StartPreview() override;
+        bool StopPreview() override;
+        bool TakePreviewScreenshot(const app::AnyString& file) override;
         void Shutdown() override;
         void Update(double dt) override;
         void Render() override;

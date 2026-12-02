@@ -1449,6 +1449,29 @@ void UIWidget::on_actionSave_triggered()
     }
 }
 
+bool UIWidget::StartPreview()
+{
+    on_actionPreview_triggered();
+    return mPreview != nullptr;
+}
+bool UIWidget::StopPreview()
+{
+    if (!mPreview)
+        return false;
+    mPreview->SaveState("preview_window");
+    mPreview->Shutdown();
+    mPreview->close();
+    mPreview.reset();
+    return true;
+}
+
+bool UIWidget::TakePreviewScreenshot(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->TakeScreenshot(file);
+}
+
 void UIWidget::on_actionPreview_triggered()
 {
     if (mPreview)

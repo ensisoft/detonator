@@ -196,6 +196,36 @@ bool ClaudeScript::ReadScript(const QString& file)
             }
             mCommands.push_back(ListResources { rest });
         }
+        else if (verb == "start-preview")
+        {
+            if (rest.isEmpty())
+            {
+                ERROR("claude-script 'start-preview' requires an ID argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(StartPreview { rest });
+        }
+        else if (verb == "stop-preview")
+        {
+            if (rest.isEmpty())
+            {
+                ERROR("claude-script 'stop-preview' requires an ID argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(StopPreview { rest });
+        }
+        else if (verb == "take-preview-screenshot")
+        {
+            const int sep = rest.indexOf(' ');
+            const QString id   = sep == -1 ? QString() : rest.left(sep).trimmed();
+            const QString file = sep == -1 ? QString() : rest.mid(sep + 1).trimmed();
+            if (id.isEmpty() || file.isEmpty())
+            {
+                ERROR("claude-script 'take-preview-screenshot' requires an ID and a file argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(TakePreviewScreenshot { id, file });
+        }
         else if (verb == "start-game")
         {
             mCommands.push_back(StartGame {});
@@ -264,6 +294,9 @@ const char* ClaudeScript::GetCommandName(const Command& cmd) noexcept
     else if (std::get_if<ZoomOut>(&cmd))              return "zoom-out";
     else if (std::get_if<SaveWorkspace>(&cmd))        return "save-workspace";
     else if (std::get_if<ListResources>(&cmd))        return "list-resources";
+    else if (std::get_if<StartPreview>(&cmd))         return "start-preview";
+    else if (std::get_if<StopPreview>(&cmd))          return "stop-preview";
+    else if (std::get_if<TakePreviewScreenshot>(&cmd)) return "take-preview-screenshot";
     else if (std::get_if<StartGame>(&cmd))            return "start-game";
     else if (std::get_if<StopGame>(&cmd))             return "stop-game";
     else if (std::get_if<TakeGameScreenshot>(&cmd))   return "take-game-screenshot";

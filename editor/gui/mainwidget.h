@@ -136,6 +136,24 @@ namespace gui
         virtual void RunGameLoopOnce()
         {}
 
+        // Start the preview (test run) of the resource in a separate preview
+        // window. If the preview is already running then the window is brought
+        // to front. Returns true if the preview is running after the call,
+        // false if the widget doesn't support previews or it couldn't be started.
+        virtual bool StartPreview()
+        { return false; }
+
+        // Stop the preview if it's running and close the preview window.
+        // Returns true if a preview was running and was stopped, otherwise false.
+        virtual bool StopPreview()
+        { return false; }
+
+        // Take a screenshot of the running preview window and save it into the file.
+        // Use an absolute file path. Returns true on success, or false if there's
+        // no preview running or the screenshot failed.
+        virtual bool TakePreviewScreenshot(const app::AnyString& file)
+        { return false; }
+
         // Update the widget and the associated animation, simulation
         // etc. data model.
         // This is called at a high frequency that is specified in the

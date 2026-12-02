@@ -1726,6 +1726,29 @@ void TilemapWidget::Refresh()
     RefreshPreviews(false);
 }
 
+bool TilemapWidget::StartPreview()
+{
+    on_actionPreview_triggered();
+    return mPreview != nullptr;
+}
+bool TilemapWidget::StopPreview()
+{
+    if (!mPreview)
+        return false;
+    mPreview->SaveState("preview_window");
+    mPreview->Shutdown();
+    mPreview->close();
+    mPreview.reset();
+    return true;
+}
+
+bool TilemapWidget::TakePreviewScreenshot(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->TakeScreenshot(file);
+}
+
 void TilemapWidget::on_actionPreview_triggered()
 {
     if (mPreview)

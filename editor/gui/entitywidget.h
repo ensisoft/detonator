@@ -82,6 +82,9 @@ namespace gui
         void Update(double secs) override;
         void Render() override;
         void RunGameLoopOnce() override;
+        bool StartPreview() override;
+        bool StopPreview() override;
+        bool TakePreviewScreenshot(const app::AnyString& file) override;
         bool HasUnsavedChanges() const override;
         void Refresh() override;
         bool GetStats(Stats* stats) const override;
