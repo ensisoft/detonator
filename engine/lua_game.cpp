@@ -1494,27 +1494,23 @@ void BindGameLib(sol::state& L, bool enable_class_api)
     map["FindLayerByClassName"] = GetMutable(&Tilemap::FindLayerByClassName);
     map["FindLayer"]            = GetMutable(&Tilemap::FindLayerByClassName);
     map["FindLayerByClassId"]   = GetMutable(&Tilemap::FindLayerByClassId);
-    map["MapToTile"]            = sol::overload(
-        [](Tilemap& map, TilemapLayer& layer, const glm::vec2& point) {
-            const auto tile_width = map.GetTileWidth() * layer.GetTileSizeScaler();
-            const auto tile_height = map.GetTileHeight() * layer.GetTileSizeScaler();
-            const int row = tile_height / tile_height;
-            const int col = tile_width / tile_width;
-            return std::make_tuple(row, col);
+    // the result is intentionally not clamped, see ClampRowCol.
+    const auto map_to_tile = [](const Tilemap& map, const TilemapLayer& layer, float x, float y) {
+        const auto tile_width  = map.GetTileWidth()  * layer.GetTileSizeScaler();
+        const auto tile_height = map.GetTileHeight() * layer.GetTileSizeScaler();
+        const int row = static_cast<int>(std::floor(y / tile_height));
+        const int col = static_cast<int>(std::floor(x / tile_width));
+        return std::make_tuple(row, col);
+    };
+    map["MapToTile"] = sol::overload(
+        [map_to_tile](Tilemap& map, TilemapLayer& layer, const glm::vec2& point) {
+            return map_to_tile(map, layer, point.x, point.y);
         },
-        [](Tilemap& map, TilemapLayer& layer, const base::FPoint& point) {
-            const auto tile_width = map.GetTileWidth() * layer.GetTileSizeScaler();
-            const auto tile_height = map.GetTileHeight() * layer.GetTileSizeScaler();
-            const int row = tile_height / tile_height;
-            const int col = tile_width / tile_width;
-            return std::make_tuple(row, col);
+        [map_to_tile](Tilemap& map, TilemapLayer& layer, const base::FPoint& point) {
+            return map_to_tile(map, layer, point.GetX(), point.GetY());
         },
-        [](Tilemap& map, TilemapLayer& layer, float x, float y) {
-            const auto tile_width = map.GetTileWidth() * layer.GetTileSizeScaler();
-            const auto tile_height = map.GetTileHeight() * layer.GetTileSizeScaler();
-            const int row = tile_height / tile_height;
-            const int col = tile_width / tile_width;
-            return std::make_tuple(row, col);
+        [map_to_tile](Tilemap& map, TilemapLayer& layer, float x, float y) {
+            return map_to_tile(map, layer, x, y);
         });
     map["ClampRowCol"] = [](Tilemap& map, TilemapLayer& layer, int row, int col) {
         const int max_cols = layer.GetWidth();

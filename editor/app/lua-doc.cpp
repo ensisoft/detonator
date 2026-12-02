@@ -1884,16 +1884,16 @@ void InitLuaDoc()
     DOC_METHOD_1("game.MapLayer", "FindLayer", "Shorthand for FindLayerByClassName", "string", "name");
     DOC_METHOD_1("game.MapLayer", "FindLayerByClassId", "Find a map layer by its class ID.<br>"
                                                         "Returns nil if no such layer could be found.", "string", "id");
-    DOC_METHOD_1("number, number", "MapToTile", "Map a point on the tile layer plane to a tile (row, col) coordinate.<br>"
-                                                "The result is *not* clamped, thus it's possible to produce negative values or row/col that would be out of bounds on tile grid.<br>"
-                                                "Use ClampRowCol to clamp the coordinates to a valid range.",
-                                                "glm.vec2|base.FPoint", "point");
     DOC_METHOD_2("number, number", "MapToTile", "Map a point on the tile layer plane to a tile (row, col) coordinate.<br>"
                                                 "The result is *not* clamped, thus it's possible to produce negative values or row/col that would be out of bounds on tile grid.<br>"
                                                 "Use ClampRowCol to clamp the coordinates to a valid range.",
-                 "float", "x", "float", "y");
-    DOC_METHOD_2("unsigned,unsigned", "ClampRowCol", "Clamp a row and a column to a valid range on the map layer.",
-                                                     "int", "row", "int", "col");
+                                                "game.MapLayer", "layer", "glm.vec2|base.FPoint", "point");
+    DOC_METHOD_3("number, number", "MapToTile", "Map a point on the tile layer plane to a tile (row, col) coordinate.<br>"
+                                                "The result is *not* clamped, thus it's possible to produce negative values or row/col that would be out of bounds on tile grid.<br>"
+                                                "Use ClampRowCol to clamp the coordinates to a valid range.",
+                 "game.MapLayer", "layer", "float", "x", "float", "y");
+    DOC_METHOD_3("unsigned,unsigned", "ClampRowCol", "Clamp a row and a column to a valid range on the map layer.",
+                                                     "game.MapLayer", "layer", "int", "row", "int", "col");
     DOC_METHOD_1("glm.vec2|base.FPoint", "MapPointFromView", "Map a point from the view plane to the map plane.",
                  "glm.vec2|base.FPoint", "point");
     DOC_METHOD_1("glm.vec2|base.FPoint", "MapPointToView", "Map a point from the map plane to view plane.",
