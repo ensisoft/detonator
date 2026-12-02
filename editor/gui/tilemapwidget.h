@@ -114,6 +114,14 @@ namespace gui
         void on_actionNewMapScript_triggered();
         void on_actionEditMapScript_triggered();
         void on_actionResetMapScript_triggered();
+        void on_actionScriptVarAdd_triggered();
+        void on_actionScriptVarDel_triggered();
+        void on_actionScriptVarEdit_triggered();
+        void on_btnNewScriptVar_clicked();
+        void on_btnEditScriptVar_clicked();
+        void on_btnDeleteScriptVar_clicked();
+        void on_scriptVarList_customContextMenuRequested(QPoint);
+        void on_scriptVarList_doubleClicked(const QModelIndex&);
         void on_chkLayerVisible_stateChanged(int);
         void on_chkLayerEnabled_stateChanged(int);
         void on_chkLayerReadOnly_stateChanged(int);
@@ -133,6 +141,7 @@ namespace gui
         void StopTool();
         void DisplayCurrentCameraLocation();
         void SetMapProperties();
+        void UpdateScriptVarButtons();
         void SetLayerProperties();
         void DisplayMapProperties();
         void DisplayLayerProperties();
@@ -184,6 +193,7 @@ namespace gui
         QToolBar* mButtonBar = nullptr;
     private:
         class LayerModel;
+        class ScriptVarModel;
         class LayerData;
         class TileBrushTool;
         class TileSelectTool;
@@ -208,6 +218,7 @@ namespace gui
         std::unique_ptr<MouseTool> mCurrentTool;
         std::unique_ptr<MouseTool> mCameraTool;
         std::unique_ptr<LayerModel> mModel;
+        std::unique_ptr<ScriptVarModel> mScriptVarModel;
         std::unordered_map<std::string,
             std::shared_ptr<LayerData>> mLayerData;
         std::vector<PaletteMaterial*> mPaletteMaterialWidgets;

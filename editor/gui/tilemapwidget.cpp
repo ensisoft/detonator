@@ -52,6 +52,7 @@
 #include "editor/gui/tilemapwidget.h"
 #include "editor/gui/scriptwidget.h"
 #include "editor/gui/dlgscriptvarname.h"
+#include "editor/gui/dlgscriptvar.h"
 #include "editor/gui/utility.h"
 #include "editor/gui/settings.h"
 #include "editor/gui/dlgtilelayer.h"
@@ -261,6 +262,270 @@ public:
 
 private:
     std::vector<unsigned char> mBytes;
+};
+
+// todo: refactor this and the similar models from SceneWidget and EntityWidget
+// into some reusable class
+class TilemapWidget::ScriptVarModel : public QAbstractTableModel
+{
+public:
+    explicit ScriptVarModel(TilemapWidget::State& state) : mState(state)
+    {}
+    Qt::ItemFlags flags(const QModelIndex& index) const override
+    {
+        if (index.column() == 0)
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsEditable;
+
+        const auto& var = mState.klass->GetScriptVar(index.row());
+        if (var.IsArray())
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+
+        const auto type = var.GetType();
+        if (type == game::ScriptVar::Type::Integer ||
+            type == game::ScriptVar::Type::String ||
+            type == game::ScriptVar::Type::Float ||
+            type == game::ScriptVar::Type::Boolean)
+            return Qt::ItemIsSelectable | Qt::ItemIsEnabled | Qt::ItemIsEditable;
+
+        return Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+    }
+    bool setData(const QModelIndex& index, const QVariant& variant, int role) override
+    {
+        if (role != Qt::EditRole)
+            return false;
+
+        const auto row = index.row();
+        const auto col = index.column();
+
+        auto& var = mState.klass->GetScriptVar(row);
+
+        bool success = false;
+        if (col == 0)
+        {
+            const auto& name = variant.toString();
+            if (name.isEmpty())
+                return false;
+            var.SetName(app::ToUtf8(name));
+        }
+        else if (col == 1)
+        {
+            if (var.IsArray())
+                return false;
+            const auto type = var.GetType();
+            if (type == game::ScriptVar::Type::Integer)
+            {
+                const auto val = variant.toInt(&success);
+                if (!success)
+                    return false;
+                var.GetArray<int>()[0] = val;
+            }
+            else if (type == game::ScriptVar::Type::Float)
+            {
+                const auto val = variant.toFloat(&success);
+                if (!success)
+                    return false;
+                var.GetArray<float>()[0] = val;
+            }
+            else if (type == game::ScriptVar::Type::Boolean)
+            {
+                var.GetArray<bool>()[0] = variant.toBool();
+            }
+            else if (type == game::ScriptVar::Type::String)
+            {
+                const auto val = variant.toString();
+                if (val.isNull())
+                    return false;
+                var.GetArray<std::string>()[0] = app::ToUtf8(val);
+            }
+            else return false;
+        }
+        emit dataChanged(this->index(row, col), this->index(row, col));
+        return true;
+    }
+
+    QVariant data(const QModelIndex& index, int role) const override
+    {
+        const auto& var = mState.klass->GetScriptVar(index.row());
+        if (role == Qt::DecorationRole && index.column() == 0)
+            return GetScriptVarIcon(var.GetType());
+        else if (role == Qt::EditRole)
+        {
+            // the item delegate picks the editor widget based on the type
+            // of the edit role data, so provide the raw values.
+            if (index.column() == 0)
+                return app::FromUtf8(var.GetName());
+            if (var.IsArray())
+                return {};
+            switch (var.GetType()) {
+                case game::ScriptVar::Type::Integer: return var.GetValue<int>();
+                case game::ScriptVar::Type::Float:   return static_cast<double>(var.GetValue<float>());
+                case game::ScriptVar::Type::Boolean: return var.GetValue<bool>();
+                case game::ScriptVar::Type::String:  return app::FromUtf8(var.GetValue<std::string>());
+                default: break;
+            }
+            return {};
+        }
+        else if (role == Qt::DisplayRole)
+        {
+            switch (index.column()) {
+                //case 0: return app::toString(var.GetType());
+                case 0: return app::FromUtf8(var.GetName());
+                case 1: return GetScriptVarData(var);
+                default: BUG("Unknown script variable data index.");
+            }
+        }
+        return {};
+    }
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override
+    {
+        if (role == Qt::DisplayRole && orientation == Qt::Horizontal)
+        {
+            switch (section) {
+                //case 0: return "Type";
+                case 0: return "Name";
+                case 1: return "Value";
+                default: BUG("Unknown script variable data index.");
+            }
+        }
+        return {};
+    }
+    int rowCount(const QModelIndex&) const override
+    {
+        return static_cast<int>(mState.klass->GetNumScriptVars());
+    }
+    int columnCount(const QModelIndex&) const override
+    {
+        return 2;
+        //return 3;
+    }
+    void AddVariable(game::ScriptVar&& var)
+    {
+        const auto count = static_cast<int>(mState.klass->GetNumScriptVars());
+        beginInsertRows(QModelIndex(), count, count);
+        mState.klass->AddScriptVar(std::move(var));
+        endInsertRows();
+    }
+    void EditVariable(size_t row, game::ScriptVar&& var)
+    {
+        mState.klass->SetScriptVar(row, std::move(var));
+        emit dataChanged(index(row, 0), index(row, 3));
+    }
+    void DeleteVariable(size_t row)
+    {
+        beginRemoveRows(QModelIndex(), row, row);
+        mState.klass->DeleteScriptVar(row);
+        endRemoveRows();
+    }
+    void Reset()
+    {
+        beginResetModel();
+        endResetModel();
+    }
+
+private:
+    QVariant GetScriptVarData(const game::ScriptVar& var) const
+    {
+        using app::toString;
+
+        switch (var.GetType())
+        {
+            case game::ScriptVar::Type::Boolean:
+                if (!var.IsArray())
+                    return var.GetValue<bool>();
+                return QString("%1 ...").arg(var.GetArray<bool>()[0]);
+            case game::ScriptVar::Type::String:
+                if (!var.IsArray())
+                    return app::FromUtf8(var.GetValue<std::string>());
+                return QString("'%1' ...").arg(app::FromUtf8(var.GetArray<std::string>()[0]));
+            case game::ScriptVar::Type::Float:
+                if (!var.IsArray())
+                    return QString::number(var.GetValue<float>(), 'f', 2);
+                return QString("%1 ...").arg(QString::number(var.GetArray<float>()[0], 'f', 2));
+            case game::ScriptVar::Type::Integer:
+                if (!var.IsArray())
+                    return var.GetValue<int>();
+                return QString("%1 ...").arg(var.GetArray<int>()[0]);
+            case game::ScriptVar::Type::Color:
+            {
+                if (!var.IsArray())
+                {
+                    const auto& color = var.GetValue<game::Color4f>();
+                    return app::toString(base::ToHex(color));
+                }
+                const auto& color = var.GetArray<game::Color4f>()[0];
+                return app::toString("%1 ...", base::ToHex(color));
+            }
+
+            case game::ScriptVar::Type::Vec2: {
+                if (!var.IsArray()) {
+                    const auto& val = var.GetValue<glm::vec2>();
+                    return QString("[%1,%2]")
+                            .arg(QString::number(val.x, 'f', 2))
+                            .arg(QString::number(val.y, 'f', 2));
+                } else {
+                    const auto& val = var.GetArray<glm::vec2>()[0];
+                    return QString("[%1,%2] ...")
+                            .arg(QString::number(val.x, 'f', 2))
+                            .arg(QString::number(val.y, 'f', 2));
+                }
+            }
+            case game::ScriptVar::Type::Vec3: {
+                if (!var.IsArray()) {
+                    const auto& val = var.GetValue<glm::vec3>();
+                    return QString("[%1,%2,%3]")
+                            .arg(QString::number(val.x, 'f', 2))
+                            .arg(QString::number(val.y, 'f', 2))
+                            .arg(QString::number(val.z, 'f', 2));
+                } else {
+                    const auto& val = var.GetArray<glm::vec3>()[0];
+                    return QString("[%1,%2,%3] ...")
+                            .arg(QString::number(val.x, 'f', 2))
+                            .arg(QString::number(val.y, 'f', 2))
+                            .arg(QString::number(val.z, 'f', 2));
+                }
+            }
+            case game::ScriptVar::Type::Vec4: {
+                if (!var.IsArray()) {
+                    const auto& val = var.GetValue<glm::vec4>();
+                    return QString("[%1,%2,%3,%4]")
+                            .arg(QString::number(val.x, 'f', 2))
+                            .arg(QString::number(val.y, 'f', 2))
+                            .arg(QString::number(val.z, 'f', 2))
+                            .arg(QString::number(val.w, 'f', 2));
+                } else {
+                    const auto& val = var.GetArray<glm::vec4>()[0];
+                    return QString("[%1,%2,%3,%4] ...")
+                            .arg(QString::number(val.x, 'f', 2))
+                            .arg(QString::number(val.y, 'f', 2))
+                            .arg(QString::number(val.z, 'f', 2))
+                            .arg(QString::number(val.w, 'f', 2));
+                }
+            }
+            // entities can't be resolved in the map editor
+            case game::ScriptVar::Type::EntityNodeReference:
+            case game::ScriptVar::Type::EntityReference:
+                if (!var.IsArray())
+                    return "Nil";
+                return "Nil ...";
+            case game::ScriptVar::Type::MaterialReference:
+                if (!var.IsArray()) {
+                    const auto& val = var.GetValue<game::ScriptVar::MaterialReference>();
+                    if (const auto& material = mState.workspace->FindMaterialClassById(val.id))
+                        return toString(material->GetName());
+                    return "Nil";
+                } else {
+                    const auto& val = var.GetArray<game::ScriptVar::MaterialReference>()[0];
+                    if (const auto& material = mState.workspace->FindMaterialClassById(val.id))
+                        return toString("%1 ...", material->GetName());
+                    return "Nil ...";
+                }
+                break;
+        }
+        BUG("Unknown ScriptVar type.");
+        return QVariant();
+    }
+private:
+    TilemapWidget::State& mState;
 };
 
 class TilemapWidget::LayerModel : public QAbstractTableModel
@@ -872,6 +1137,18 @@ TilemapWidget::TilemapWidget(app::Workspace* workspace)
     PopulateFromEnum<game::TilemapLayerClass::Resolution>(mUI.cmbLayerResolution);
     PopulateFromEnum<game::TilemapLayerClass::PaletteType>(mUI.cmbPaletteType);
 
+    mScriptVarModel = std::make_unique<ScriptVarModel>(mState);
+    mUI.scriptVarList->setModel(mScriptVarModel.get());
+    mUI.scriptVarList->setItemDelegate(new ScriptVarItemDelegate(mUI.scriptVarList));
+    QHeaderView* script_var_header = mUI.scriptVarList->verticalHeader();
+    script_var_header->setSectionResizeMode(QHeaderView::Fixed);
+    script_var_header->setDefaultSectionSize(16);
+    connect(mUI.scriptVarList->selectionModel(), &QItemSelectionModel::selectionChanged,
+            this, [this](const QItemSelection&, const QItemSelection&) {
+        UpdateScriptVarButtons();
+    });
+    UpdateScriptVarButtons();
+
     SetList(mUI.cmbMapScript, mState.workspace->ListUserDefinedScripts());
 
     auto* script_menu = new QMenu(this);
@@ -966,6 +1243,9 @@ TilemapWidget::TilemapWidget(app::Workspace* workspace, const app::Resource& res
     mState.map   = game::CreateTilemap(mState.klass);
     mHash = mState.klass->GetHash();
 
+    mScriptVarModel->Reset();
+    UpdateScriptVarButtons();
+
     // create the data objects for each layer
     for (size_t i=0; i<mState.klass->GetNumLayers(); ++i)
     {
@@ -1012,6 +1292,10 @@ TilemapWidget::TilemapWidget(app::Workspace* workspace, const app::Resource& res
     GetUserProperty(resource, "show_origin", mUI.chkShowOrigin);
     GetUserProperty(resource, "show_grid", mUI.chkShowGrid);
     GetUserProperty(resource, "zoom", mUI.zoom);
+    GetUserProperty(resource, "map_base_group", mUI.mapBaseGroup);
+    GetUserProperty(resource, "map_render_group", mUI.mapRenderGroup);
+    GetUserProperty(resource, "map_script_group", mUI.mapScriptGroup);
+    GetUserProperty(resource, "map_variables_group", mUI.mapVariablesGroup);
     GetUserProperty(resource, "current_layer", &current_layer);
     GetUserProperty(resource, "main_splitter", mUI.mainSplitter);
     GetUserProperty(resource, "tile_tool_settings", &tile_tool_settings);
@@ -1086,6 +1370,8 @@ void TilemapWidget::AddActions(QMenu& menu)
     menu.addAction(mUI.actionSave);
     menu.addSeparator();
     menu.addAction(mUI.actionNewLayer);
+    menu.addSeparator();
+    menu.addAction(mUI.actionScriptVarAdd);
 }
 
 bool TilemapWidget::SaveState(Settings& settings) const
@@ -1106,6 +1392,10 @@ bool TilemapWidget::SaveState(Settings& settings) const
     settings.SaveWidget("Tilemap", mUI.chkShowViewport);
     settings.SaveWidget("Tilemap", mUI.chkShowOrigin);
     settings.SaveWidget("Tilemap", mUI.chkShowGrid);
+    settings.SaveWidget("Tilemap", mUI.mapBaseGroup);
+    settings.SaveWidget("Tilemap", mUI.mapRenderGroup);
+    settings.SaveWidget("Tilemap", mUI.mapScriptGroup);
+    settings.SaveWidget("Tilemap", mUI.mapVariablesGroup);
     settings.SaveWidget("Tilemap", mUI.cmbGrid);
     settings.SaveWidget("Tilemap", mUI.zoom);
     settings.SaveWidget("Tilemap", mUI.mainSplitter);
@@ -1166,6 +1456,10 @@ bool TilemapWidget::LoadState(const Settings& settings)
     settings.LoadWidget("Tilemap", mUI.chkShowViewport);
     settings.LoadWidget("Tilemap", mUI.chkShowOrigin);
     settings.LoadWidget("Tilemap", mUI.chkShowGrid);
+    settings.LoadWidget("Tilemap", mUI.mapBaseGroup);
+    settings.LoadWidget("Tilemap", mUI.mapRenderGroup);
+    settings.LoadWidget("Tilemap", mUI.mapScriptGroup);
+    settings.LoadWidget("Tilemap", mUI.mapVariablesGroup);
     settings.LoadWidget("Tilemap", mUI.cmbGrid);
     settings.LoadWidget("Tilemap", mUI.zoom);
     settings.LoadWidget("Tilemap", mUI.mainSplitter);
@@ -1514,6 +1808,10 @@ void TilemapWidget::on_actionSave_triggered()
     SetUserProperty(resource, "zoom", mUI.zoom);
     SetUserProperty(resource, "current_layer", GetCurrentRow(mUI.layers));
     SetUserProperty(resource, "main_splitter", mUI.mainSplitter);
+    SetUserProperty(resource, "map_base_group", mUI.mapBaseGroup);
+    SetUserProperty(resource, "map_render_group", mUI.mapRenderGroup);
+    SetUserProperty(resource, "map_script_group", mUI.mapScriptGroup);
+    SetUserProperty(resource, "map_variables_group", mUI.mapVariablesGroup);
     SetUserProperty(resource, "tile_tool_settings", mTileToolSettings.ToString());
 
     SetProperty(resource, "num_tools", mTools.size());
@@ -1940,6 +2238,88 @@ void TilemapWidget::on_actionResetMapScript_triggered()
 {
     mState.klass->SetScriptFile("");
     DisplayMapProperties();
+}
+
+void TilemapWidget::on_actionScriptVarAdd_triggered()
+{
+    on_btnNewScriptVar_clicked();
+}
+void TilemapWidget::on_actionScriptVarDel_triggered()
+{
+    on_btnDeleteScriptVar_clicked();
+}
+void TilemapWidget::on_actionScriptVarEdit_triggered()
+{
+    on_btnEditScriptVar_clicked();
+}
+
+void TilemapWidget::on_btnNewScriptVar_clicked()
+{
+    // entities and entity nodes can't be referenced from the map
+    // so there's nothing to offer in those lists.
+    const std::vector<app::ResourceListItem> entities;
+    const std::vector<app::ResourceListItem> nodes;
+
+    game::ScriptVar var = CreateScriptVar("My_Var", game::ScriptVar::Type::String);
+    var.SetPrivate(true);
+    DlgScriptVar dlg(nodes, entities, mState.workspace->ListAllMaterials(), this, var);
+    if (dlg.exec() == QDialog::Rejected)
+        return;
+
+    mScriptVarModel->AddVariable(std::move(var));
+    UpdateScriptVarButtons();
+}
+void TilemapWidget::on_btnEditScriptVar_clicked()
+{
+    auto items = mUI.scriptVarList->selectionModel()->selectedRows();
+    if (items.isEmpty())
+        return;
+
+    const std::vector<app::ResourceListItem> entities;
+    const std::vector<app::ResourceListItem> nodes;
+
+    // single selection for now.
+    const auto index = items[0];
+    game::ScriptVar var = mState.klass->GetScriptVar(index.row());
+    DlgScriptVar dlg(nodes, entities, mState.workspace->ListAllMaterials(), this, var);
+    if (dlg.exec() == QDialog::Rejected)
+        return;
+
+    mScriptVarModel->EditVariable(index.row(), std::move(var));
+}
+void TilemapWidget::on_btnDeleteScriptVar_clicked()
+{
+    auto items = mUI.scriptVarList->selectionModel()->selectedRows();
+    if (items.isEmpty())
+        return;
+
+    // single selection for now.
+    const auto index = items[0];
+    mScriptVarModel->DeleteVariable(index.row());
+    UpdateScriptVarButtons();
+}
+void TilemapWidget::UpdateScriptVarButtons()
+{
+    // edit and delete only make sense when a variable is selected.
+    const auto selected = mUI.scriptVarList->selectionModel()->hasSelection();
+    SetEnabled(mUI.btnEditScriptVar,     selected);
+    SetEnabled(mUI.btnDeleteScriptVar,   selected);
+    SetEnabled(mUI.actionScriptVarEdit,  selected);
+    SetEnabled(mUI.actionScriptVarDel,   selected);
+}
+void TilemapWidget::on_scriptVarList_customContextMenuRequested(QPoint)
+{
+    QMenu menu(this);
+    menu.addAction(mUI.actionScriptVarAdd);
+    menu.addAction(mUI.actionScriptVarEdit);
+    menu.addAction(mUI.actionScriptVarDel);
+    menu.exec(QCursor::pos());
+}
+void TilemapWidget::on_scriptVarList_doubleClicked(const QModelIndex&)
+{
+    // double click is not one of the edit triggers (see the UI designer),
+    // instead it opens the edit dialog.
+    on_btnEditScriptVar_clicked();
 }
 
 void TilemapWidget::on_chkLayerVisible_stateChanged(int)
