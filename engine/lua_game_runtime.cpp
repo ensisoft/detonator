@@ -871,6 +871,9 @@ void LuaRuntime::BeginPlay(Scene* scene, Tilemap* map)
     (*mLuaState)["Scene"] = mScene;
     (*mLuaState)["Map"]   = mTilemap;
 
+    if (mMapEnv)
+        CallLua(*mMapEnv, "GenerateMap", map, scene);
+
     if (mGameEnv)
         CallLua(*mGameEnv, "BeginPlay", scene, map);
 

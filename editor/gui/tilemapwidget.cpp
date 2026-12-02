@@ -4626,6 +4626,11 @@ QString GenerateTilemapScriptSource(QString map)
 -- This script will be called for every instance of '%1' during gameplay.
 -- You're free to delete functions you don't need.
 
+-- Called once before BeginPlay runs, this is a separate method
+-- where you can for example procedurally generate a map.
+function GenerateMap(%1, scene)
+end
+
 -- Called when the map begins play.
 function BeginPlay(%1, scene)
 end
