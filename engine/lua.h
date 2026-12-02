@@ -57,6 +57,6 @@ namespace lua {
     void BindGFX(sol::state& L);
     void BindWDK(sol::state& L);
     void BindUIK(sol::state& L);
-    void BindGameLib(sol::state& L);
+    void BindGameLib(sol::state& L, bool enable_class_api = false);
 
 } // namespace

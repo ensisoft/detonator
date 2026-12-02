@@ -510,7 +510,7 @@ private:
 namespace engine
 {
 
-void BindGameLib(sol::state& L)
+void BindGameLib(sol::state& L, bool enable_class_api)
 {
     auto table = L["game"].get_or_create<sol::table>();
     table["X"] = glm::vec2(1.0f, 0.0f);
@@ -1413,8 +1413,73 @@ void BindGameLib(sol::state& L)
     layer["GetWidth"]         = &TilemapLayer::GetWidth;
     layer["GetHeight"]        = &TilemapLayer::GetHeight;
     layer["GetTileSizeScale"] = &TilemapLayer::GetTileSizeScaler;
+    layer["HasDataComponent"] = &TilemapLayer::HasDataComponent;
+    layer["HasRenderComponent"] = &TilemapLayer::HasRenderComponent;
+    layer["IsEnabled"]        = &TilemapLayer::IsEnabled;
+    layer["IsVisible"]        = &TilemapLayer::IsVisible;
+    layer["IsReadOnly"]       = &TilemapLayer::IsReadOnly;
     layer["GetType"]          = [](TilemapLayer* map) { return base::ToString(map->GetType()); };
+    layer["GetPaletteType"]   = [](TilemapLayer* map) { return base::ToString(map->GetPaletteType()); };
+    layer["GetPaletteCapacity"] = [](TilemapLayer* map) {
+        return (*map)->GetMaxPaletteIndex();
+    };
+    layer["GetPaletteSize"] = [](TilemapLayer* map) {
+        return (*map)->FindNextAvailablePaletteIndex();
+    };
+    layer["GetPaletteMaterialId"] = [](TilemapLayer* map, unsigned palette_index) {
+        return (*map)->GetEffectiveMaterialId(palette_index);
+    };
+    layer["GetPaletteTileIndex"] = [](TilemapLayer* map, unsigned palette_index) {
+       return static_cast<unsigned>((*map)->GetPaletteMaterialTileIndex(palette_index));
+    } ;
+    layer["GetTileValue"]     = [](TilemapLayer* map, unsigned row, unsigned col) {
+        int32_t value = 0;
+        static_cast<int>(map->GetTileValue(&value, row, col));
+        return value;
+    };
+    layer["SetTileValue"] = [](TilemapLayer* map, unsigned row, unsigned col, int value) {
+        map->SetTileValue(value, row, col);
+        return value;
+    };
+    layer["GetTilePaletteIndex"] = [](TilemapLayer* map, unsigned row, unsigned col) {
+        uint8_t palette_index = 0;
+        map->GetTilePaletteIndex(&palette_index, row, col);
+        return static_cast<int>(palette_index);
+    };
+    layer["SetTilePaletteIndex"] = [](TilemapLayer* map, unsigned row, unsigned col, unsigned palette_index) {
+        map->SetTilePaletteIndex(palette_index, row, col);
+    };
+    layer["EmptyTile"] = sol::readonly_property([](TilemapLayer* map) {
+        return map->GetMaxPaletteIndex();
+    });
+    layer["GetTile"] = [](TilemapLayer* map, unsigned row, unsigned col) {
+        int32_t value = 0;
+        uint8_t palette_index = 0;
+        map->GetTilePaletteIndex(&palette_index, row, col);
+        map->GetTileValue(&value, row, col);
+        return std::make_tuple(static_cast<unsigned>(palette_index), static_cast<int>(value));
+    };
 
+    if (enable_class_api)
+    {
+        auto layer_class = table.new_usertype<TilemapLayerClass>("MapLayerClass");
+        layer_class["SetTileDefaultPaletteIndex"]    = &TilemapLayerClass::SetDefaultTilePaletteMaterialIndex;
+        layer_class["SetTileDefaultValue"]           = &TilemapLayerClass::SetDefaultTileDataValue;
+        layer_class["FindNextAvailablePaletteIndex"] = &TilemapLayerClass::FindNextAvailablePaletteIndex;
+        layer_class["SetPaletteMaterialId"]          = &TilemapLayerClass::SetPaletteMaterialId;;
+        layer_class["SetPaletteMaterialTileIndex"]   = &TilemapLayerClass::SetPaletteMaterialTileIndex;
+        layer_class["DeletePaletteIndex"]            = &TilemapLayerClass::DeletePaletteIndex;
+        layer_class["InvalidIndex"] = sol::readonly_property([](TilemapLayerClass* map) {
+            return TilemapLayerClass::InvalidPaletteIndex;
+        });
+
+        auto map_class = table.new_usertype<TilemapClass>("MapClass");
+        map_class["GetNumLayers"] = &TilemapClass::GetNumLayers;
+        map_class["GetLayer"]     = GetMutable(&TilemapClass::GetLayer);
+        map_class["FindLayer"]    = GetMutable(&TilemapClass::FindLayerByName);
+        map_class["GetHeight"]    = &TilemapClass::GetMapHeight;
+        map_class["GetWidth"]     = &TilemapClass::GetMapWidth;
+    }
 
     auto map = table.new_usertype<Tilemap>("Map");
     map["GetClassName"]         = &Tilemap::GetClassName;
