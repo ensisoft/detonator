@@ -307,14 +307,47 @@ AnimationTrackWidget::AnimationTrackWidget(app::Workspace* workspace,
     mUI.tree->Rebuild();
 
     // Create timelines based on the existing properties.
-    ASSERT(!properties.isEmpty());
-    const int num_timelines = properties["num_timelines"].toInt();
-    for (int i = 0; i < num_timelines; ++i)
+    //ASSERT(!properties.isEmpty());
+    if (properties.isEmpty())
     {
-        Timeline timeline;
-        timeline.timeline_id    = properties[QString("timeline_%1_self_id").arg(i)].toString();
-        timeline.target_node_id = properties[QString("timeline_%1_node_id").arg(i)].toString();
-        mState.timelines.push_back(std::move(timeline));
+        const int num_timelines = properties["num_timelines"].toInt();
+        for (int i = 0; i < num_timelines; ++i)
+        {
+            Timeline timeline;
+            timeline.timeline_id    = properties[QString("timeline_%1_self_id").arg(i)].toString();
+            timeline.target_node_id = properties[QString("timeline_%1_node_id").arg(i)].toString();
+            mState.timelines.push_back(std::move(timeline));
+        }
+    }
+    else
+    {
+        std::unordered_set<std::string> timelines_created;
+
+        WARN("Saved animation track properties were not found. [track='%1']", mState.track->GetName());
+        WARN("Restoring animation tracks from animation itself. [track='%1']", mState.track->GetName());
+        WARN("Additional (unused) animation tracks are lost. [track='%1']", mState.track->GetName());
+        for (size_t i=0; i<mState.track->GetNumAnimators(); ++i)
+        {
+            const auto& animator = mState.track->GetAnimatorClass(i);
+            Timeline timeline;
+            timeline.timeline_id = animator.GetTimelineId();
+            timeline.target_node_id = animator.GetNodeId();
+            timelines_created.insert(timeline.timeline_id);
+            mState.timelines.push_back(std::move(timeline));
+        }
+
+        for (size_t i=0; i<mState.track->GetNumTriggers(); ++i)
+        {
+            const auto& trigger = mState.track->GetTriggerClass(i);
+            if (base::Contains(timelines_created, trigger.GetTimelineId()))
+                continue;
+
+            Timeline timeline;
+            timeline.timeline_id = trigger.GetTimelineId();
+            timeline.target_node_id = trigger.GetNodeId();
+            timelines_created.insert(timeline.timeline_id);
+            mState.timelines.push_back(std::move(timeline));
+        }
     }
 
     // we used to store the animator => timeline mapping in properties
