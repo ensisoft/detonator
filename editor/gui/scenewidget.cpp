@@ -1629,6 +1629,13 @@ bool SceneWidget::TakePreviewScreenshot(const app::AnyString& file)
     return mPreview->TakeScreenshot(file);
 }
 
+bool SceneWidget::ExecutePreviewEventScript(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->ExecuteEventScript(file);
+}
+
 void SceneWidget::on_actionPreview_triggered()
 {
     if (mPreview)

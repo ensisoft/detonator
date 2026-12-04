@@ -1749,6 +1749,13 @@ bool TilemapWidget::TakePreviewScreenshot(const app::AnyString& file)
     return mPreview->TakeScreenshot(file);
 }
 
+bool TilemapWidget::ExecutePreviewEventScript(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->ExecuteEventScript(file);
+}
+
 void TilemapWidget::on_actionPreview_triggered()
 {
     if (mPreview)

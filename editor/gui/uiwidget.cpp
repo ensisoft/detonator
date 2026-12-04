@@ -1472,6 +1472,13 @@ bool UIWidget::TakePreviewScreenshot(const app::AnyString& file)
     return mPreview->TakeScreenshot(file);
 }
 
+bool UIWidget::ExecutePreviewEventScript(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->ExecuteEventScript(file);
+}
+
 void UIWidget::on_actionPreview_triggered()
 {
     if (mPreview)

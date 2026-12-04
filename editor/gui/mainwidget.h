@@ -154,6 +154,13 @@ namespace gui
         virtual bool TakePreviewScreenshot(const app::AnyString& file)
         { return false; }
 
+        // Replay a JSON window event log (key presses, mouse events etc.) into the
+        // running preview window. Use an absolute file path. Returns true if the
+        // replay was started, or false if there's no preview running or the event
+        // script couldn't be read.
+        virtual bool ExecutePreviewEventScript(const app::AnyString& file)
+        { return false; }
+
         // Update the widget and the associated animation, simulation
         // etc. data model.
         // This is called at a high frequency that is specified in the

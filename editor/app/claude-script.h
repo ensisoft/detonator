@@ -50,6 +50,7 @@ namespace app
     //   start-preview <id>       -- start the preview (test run) of a resource in a preview window
     //   stop-preview <id>        -- stop the preview of a resource and close the preview window
     //   take-preview-screenshot <id> <file> -- save a PNG screenshot of the resource's running preview window
+    //   replay-preview-events <id> <file>   -- replay a JSON window event log into the resource's running preview window
     //   start-game               -- launch the game in a play window inside the editor process
     //   take-game-screenshot <file> -- save a PNG screenshot of the running game's play window
     //   replay-events <file>     -- replay a JSON window event script (key/mouse events) in the running game.
@@ -116,6 +117,10 @@ namespace app
         struct TakeGameScreenshot {
             AnyString file;
         };
+        struct ReplayPreviewEvents {
+            AnyString id;
+            AnyString file;
+        };
 
         using Command = std::variant<
             ImportResource,
@@ -141,7 +146,8 @@ namespace app
             StartGame,
             StopGame,
             TakeGameScreenshot,
-            ReplayGameEvents>;
+            ReplayGameEvents,
+            ReplayPreviewEvents>;
 
         // Parse the script file at the given path. Returns true if
         // the file was read and parsed without errors. On error the

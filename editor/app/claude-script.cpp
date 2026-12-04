@@ -226,6 +226,18 @@ bool ClaudeScript::ReadScript(const QString& file)
             }
             mCommands.push_back(TakePreviewScreenshot { id, file });
         }
+        else if (verb == "replay-preview-events")
+        {
+            const int sep = rest.indexOf(' ');
+            const QString id   = sep == -1 ? QString() : rest.left(sep).trimmed();
+            const QString file = sep == -1 ? QString() : rest.mid(sep + 1).trimmed();
+            if (id.isEmpty() || file.isEmpty())
+            {
+                ERROR("claude-script 'replay-preview-events' requires an ID and a file argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(ReplayPreviewEvents { id, file });
+        }
         else if (verb == "start-game")
         {
             mCommands.push_back(StartGame {});
@@ -301,6 +313,7 @@ const char* ClaudeScript::GetCommandName(const Command& cmd) noexcept
     else if (std::get_if<StopGame>(&cmd))             return "stop-game";
     else if (std::get_if<TakeGameScreenshot>(&cmd))   return "take-game-screenshot";
     else if (std::get_if<ReplayGameEvents>(&cmd))     return "replay-game-events";
+    else if (std::get_if<ReplayPreviewEvents>(&cmd))  return "replay-preview-events";
     else if (std::get_if<ClaudeStateUpdate>(&cmd))    return "claude-state-update";
 
     else BUG("Unhandled claude script command name.");

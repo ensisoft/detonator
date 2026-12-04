@@ -71,6 +71,7 @@ namespace gui
         bool StartPreview() override;
         bool StopPreview() override;
         bool TakePreviewScreenshot(const app::AnyString& file) override;
+        bool ExecutePreviewEventScript(const app::AnyString& file) override;
         void Shutdown() override;
         void Update(double dt) override;
         void Render() override;

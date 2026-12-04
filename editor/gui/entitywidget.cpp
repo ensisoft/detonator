@@ -3011,6 +3011,13 @@ bool EntityWidget::TakePreviewScreenshot(const app::AnyString& file)
     return mPreview->TakeScreenshot(file);
 }
 
+bool EntityWidget::ExecutePreviewEventScript(const app::AnyString& file)
+{
+    if (!mPreview || mPreview->IsClosed())
+        return false;
+    return mPreview->ExecuteEventScript(file);
+}
+
 void EntityWidget::on_actionPreview_triggered()
 {
     if (mPreview)

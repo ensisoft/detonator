@@ -4977,6 +4977,22 @@ void MainWindow::ExecuteClaudeScript(float dt)
                 command->message = "Invalid resource ID";
             }
         }
+        else if (const auto* p = std::get_if<app::ClaudeScript::ReplayPreviewEvents>(cmd))
+        {
+            if (auto* widget = FindWidget(p->id))
+            {
+                if (!widget->ExecutePreviewEventScript(p->file))
+                {
+                    command->status = Status::Error;
+                    command->message = "Preview is not running or event script replay failed";
+                }
+            }
+            else
+            {
+                command->status = Status::Error;
+                command->message = "Invalid resource ID";
+            }
+        }
         else if (const auto* p = std::get_if<app::ClaudeScript::StopPreview>(cmd))
         {
             if (auto* widget = FindWidget(p->id))
