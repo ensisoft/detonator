@@ -1694,12 +1694,44 @@ void InitLuaDoc()
     DOC_METHOD_1("game.Animation", "QueueAnimation", "Queue an entity animation for playback as soon as the previous animations finish playing.<br>"
                                                      "This is a shorthand for 'QueueAnimationByName'.",
                                                      "string", "name");
+    DOC_METHOD_1("game.Animation", "QueueAnimation", "Queue an animation object for playback as soon as the previous animations finish playing.<br>"
+                                                     "The animation object, for example one created with 'CreateTranslationAnimation', is copied: "
+                                                     "the entity plays and owns its own copy and your animation object stays yours. "
+                                                     "You can change the animation object and queue it again.<br>"
+                                                     "A queued animation starts from the position that the entity node has when the animation starts to play, "
+                                                     "i.e. after the previous animations have finished.<br>"
+                                                     "Returns the queued animation instance, owned by the entity. Don't keep it around, it's deleted after the animation has finished.",
+                                                     "game.Animation", "animation");
     DOC_METHOD_1("game.Animation", "QueueAnimationByName", "Queue an entity animation for playback as soon as the previous animations finish playing.<br>"
                                                            "Returns the animation instance or nil if no animation could be found.",
                  "string", "name");
 
     DOC_METHOD_1("game.Animation", "PlayAnimation", "Play an entity animation by the given name if found. This is a shorthand for 'PlayAnimationByName'.<br>",
                  "string", "name");
+    DOC_METHOD_1("game.Animation", "PlayAnimation", "Play an animation object immediately.<br>"
+                                                    "The animation object, for example one created with 'CreateTranslationAnimation', is copied: "
+                                                    "the entity plays and owns its own copy and your animation object stays yours. "
+                                                    "You can change the animation object and play it again.<br>"
+                                                    "The animation starts from the position that the entity node has at that moment, "
+                                                    "also when another animation of the node is still playing.<br>"
+                                                    "Returns the playing animation instance, owned by the entity. Don't keep it around, it's deleted after the animation has finished.",
+                 "game.Animation", "animation");
+    DOC_METHOD_6("game.Animation", "CreateTranslationAnimation", "Create a new animation that moves an entity node to a position.<br>"
+                                                                 "The animation is not played. Play it with 'PlayAnimation' or queue it with 'QueueAnimation'. "
+                                                                 "Those take a copy so the animation object can be changed and played again.<br>"
+                                                                 "The animation always starts from the current position of the node when it starts to play.<br>"
+                                                                 "The translation is the end position when the mode is 'Absolute' and the distance to move "
+                                                                 "from the start position when the mode is 'Relative'. The position is the position of the node "
+                                                                 "relative to its parent, the same position that 'EntityNode.SetTranslation' sets. "
+                                                                 "The root node of an entity (node 0) is the position of the entity.<br>"
+                                                                 "The curve is the name of an easing curve, see the values of 'easing.Curves', for example 'Linear' or 'EaseOutCubic'.<br>"
+                                                                 "The mode is either 'Absolute' or 'Relative'.<br>"
+                                                                 "The duration is the length of the movement in seconds, the shortest allowed duration is 0.01 seconds. "
+                                                                 "The delay is the time in seconds that the animation waits before the movement starts.<br>"
+                                                                 "Throws an error if the curve or the mode isn't a valid name. The node must be a valid node of this entity.<br>"
+                                                                 "For example: local move = entity:CreateTranslationAnimation(entity:GetNode(0), glm.vec2:new(100.0, 50.0), 'EaseOutCubic', 'Absolute', 0.25, 0.0) "
+                                                                 "followed by entity:PlayAnimation(move) moves the entity to (100, 50) in a quarter of a second.",
+                 "game.EntityNode", "node", "vec2", "translation", "string", "curve", "string", "mode", "float", "duration", "float", "delay");
     DOC_METHOD_1("game.Animation", "PlayAnimationByName", "Play an animation by the given name if found.<br>"
                                                           "Any current animation is replaced by this new animation.<br>"
                                                           "Returns the animation instance or nil if no such animation could be found.",

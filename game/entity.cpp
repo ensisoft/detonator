@@ -37,6 +37,7 @@
 #include "game/entity_class.h"
 #include "game/transform.h"
 #include "game/timeline_animator.h"
+#include "game/timeline_transform_animator.h"
 #include "game/timeline_animation_trigger.h"
 #include "game/timeline_property_animator.h"
 #include "game/entity_node_linear_mover.h"
@@ -611,6 +612,29 @@ const EntityStateTransition* Entity::GetCurrentEntityStateTransition() noexcept
         return animator->GetTransition();
     }
     return nullptr;
+}
+
+std::unique_ptr<Animation> Entity::CreateTranslationAnimation(const EntityNode* node, const glm::vec2& translation, easing::Curve curve, AnimationTransformationMode mode, float duration, float delay)
+{
+    auto transform = std::make_shared<TransformAnimatorClass>();
+    transform->SetEndPosition(translation);
+    transform->SetInterpolation(curve);
+    transform->SetDuration(1.0f);
+    transform->SetNodeId(node->GetClassId());
+    transform->EnableTranslation(true);
+    transform->EnableResize(false);
+    transform->EnableRotation(false);
+    transform->EnableScaling(false);
+    transform->SetFlag(AnimatorClass::Flags::TransformationIsRelative,
+        mode == AnimationTransformationMode::Relative ? true : false);
+
+    auto klass = std::make_shared<AnimationClass>();
+    klass->SetName(base::FormatString("Node %1 Translation", node->GetName()));
+    klass->SetDelay(delay);
+    klass->SetDuration(std::max(0.001f, duration));
+    klass->AddAnimator(std::move(transform));
+
+    return std::make_unique<Animation>(std::move(klass));
 }
 
 Animation* Entity::PlayAnimation(std::unique_ptr<Animation> animation)

@@ -1194,8 +1194,20 @@ void BindGameLib(sol::state& L, bool enable_class_api)
     entity["PlayIdle"]             = &Entity::PlayIdle;
     entity["PlayAnimationByName"]  = &Entity::PlayAnimationByName;
     entity["PlayAnimationById"]    = &Entity::PlayAnimationById;
-    entity["PlayAnimation"]        = &Entity::PlayAnimationByName;
-    entity["QueueAnimation"]       = &Entity::QueueAnimationByName;
+    // PlayAnimation and QueueAnimation take either the name of an animation of the entity or an Animation object, for
+    // example one that was made with CreateTranslationAnimation. The Animation object is copied: the Lua code keeps its own
+    // object (that can be changed and played again) and the entity owns the copy that it plays. This way there's no
+    // ownership to hand over from Lua. The return value is the entity's copy (owned by the entity, don't keep it).
+    entity["PlayAnimation"] = sol::overload(
+        &Entity::PlayAnimationByName,
+        [](Entity& entity, const Animation& animation) {
+            return entity.PlayAnimation(animation);
+        });
+    entity["QueueAnimation"] = sol::overload(
+        &Entity::QueueAnimationByName,
+        [](Entity& entity, const Animation& animation) {
+            return entity.QueueAnimation(std::make_unique<Animation>(animation));
+        });
     entity["QueueAnimationByName"] = &Entity::QueueAnimationByName;
     entity["Die"]                  = &Entity::Die;
     entity["DieLater"]             = &Entity::DieIn;
@@ -1288,6 +1300,17 @@ void BindGameLib(sol::state& L, bool enable_class_api)
             drawable->EnqueueCommand(std::move(cmd));
             return true;
     });
+    entity["CreateTranslationAnimation"] = [](Entity& entity, const EntityNode* node, const glm::vec2& translation,
+        const std::string& curve, const std::string& mode, float duration, float delay) {
+        const auto curve_enum_val = magic_enum::enum_cast<easing::Curve>(curve);
+        if (!curve_enum_val.has_value())
+            throw GameError("No such easing curve: " + curve);
+        const auto transformation_mode = magic_enum::enum_cast<Entity::AnimationTransformationMode>(mode);
+        if (!transformation_mode.has_value())
+            throw GameError("No such transformation mode: " + mode);
+        return entity.CreateTranslationAnimation(node, translation, curve_enum_val.value(),
+            transformation_mode.value(), duration, delay);
+    };
 
     auto entity_posted_event = table.new_usertype<Entity::PostedEvent>("EntityEvent", sol::constructors<Entity::PostedEvent()>());
     entity_posted_event["message"] = &Entity::PostedEvent::message;

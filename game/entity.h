@@ -33,6 +33,7 @@
 #include <variant>
 #include <queue>
 
+#include "base/easing.h"
 #include "base/bitflag.h"
 #include "base/utility.h"
 #include "data/fwd.h"
@@ -237,6 +238,13 @@ namespace game
 
         const EntityState* GetCurrentEntityState() noexcept;
         const EntityStateTransition* GetCurrentEntityStateTransition() noexcept;
+
+        enum class AnimationTransformationMode {
+            Absolute, Relative
+        };
+
+        std::unique_ptr<Animation> CreateTranslationAnimation(const EntityNode* node, const glm::vec2& translation,
+            easing::Curve curve, AnimationTransformationMode mode, float duration, float delay = 0.0f);
 
         // Play the given animation immediately. If there's any
         // current animation it is replaced.

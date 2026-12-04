@@ -99,6 +99,10 @@ namespace game
             mTriggers.push_back(std::move(foo));
         }
 
+        template<typename T>
+        void AddAnimator(std::shared_ptr<T> animator)
+        { mAnimators.push_back(std::move(animator)); }
+
         // Add a new animator that applies state update/action on some animation node.
         void AddAnimator(std::shared_ptr<AnimatorClass> animator)
         { mAnimators.push_back(std::move(animator)); }
