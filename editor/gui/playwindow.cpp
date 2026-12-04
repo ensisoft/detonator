@@ -669,7 +669,7 @@ PlayWindow::~PlayWindow()
 void PlayWindow::SetRobotMode() noexcept
 {
     SetEnabled(mUI.actionEventLog, false);
-    SetEnabled(mUI.actionClose, false);
+    SetEnabled(mUI.actionClose, true);
     SetEnabled(mUI.actionPause, false);
     SetEnabled(mUI.actionStep, false);
     mRobotMode = true;
