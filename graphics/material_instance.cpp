@@ -57,14 +57,14 @@ bool MaterialInstance::ApplyDynamicState(const Environment& env, Device& device,
     state.uniforms       = &mUniforms;
     state.flags          = mFlags;;
 
-    if (mSpriteCycle.has_value())
+    // Only apply and change to a sprite cycle when the sprite cycle
+    // has started, so that until then we show either our instance 
+    // specific texture map (if set)
+    if (mSpriteCycle.has_value() && mSpriteCycle->started)
     {
         const auto& cycle = mSpriteCycle.value();
-        if (cycle.started)
-        {
-            state.active_texture_map_id  = cycle.id;
-            state.material_time = cycle.runtime;
-        }
+        state.active_texture_map_id  = cycle.id;
+        state.material_time = cycle.runtime;
     }
     else
     {
