@@ -3527,7 +3527,11 @@ void MainWindow::DeployGameFile(const QString& filepath)
 {
     const auto& apiKey = mSettings.web_server_key;
     const auto& webUrl = mSettings.web_server_api;
-    const auto& subDir = mWorkspace->GetProjectSettings().game_name; // todo:
+    auto subDir = mWorkspace->GetProjectSettings().game_name;
+
+    subDir = subDir.toLower();
+    subDir = subDir.replace(" ", "-");
+
     if (subDir.isEmpty())
     {
         ERROR("Cannot deploy game since game name setting is not set.");
