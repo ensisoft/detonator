@@ -56,8 +56,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>337</width>
-            <height>1371</height>
+            <width>208</width>
+            <height>1333</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="leftScrollLayout">
@@ -1293,7 +1293,7 @@
                       </size>
                      </property>
                      <property name="currentIndex">
-                      <number>0</number>
+                      <number>4</number>
                      </property>
                      <widget class="QWidget" name="spinPage">
                       <layout class="QGridLayout" name="gridLayout_4">
@@ -1661,7 +1661,7 @@
                        <item row="0" column="0">
                         <widget class="QLabel" name="label_14">
                          <property name="sizePolicy">
-                          <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+                          <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
                            <horstretch>0</horstretch>
                            <verstretch>0</verstretch>
                           </sizepolicy>
@@ -1719,7 +1719,7 @@
                        <item row="0" column="1" colspan="2">
                         <widget class="QPlainTextEdit" name="lblText">
                          <property name="sizePolicy">
-                          <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
+                          <sizepolicy hsizetype="Minimum" vsizetype="MinimumExpanding">
                            <horstretch>0</horstretch>
                            <verstretch>0</verstretch>
                           </sizepolicy>
@@ -1733,7 +1733,7 @@
                          <property name="maximumSize">
                           <size>
                            <width>16777215</width>
-                           <height>75</height>
+                           <height>16777215</height>
                           </size>
                          </property>
                          <property name="frameShape">
@@ -1743,6 +1743,12 @@
                        </item>
                        <item row="0" column="0">
                         <widget class="QLabel" name="label">
+                         <property name="sizePolicy">
+                          <sizepolicy hsizetype="Maximum" vsizetype="Preferred">
+                           <horstretch>0</horstretch>
+                           <verstretch>0</verstretch>
+                          </sizepolicy>
+                         </property>
                          <property name="text">
                           <string>Text</string>
                          </property>
@@ -2288,6 +2294,9 @@
                  <spacer name="verticalSpacer_2">
                   <property name="orientation">
                    <enum>Qt::Vertical</enum>
+                  </property>
+                  <property name="sizeType">
+                   <enum>QSizePolicy::Expanding</enum>
                   </property>
                   <property name="sizeHint" stdset="0">
                    <size>
