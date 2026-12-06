@@ -3528,6 +3528,15 @@ bool MainWindow::eventFilter(QObject* destination, QEvent* event)
 
 void MainWindow::DeployGameFile(const QString& filepath)
 {
+    const auto& apiKey = mSettings.web_server_key;
+    const auto& webUrl = mSettings.web_server_api;
+    const auto& subDir = mWorkspace->GetProjectSettings().game_name; // todo:
+    if (subDir.isEmpty())
+    {
+        ERROR("Cannot deploy game since game name setting is not set.");
+        return;
+    }
+
     QFile file(filepath);
     if (!file.open(QIODevice::ReadOnly))
     {
@@ -3549,9 +3558,6 @@ void MainWindow::DeployGameFile(const QString& filepath)
         return;
     }
 
-    const auto& apiKey = mSettings.web_server_key;
-    const auto& webUrl = mSettings.web_server_api;
-    const auto& subDir = mWorkspace->GetProjectSettings().game_name; // todo:
 
     const auto num_chunks = (file_size + ChunkSize -1) / ChunkSize;
     for (unsigned i=0; i<num_chunks; ++i)
