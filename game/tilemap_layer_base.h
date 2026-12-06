@@ -22,6 +22,7 @@
 #include <string>
 #include <memory>
 #include <unordered_map>
+#include <optional>
 
 #include "base/utility.h"
 #include "game/tilemap_data.h"
@@ -76,7 +77,9 @@ namespace game
             std::string GetClassName() const override
             { return mClass->GetName(); }
             std::string GetTilemapMaterialId() const override
-            { return mClass->GetTilemapMaterialId(); }
+            { return mTilemapMaterialId.value_or(mClass->GetTilemapMaterialId()); }
+            void SetTilemapMaterialId(std::string id) override
+            { mTilemapMaterialId = std::move(id); }
 
             PaletteType GetPaletteType() const override
             { return mClass->GetPaletteType(); }
@@ -192,6 +195,7 @@ namespace game
             }
         protected:
             std::shared_ptr<const TilemapLayerClass> mClass;
+            std::optional<std::string> mTilemapMaterialId;
             std::unique_ptr<TileLoader> mLoader;
             std::shared_ptr<TilemapData> mData;
             std::vector<Tile> mTileCache;

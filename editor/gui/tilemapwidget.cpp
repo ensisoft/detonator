@@ -2174,24 +2174,28 @@ void TilemapWidget::on_cmbTilemap_currentIndexChanged(int)
         }
     }
 
+    bool reset_palette = false;
+
     if (layer->GetCurrentPaletteSize() > 0)
     {
         QMessageBox msg(this);
-        msg.setStandardButtons(QMessageBox::Yes | QMessageBox::No);
+        msg.setStandardButtons(QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
         msg.setIcon(QMessageBox::Icon::Question);
-        msg.setText("Are you sure you want to change the tilemap?\n"
-            "This will reset the current palette.");
-        msg.setWindowTitle("Change Tilemap Palette");
-        if (msg.exec() == QMessageBox::No)
+        msg.setText("You're about to change hte layer tilemap.\n"
+            "Do you want to reset the palette too?");
+        msg.setWindowTitle("Change Tilemap Palette ?");
+        const auto answer = msg.exec();
+        if (answer == QMessageBox::Cancel)
         {
             SetValue(mUI.cmbTilemap, ListItemId(old_tilemap_id));
             return;
         }
+        if (answer == QMessageBox::Yes)
+        {
+            reset_palette = true;
 
-        layer->ClearPalette();
+        }
     }
-
-    ModifyCurrentLayer();
 
     for (size_t i=0; i<mPaletteMaterialWidgets.size(); ++i)
     {
@@ -2199,20 +2203,26 @@ void TilemapWidget::on_cmbTilemap_currentIndexChanged(int)
         widget->ClearPreview();
         widget->ClearValues();
     }
-    const auto max_count = std::min(tile_count, max_palette_size);
 
-    for (size_t tile_index=0; tile_index<max_count; ++tile_index)
+    if (reset_palette)
     {
-        const auto palette_index = tile_index;
-        layer->SetPaletteOcclusion(game::TileOcclusion::None, palette_index);
-        layer->SetPaletteDrawableId("", palette_index);
-        layer->SetPaletteMaterialTileIndex(tile_index, palette_index);
+        layer->ClearPalette();
 
-        // the palette entry exists now.
-        auto* widget = mPaletteMaterialWidgets[palette_index];
-        widget->SetTilemapEntry("", tile_index, game::TileOcclusion::None);
+        const auto max_count = std::min(tile_count, max_palette_size);
+        for (size_t tile_index=0; tile_index<max_count; ++tile_index)
+        {
+            const auto palette_index = tile_index;
+            layer->SetPaletteOcclusion(game::TileOcclusion::None, palette_index);
+            layer->SetPaletteDrawableId("", palette_index);
+            layer->SetPaletteMaterialTileIndex(tile_index, palette_index);
+
+            // the palette entry exists now.
+            auto* widget = mPaletteMaterialWidgets[palette_index];
+            widget->SetTilemapEntry("", tile_index, game::TileOcclusion::None);
+        }
     }
 
+    ModifyCurrentLayer();
     UpdateLayerPalette();
     UpdateLayerPaletteUsage();
     RefreshPreviews(false);

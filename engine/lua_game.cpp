@@ -1449,6 +1449,13 @@ void BindGameLib(sol::state& L, bool enable_class_api)
     layer["GetPaletteSize"] = [](TilemapLayer* map) {
         return (*map)->FindNextAvailablePaletteIndex();
     };
+    layer["GetTilemapMaterialId"] = [](TilemapLayer* map) {
+        return map->GetTilemapMaterialId();
+    };
+    // Replace the tilemap material (the tile sheet) of the layer instance, for a layer with a tilemap palette. The material is found by its ID.
+    layer["SetTilemapMaterialId"] = [](TilemapLayer* map, const std::string& id) {
+        map->SetTilemapMaterialId(id);
+    };
     layer["GetPaletteMaterialId"] = [](TilemapLayer* map, unsigned palette_index) {
         return (*map)->GetEffectiveMaterialId(palette_index);
     };

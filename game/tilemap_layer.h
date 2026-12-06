@@ -43,6 +43,7 @@ namespace game
         virtual std::string GetClassId() const = 0;
         virtual std::string GetClassName() const = 0;
         virtual std::string GetTilemapMaterialId() const = 0;
+        virtual void SetTilemapMaterialId(std::string id) = 0;
 
         virtual PaletteType GetPaletteType() const = 0;
 
