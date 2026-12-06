@@ -2633,10 +2633,7 @@ void MainWindow::on_btnTilemap_clicked()
 
 void MainWindow::RefreshUI()
 {
-    if (Editor::DevEditor())
-    {
-        LoadClaudeScript();
-    }
+    LoadClaudeScript();
 
     if (mPlayWindow)
     {
