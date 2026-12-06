@@ -2419,9 +2419,10 @@ void Renderer::PrepareMapRenderLayerTileBatchDrawPackets(const game::Tilemap& ma
 
     auto tile_batch = std::make_shared<gfx::TileBatch>(std::move(tile_buffer),
         GetPackedTileLayerPalette(layer), "tilebatch/" + layer.GetClassId());
-    // todo: check layer flags for whether the layer is marked as static (no runtime changes)
-    // if its static then it never updates (except in editor)
-    tile_batch->SetUploadPolicy(gfx::TileBatch::UploadPolicy::Never);
+
+    if (layer.GetClass().IsReadOnly())
+        tile_batch->SetUploadPolicy(gfx::TileBatch::UploadPolicy::Never);
+    else tile_batch->SetUploadPolicy(gfx::TileBatch::UploadPolicy::OnDataFingerprintChange);
 
     // the batch is a unit quad. Scale it to cover all the visible tiles and move
     // it to where the first visible tile is in the map. Then transform from the
