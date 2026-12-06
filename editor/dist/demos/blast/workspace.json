@@ -1456,6 +1456,7 @@
         "is-valid": true
     },
     "project": {
+        "application_html_page": "app://html5/game.html",
         "application_identifier": "dD8e2yH4h45Y",
         "application_library_lin": "ws://cpp/bin/libBlastEngine.so",
         "application_library_wasm": "ws://cpp/bin/BlastEngine.wasm",
@@ -1515,6 +1516,7 @@
         "phys_scale_x": 100,
         "phys_scale_y": 100,
         "preview_entity_script": "app://scripts/preview/entity.lua",
+        "preview_map_script": "app://scripts/preview/map.lua",
         "preview_scene_script": "app://scripts/preview/scene.lua",
         "preview_ui_script": "app://scripts/preview/ui.lua",
         "save_window_geometry": true,

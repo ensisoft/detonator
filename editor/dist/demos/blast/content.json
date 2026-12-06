@@ -1946,7 +1946,8 @@
               "animator": {
                 "duration": 0.5002247095108032,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "180n4i2egS",
                 "method": "Cosine",
@@ -1980,7 +1981,8 @@
               "animator": {
                 "duration": 0.4997752904891968,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "OSlnZuDdg8",
                 "method": "Linear",
@@ -2023,7 +2025,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "WkP44sJr1b",
                 "method": "Linear",
@@ -2258,7 +2261,8 @@
               "animator": {
                 "duration": 0.4993606209754944,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "o0qEa22ND4",
                 "method": "EaseInElastic",
@@ -2292,7 +2296,8 @@
               "animator": {
                 "duration": 0.5006393790245056,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "DqE6uBiALz",
                 "method": "Linear",
@@ -2852,7 +2857,9 @@
             "acceleration": 300.0,
             "curve-id": "FHtHrarXk8",
             "flags": {
-              "Enabled": true
+              "Enabled": true,
+              "FlipDrawableHorizontallyOnDirectionChange": false,
+              "FlipDrawableVerticallyOnDirectionChange": false
             },
             "iteration-mode": "Once",
             "path-coordinate-space": "Local",
@@ -3027,7 +3034,8 @@
                 "cname": "",
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "IXQDBTw7Ub",
                 "joint_id": "",
@@ -3045,7 +3053,8 @@
                 "cname": "Actuator_2",
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "IBkiEWQ7n2",
                 "joint_id": "",
@@ -3246,7 +3255,9 @@
             "acceleration": 300.0,
             "curve-id": "XGJmNvoB3A",
             "flags": {
-              "Enabled": true
+              "Enabled": true,
+              "FlipDrawableHorizontallyOnDirectionChange": false,
+              "FlipDrawableVerticallyOnDirectionChange": false
             },
             "iteration-mode": "Once",
             "path-coordinate-space": "Local",
@@ -3421,7 +3432,8 @@
                 "cname": "",
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "EdT4BvmEbR",
                 "joint_id": "",
@@ -3439,7 +3451,8 @@
                 "cname": "Actuator_2",
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "9NyimtWdPg",
                 "joint_id": "",
@@ -3769,7 +3782,8 @@
               "animator": {
                 "duration": 0.4993605613708496,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "YPOKIW33fW",
                 "method": "Linear",
@@ -4788,7 +4802,8 @@
               "animator": {
                 "duration": 0.30134138464927673,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "yHI6LNa77j",
                 "method": "Linear",
@@ -4822,7 +4837,8 @@
               "animator": {
                 "duration": 0.2991677224636078,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "dkLzagLxi2",
                 "method": "Linear",
@@ -4856,7 +4872,8 @@
               "animator": {
                 "duration": 0.21187716722488403,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "61olClEORN",
                 "method": "Linear",
@@ -4890,7 +4907,8 @@
               "animator": {
                 "duration": 0.3024267256259918,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "GfwdEFRn9X",
                 "method": "Linear",
@@ -4924,7 +4942,8 @@
               "animator": {
                 "duration": 0.2977181375026703,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "HGvQ2ufWCl",
                 "method": "Linear",
@@ -4958,7 +4977,8 @@
               "animator": {
                 "duration": 0.21080684661865234,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "edjQeANvMT",
                 "method": "Linear",
@@ -6699,7 +6719,8 @@
               "animator": {
                 "duration": 0.40061694383621216,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "STHQ9Dm3pH",
                 "method": "Cosine",
@@ -6733,7 +6754,8 @@
               "animator": {
                 "duration": 0.2010781466960907,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "pSlWG7nbNr",
                 "method": "Cosine",
@@ -6767,7 +6789,8 @@
               "animator": {
                 "duration": 0.3971492648124695,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "oG56hjhI13",
                 "method": "Cosine",
@@ -6810,7 +6833,8 @@
               "animator": {
                 "duration": 0.5006182193756104,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "RQuoJUIY8z",
                 "method": "Linear",
@@ -6844,7 +6868,8 @@
               "animator": {
                 "duration": 0.49938178062438965,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "ybEjEuLDmq",
                 "method": "Linear",
@@ -7092,7 +7117,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "ApKKLq8e1P",
                 "method": "EaseOutBounce",
@@ -7258,7 +7284,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "2FyQBKeoXw",
                 "method": "EaseInElastic",
@@ -8307,7 +8334,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "UAGlQqyfHA",
                 "method": "Cosine",
@@ -8350,7 +8378,8 @@
               "animator": {
                 "duration": 0.4969097375869751,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "uhtowwf3t9",
                 "method": "Cosine",
@@ -8384,7 +8413,8 @@
               "animator": {
                 "duration": 0.5030902624130249,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "bF4HZj2mJ4",
                 "method": "Cosine",
@@ -8641,7 +8671,8 @@
                 "cname": "Animator_0",
                 "duration": 0.37788015604019165,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "xUHgdbuODZ",
                 "method": "Linear",
@@ -9618,7 +9649,8 @@
               "animator": {
                 "duration": 0.20245298743247986,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "2qYnrkgeZS",
                 "method": "Linear",
@@ -9652,7 +9684,8 @@
               "animator": {
                 "duration": 0.2618864178657532,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "ZDHWYFTbiw",
                 "method": "Linear",
@@ -9686,7 +9719,8 @@
               "animator": {
                 "duration": 0.2990804612636566,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "pKlECEzzkW",
                 "method": "Linear",
@@ -9720,7 +9754,8 @@
               "animator": {
                 "duration": 0.23619669675827026,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "gETAPghJto",
                 "method": "Linear",
@@ -10127,7 +10162,8 @@
               "animator": {
                 "duration": 0.5013895034790039,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "sdAGTSoJav",
                 "method": "Cosine",
@@ -10161,7 +10197,8 @@
               "animator": {
                 "duration": 0.4986104965209961,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "uZqW9kL1Cn",
                 "method": "Cosine",
@@ -10195,7 +10232,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "8l8mk3xaCl",
                 "method": "EaseOutBack",
@@ -10404,7 +10442,8 @@
                 "duration": 0.08053343743085861,
                 "flag": "Drawable_UpdateMaterial",
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "dhbHF53vjk",
                 "joint_id": "",
@@ -10422,7 +10461,8 @@
                 "duration": 0.07822690159082413,
                 "flag": "SpatialNode_Enabled",
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "AgdvwiwE29",
                 "joint_id": "",
@@ -10929,7 +10969,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "Cib9W3RWCd",
                 "method": "EaseOutElastic",

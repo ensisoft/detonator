@@ -2205,7 +2205,8 @@
                 "duration": 1.0,
                 "flag": "Drawable_VisibleInGame",
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "4YB78hLjoJ",
                 "joint_id": "",
@@ -3641,7 +3642,8 @@
                 "cname": "Actuator_0",
                 "duration": 0.01007472351193428,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "iukbn95G6r",
                 "method": "Step",
@@ -3667,7 +3669,8 @@
                 "cname": "Actuator_1",
                 "duration": 0.010074527934193611,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "uoSGHd8Klq",
                 "method": "Step",

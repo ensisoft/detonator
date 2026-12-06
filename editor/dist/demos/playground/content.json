@@ -1237,7 +1237,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "Dfl2BY8S4g",
                 "method": "EaseOutBounce",
@@ -7273,7 +7274,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "QUSNiSOjGk",
                 "method": "EaseOutBounce",

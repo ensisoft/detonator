@@ -1903,7 +1903,8 @@
                 "cname": "Actuator_0",
                 "duration": 0.40026044845581055,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "tCe7Cgogje",
                 "joint_id": "",
@@ -2473,7 +2474,8 @@
                 "duration": 1.0,
                 "flag": "Drawable_VisibleInGame",
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "QSAY7zH8xD",
                 "joint_id": "",
@@ -2491,7 +2493,8 @@
                 "duration": 1.0,
                 "flag": "Drawable_VisibleInGame",
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "TpnxlwGtzj",
                 "joint_id": "",
@@ -18429,6 +18432,10 @@
   ],
   "tilemaps": [
     {
+      "flags": {
+        "TickMap": true,
+        "UpdateMap": true
+      },
       "height": 20,
       "id": "SsblETgmwZ",
       "layers": [

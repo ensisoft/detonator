@@ -692,6 +692,7 @@
         "is-valid": true
     },
     "project": {
+        "application_html_page": "app://html5/game.html",
         "application_identifier": "3sYD9SAVMDiX",
         "application_library_lin": "app://libGameEngine.so",
         "application_library_wasm": "app://html5/GameEngine.wasm",
@@ -751,6 +752,7 @@
         "phys_scale_x": 100,
         "phys_scale_y": 100,
         "preview_entity_script": "app://scripts/preview/entity.lua",
+        "preview_map_script": "app://scripts/preview/map.lua",
         "preview_scene_script": "app://scripts/preview/scene.lua",
         "preview_ui_script": "app://scripts/preview/ui.lua",
         "save_window_geometry": false,

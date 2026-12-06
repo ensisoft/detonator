@@ -2938,7 +2938,8 @@
                 "angular_velocity": 0.0,
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "hJ7fkd0GBS",
                 "linear_acceleration": {
@@ -3345,7 +3346,8 @@
                 "cname": "Animator_0",
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "HmPqUQ0rDq",
                 "joint_id": "",
@@ -3363,7 +3365,8 @@
                 "cname": "Animator_1",
                 "duration": 0.24958723783493042,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "bLMoGpi5I1",
                 "joint_id": "",
@@ -3381,7 +3384,8 @@
                 "cname": "Animator_2",
                 "duration": 0.2504127621650696,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "LPl2SthHZk",
                 "joint_id": "",
@@ -3399,7 +3403,8 @@
                 "cname": "Animator_3",
                 "duration": 0.19611871242523193,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "3hUGPkf7Wo",
                 "joint_id": "",
@@ -3416,7 +3421,8 @@
               "animator": {
                 "duration": 0.05202305316925049,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "twbw9Mj0Ai",
                 "method": "Linear",
@@ -3461,7 +3467,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "LsoPCxj4x8",
                 "linear_acceleration": {
@@ -3487,7 +3494,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "YaBYKKli1T",
                 "linear_acceleration": {
@@ -3513,7 +3521,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "15Uo6BfvUA",
                 "linear_acceleration": {
@@ -3539,7 +3548,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.19957983493804932,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "vjYoO82jjJ",
                 "linear_acceleration": {
@@ -3563,7 +3573,8 @@
               "animator": {
                 "duration": 0.050420165061950684,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "xTm7XuoRTj",
                 "method": "Linear",
@@ -3608,7 +3619,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "nRb4w7pwNa",
                 "linear_acceleration": {
@@ -3634,7 +3646,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.24971148371696472,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "mEYSu1S4vI",
                 "linear_acceleration": {
@@ -3660,7 +3673,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.2502885162830353,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "xjmptF0hFJ",
                 "linear_acceleration": {
@@ -3686,7 +3700,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.20499593019485474,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "XMXxDeXOdw",
                 "linear_acceleration": {
@@ -3710,7 +3725,8 @@
               "animator": {
                 "duration": 0.045004069805145264,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "BUz5AANA2S",
                 "method": "Linear",
@@ -3755,7 +3771,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "OrsBF1uvIC",
                 "linear_acceleration": {
@@ -3781,7 +3798,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "kksEtjiqZm",
                 "linear_acceleration": {
@@ -3807,7 +3825,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.25,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "ezITWUKJHX",
                 "linear_acceleration": {
@@ -3833,7 +3852,8 @@
                 "angular_velocity": 0.0,
                 "duration": 0.20086711645126343,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "Npu8nZqWF3",
                 "linear_acceleration": {
@@ -3857,7 +3877,8 @@
               "animator": {
                 "duration": 0.04913288354873657,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "ptHfZuSzsf",
                 "method": "Linear",
@@ -9383,7 +9404,8 @@
               "animator": {
                 "duration": 1.0,
                 "flags": {
-                  "StaticInstance": true
+                  "StaticInstance": true,
+                  "TransformationIsRelative": false
                 },
                 "id": "wmG9QbLrmF",
                 "method": "Cosine",
@@ -17051,13 +17073,6 @@
         {
           "name": "kTileOffset",
           "value": {
-            "x": 0.0,
-            "y": 0.0
-          }
-        },
-        {
-          "name": "kTilePadding",
-          "value": {
             "x": 2.0,
             "y": 2.0
           }
@@ -17067,6 +17082,13 @@
           "value": {
             "x": 128.0,
             "y": 128.0
+          }
+        },
+        {
+          "name": "kTileSpacing",
+          "value": {
+            "x": 4.0,
+            "y": 4.0
           }
         }
       ]
@@ -17759,13 +17781,6 @@
         {
           "name": "kTileOffset",
           "value": {
-            "x": 0.0,
-            "y": 0.0
-          }
-        },
-        {
-          "name": "kTilePadding",
-          "value": {
             "x": 2.0,
             "y": 2.0
           }
@@ -17775,6 +17790,13 @@
           "value": {
             "x": 128.0,
             "y": 93.0
+          }
+        },
+        {
+          "name": "kTileSpacing",
+          "value": {
+            "x": 4.0,
+            "y": 4.0
           }
         }
       ]

@@ -639,7 +639,8 @@
                 "duration": 0.05300482362508774,
                 "flag": "TextItem_VisibleInGame",
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "QqBTIhztHa",
                 "joint_id": "",
@@ -656,7 +657,8 @@
                 "cname": "Animator_1",
                 "duration": 0.7838747501373291,
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "wJj4p1S2R3",
                 "joint_id": "",
@@ -675,7 +677,8 @@
                 "duration": 0.04852557182312012,
                 "flag": "TextItem_VisibleInGame",
                 "flags": {
-                  "StaticInstance": false
+                  "StaticInstance": false,
+                  "TransformationIsRelative": false
                 },
                 "id": "WrYmUspEZ4",
                 "joint_id": "",
