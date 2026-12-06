@@ -56,6 +56,7 @@ namespace app
         QString game_engine_library_lin = "app://libGameEngine.so";
         QString game_engine_library_win = "app://GameEngine.dll";
         QString game_engine_library_wasm = "app://html5/GameEngine.wasm";
+        QString game_web_page_html = "app://html5/game.html";
         QString GetApplicationLibrary() const
         {
         #if defined(POSIX_OS)

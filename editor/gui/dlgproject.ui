@@ -751,7 +751,7 @@
        <item>
         <widget class="QGroupBox" name="groupBox_21">
          <property name="title">
-          <string>Engine</string>
+          <string>HTML5</string>
          </property>
          <property name="flat">
           <bool>true</bool>
@@ -787,6 +787,38 @@
             </item>
             <item>
              <widget class="QToolButton" name="btnSelectWasmEngine">
+              <property name="text">
+               <string>Browse ...</string>
+              </property>
+              <property name="icon">
+               <iconset resource="../resource/resource.qrc">
+                <normaloff>:/16x16_ico_png/folder.png</normaloff>:/16x16_ico_png/folder.png</iconset>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="label_44">
+            <property name="text">
+             <string>Main web page</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <layout class="QHBoxLayout" name="horizontalLayout_6">
+            <item>
+             <widget class="QLineEdit" name="editWebPage">
+              <property name="sizePolicy">
+               <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                <horstretch>0</horstretch>
+                <verstretch>0</verstretch>
+               </sizepolicy>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QToolButton" name="btnSelectWebPage">
               <property name="text">
                <string>Browse ...</string>
               </property>
@@ -1034,8 +1066,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>791</width>
-            <height>685</height>
+            <width>802</width>
+            <height>830</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_8">
@@ -1217,13 +1249,13 @@
               </item>
               <item row="3" column="1">
                <widget class="gui::Vector2" name="physicsScale">
+                <property name="focusPolicy">
+                 <enum>Qt::WheelFocus</enum>
+                </property>
                 <property name="whatsThis">
                  <string>Scale is used to transform units from game world units into physics world units and vice versa. It expresses the number of game units to a physics unit. I.e. 100 game units equals 1 physics unit. (I.e. 1 meter) Box2D works well with physics units from approx 0.1m to 50m.
 
 </string>
-                </property>
-                <property name="focusPolicy">
-                 <enum>Qt::WheelFocus</enum>
                 </property>
                 <property name="min" stdset="0">
                  <double>-1000.000000000000000</double>
@@ -1291,18 +1323,18 @@
               <item row="2" column="1">
                <layout class="QHBoxLayout" name="horizontalLayout_4">
                 <item>
-                 <widget class="color_widgets::ColorSelector" name="clearColor" native="true">
+                 <widget class="color_widgets::ColorSelector" name="clearColor">
                   <property name="focusPolicy">
                    <enum>Qt::StrongFocus</enum>
                   </property>
-                  <property name="color" stdset="0">
+                  <property name="color">
                    <color>
                     <red>255</red>
                     <green>255</green>
                     <blue>255</blue>
                    </color>
                   </property>
-                  <property name="background" stdset="0">
+                  <property name="background">
                    <brush brushstyle="Dense3Pattern">
                     <color alpha="255">
                      <red>128</red>
@@ -2054,6 +2086,8 @@
   <tabstop>chkSaveGeom</tabstop>
   <tabstop>wasmEngine</tabstop>
   <tabstop>btnSelectWasmEngine</tabstop>
+  <tabstop>editWebPage</tabstop>
+  <tabstop>btnSelectWebPage</tabstop>
   <tabstop>cmbCanvasPresentationMode</tabstop>
   <tabstop>cmbCanvasFSStrategy</tabstop>
   <tabstop>canvasWidth</tabstop>

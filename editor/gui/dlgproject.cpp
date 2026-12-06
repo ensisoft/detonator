@@ -103,6 +103,7 @@ DlgProject::DlgProject(QWidget* parent, app::Workspace& workspace, app::Workspac
     SetUIValue(mUI.audioBufferSize, mSettings.audio_buffer_size);
     SetUIValue(mUI.audioCaching, mSettings.enable_audio_pcm_caching);
     SetUIValue(mUI.wasmEngine, mSettings.game_engine_library_wasm);
+    SetUIValue(mUI.editWebPage, mSettings.game_web_page_html);
     SetUIValue(mUI.cmbCanvasPresentationMode, mSettings.canvas_mode);
     SetUIValue(mUI.cmbCanvasFSStrategy, mSettings.canvas_fs_strategy);
     SetUIValue(mUI.cmbPowerPref, mSettings.webgl_power_preference);
@@ -171,6 +172,7 @@ void DlgProject::on_btnAccept_clicked()
     GetUIValue(mUI.audioBufferSize, &mSettings.audio_buffer_size);
     GetUIValue(mUI.audioCaching, &mSettings.enable_audio_pcm_caching);
     GetUIValue(mUI.wasmEngine, &mSettings.game_engine_library_wasm);
+    GetUIValue(mUI.editWebPage, &mSettings.game_web_page_html);
     GetUIValue(mUI.cmbCanvasPresentationMode, &mSettings.canvas_mode);
     GetUIValue(mUI.cmbCanvasFSStrategy, &mSettings.canvas_fs_strategy);
     GetUIValue(mUI.cmbPowerPref, &mSettings.webgl_power_preference);
@@ -228,6 +230,16 @@ void DlgProject::on_btnSelectWasmEngine_clicked()
         return;
     const auto& file = mWorkspace.MapFileToWorkspace(selection);
     SetValue(mUI.wasmEngine, file);
+}
+
+void DlgProject::on_btnSelectWebPage_clicked()
+{
+    const auto& selection = QFileDialog::getOpenFileName(this,
+    tr("Select HTML5 Web Page"), "", tr("HTML files (*.html)"));
+    if (selection.isEmpty())
+        return;
+    const auto& file = mWorkspace.MapFileToWorkspace(selection);
+    SetValue(mUI.editWebPage, file);
 }
 
 void DlgProject::on_btnResetClearColor_clicked()

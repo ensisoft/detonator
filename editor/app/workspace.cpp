@@ -3059,7 +3059,14 @@ bool Workspace::BuildReleasePackage(const std::vector<const Resource*>& resource
         engine_js_file.replace(".wasm", ".js");
         const auto& nfo = QFileInfo(MapFileToFilesystem(engine_js_file));
 
-        const auto& src = MapFileToFilesystem("app://html5/game.html");
+        QString html_page = mSettings.game_web_page_html;
+        if (html_page.isEmpty())
+        {
+            WARN("The game has no HTML page set. Using default app://html5/game.html");
+            html_page = "app://html5/game.html";
+        }
+
+        const auto& src = MapFileToFilesystem(html_page);
         const auto& dst = app::JoinPath(options.directory, "game.html");
         auto data = app::ReadTextFile(src);
         data.replace("GameEngine.js", nfo.fileName());
@@ -3067,7 +3074,7 @@ bool Workspace::BuildReleasePackage(const std::vector<const Resource*>& resource
         QString error;
         if (!app::WriteTextFile(dst, data, nullptr, &error))
         {
-            ERROR("Failed to copy game html file. [src='1%', dst='%2', error='%3']", src, dst, error);
+            ERROR("Failed to copy game html file. [src='%1', dst='%2', error='%3']", src, dst, error);
             ++errors;
         }
         if (artifacts)

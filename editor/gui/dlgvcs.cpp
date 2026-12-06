@@ -223,6 +223,17 @@ void DlgVCS::BeginScan()
         mModel->AddItem(std::move(file));
     }
 
+    const auto& project_settings = mWorkspace->GetProjectSettings();
+    if (project_settings.game_web_page_html.startsWith("fs://") ||
+        project_settings.game_web_page_html.startsWith("ws://"))
+    {
+        TableModel::FileResource file;
+        file.status = TableModel::FileStatus::Found;
+        file.sync   = TableModel::SyncAction::Commit;
+        file.file   =  project_settings.game_web_page_html.mid(5);
+        mModel->AddItem(std::move(file));
+    }
+
     std::unordered_set<QString> uri_set;
     std::unordered_set<QString> vcs_set;
 
