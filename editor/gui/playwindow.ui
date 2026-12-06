@@ -140,6 +140,9 @@ font: 16pt &quot;Sans Serif&quot;;</string>
               <height>0</height>
              </size>
             </property>
+            <property name="focusPolicy">
+             <enum>Qt::NoFocus</enum>
+            </property>
            </widget>
           </item>
           <item>
@@ -169,6 +172,9 @@ font: 16pt &quot;Sans Serif&quot;;</string>
               <height>0</height>
              </size>
             </property>
+            <property name="focusPolicy">
+             <enum>Qt::NoFocus</enum>
+            </property>
            </widget>
           </item>
           <item>
@@ -191,6 +197,9 @@ font: 16pt &quot;Sans Serif&quot;;</string>
               <width>70</width>
               <height>0</height>
              </size>
+            </property>
+            <property name="focusPolicy">
+             <enum>Qt::NoFocus</enum>
             </property>
             <property name="readOnly">
              <bool>true</bool>
@@ -218,6 +227,9 @@ font: 16pt &quot;Sans Serif&quot;;</string>
               <height>0</height>
              </size>
             </property>
+            <property name="focusPolicy">
+             <enum>Qt::NoFocus</enum>
+            </property>
             <property name="readOnly">
              <bool>true</bool>
             </property>
@@ -244,6 +256,9 @@ font: 16pt &quot;Sans Serif&quot;;</string>
               <height>0</height>
              </size>
             </property>
+            <property name="focusPolicy">
+             <enum>Qt::NoFocus</enum>
+            </property>
             <property name="readOnly">
              <bool>true</bool>
             </property>
@@ -269,6 +284,9 @@ font: 16pt &quot;Sans Serif&quot;;</string>
               <width>70</width>
               <height>0</height>
              </size>
+            </property>
+            <property name="focusPolicy">
+             <enum>Qt::NoFocus</enum>
             </property>
             <property name="readOnly">
              <bool>true</bool>
