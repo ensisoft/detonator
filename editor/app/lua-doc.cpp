@@ -2429,12 +2429,16 @@ void InitLuaDoc()
                          "in order to create effects such as a camera shake.<br>"
                          "require('app://scripts/utility/camera.lua')");
     DOC_FUNCTION_1("void", "SetViewport", "Set the viewport rectangle to be manipulated.", "base.FRect", "viewport");
-    DOC_FUNCTION_3("void", "Shake", "Start shaking the camera.<br>"
-                                    "The shake effect is defined by its strength in game units,its duration in seconds and"
-                                    "number of 'shake' iterations..<br>"
+    DOC_FUNCTION_4("void", "Shake", "Start shaking the camera.<br>"
+                                    "The shake effect is defined by its strength in game units (glm.vec2), its duration in seconds and "
+                                    "number of 'shake' iterations.<br>"
+                                    "By default the shake is a sine wave that dies down by a fixed factor on every update. A new shake is ignored while one is going on.<br>"
+                                    "With the optional mode 'jitter' the viewport instead jumps around randomly by whole game units on every update, "
+                                    "in a range that dies down linearly to zero over the duration (iterations are not used). "
+                                    "A new jitter shake replaces the one that is going on and a jitter shake with zero duration stops it.<br>"
                                     "In order to perform the shake you should then call the Update method and take the resulting viewport with the shake effect applied "
-                                    "and use that as your game's viewport setting.",
-                   "float", "strength", "float", "duration", "unsigned", "iterations");
+                                    "and use that as your game's viewport setting (or apply the offset in some other way, for example to the camera position).",
+                   "glm.vec2", "strength", "float", "duration", "unsigned", "iterations", "string", "mode");
     DOC_FUNCTION_1("base.FRect", "Update", "Update the camera with the given time step.<br>"
                                            "Returns the updated viewport with any effects/movement applied.",
                    "float", "dt");
