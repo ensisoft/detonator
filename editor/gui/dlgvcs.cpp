@@ -223,14 +223,18 @@ void DlgVCS::BeginScan()
         mModel->AddItem(std::move(file));
     }
 
+    QString project_html_page;
+
     const auto& project_settings = mWorkspace->GetProjectSettings();
     if (project_settings.game_web_page_html.startsWith("fs://") ||
         project_settings.game_web_page_html.startsWith("ws://"))
     {
+        project_html_page = project_settings.game_web_page_html.mid(5);
+
         TableModel::FileResource file;
         file.status = TableModel::FileStatus::Found;
         file.sync   = TableModel::SyncAction::Commit;
-        file.file   =  project_settings.game_web_page_html.mid(5);
+        file.file   =  project_html_page;
         mModel->AddItem(std::move(file));
     }
 
@@ -313,7 +317,11 @@ void DlgVCS::BeginScan()
     // 2. any file that is in the vcs_set but not in the uri_set needs to be removed.
     // 3. any file that is changed needs to be committed
 
-    const QStringList& ignore_list = mSettings.vcs_ignore_list.split(",", Qt::SkipEmptyParts);
+    QStringList ignore_list = mSettings.vcs_ignore_list.split(",", Qt::SkipEmptyParts);
+    ignore_list.push_back("workspace.json");
+    ignore_list.push_back("content.json");
+    if (!project_html_page.isEmpty())
+        ignore_list.push_back(project_html_page);
 
     // okay.. stderr, weird?
     for (auto vcs_file : stderr_buffer)
