@@ -2775,10 +2775,10 @@ bool SceneWidget::KeyPress(QKeyEvent* key)
             on_actionNodeDelete_triggered();
             break;
         case Qt::Key_Left:
-            TranslateCurrentNode(20.0f, 0.0f);
+            TranslateCurrentNode(-20.0f, 0.0f);
             break;
         case Qt::Key_Right:
-            TranslateCurrentNode(-20.0f, 0.0f);
+            TranslateCurrentNode(20.0f, 0.0f);
             break;
         case Qt::Key_Up:
             TranslateCurrentNode(0.0f, -20.0f);
