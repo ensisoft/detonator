@@ -4687,9 +4687,6 @@ void MainWindow::NotifyClipboardChanged() const
 
 void MainWindow::LoadClaudeScript()
 {
-    if (!mWorkspace)
-        return;
-
     // already have a runner for this script
     if (mScriptRunner)
         return;
@@ -4703,6 +4700,18 @@ void MainWindow::LoadClaudeScript()
     {
         ERROR("Failed to read claude script file. [file='%1']", file);
         return;
+    }
+
+    // without a workspace the only scripts that can run are the ones that start
+    // by opening (or closing) a workspace. the other commands need a workspace.
+    if (!mWorkspace)
+    {
+        if (script.GetCommandCount() == 0)
+            return;
+        const auto& first = script.GetCommand(0);
+        if (!std::get_if<app::ClaudeScript::OpenWorkspace>(&first) &&
+            !std::get_if<app::ClaudeScript::CloseWorkspace>(&first))
+            return;
     }
 
     mScriptRunner = std::make_unique<app::ClaudeScriptRunner>(std::move(script));
@@ -4899,6 +4908,55 @@ void MainWindow::ExecuteClaudeScript(float dt)
         else if (std::get_if<app::ClaudeScript::SaveWorkspace>(cmd))
         {
             SaveWorkspace();
+        }
+        else if (const auto* p = std::get_if<app::ClaudeScript::OpenWorkspace>(cmd))
+        {
+            const QFileInfo info(p->file);
+            const QString dir = info.absolutePath();
+            if (!info.isFile() || info.fileName() != "workspace.json" ||
+                MissingFile(app::JoinPath(dir, "content.json")))
+            {
+                command->status  = Status::Error;
+                command->message = "Not a workspace.json file of a valid workspace";
+            }
+            else
+            {
+                // same as closing the workspace but without any modal dialogs.
+                CloseGame();
+                SaveWorkspace();
+                CloseWorkspace();
+                if (!LoadWorkspace(dir))
+                {
+                    command->status  = Status::Error;
+                    command->message = "Failed to load workspace";
+                }
+                else
+                {
+                    if (!mRecentWorkspaces.contains(dir))
+                        mRecentWorkspaces.insert(0, dir);
+                    if (mRecentWorkspaces.size() > 10)
+                        mRecentWorkspaces.pop_back();
+                    BuildRecentWorkspacesMenu();
+                    UpdateWindowMenu();
+                    ShowHelpWidget();
+                }
+            }
+        }
+        else if (std::get_if<app::ClaudeScript::CloseWorkspace>(cmd))
+        {
+            if (!mWorkspace)
+            {
+                command->status  = Status::Warning;
+                command->message = "No workspace is open";
+            }
+            else
+            {
+                CloseGame();
+                SaveWorkspace();
+                CloseWorkspace();
+                UpdateWindowMenu();
+                ShowHelpWidget();
+            }
         }
         else if (std::get_if<app::ClaudeScript::StartGame>(cmd))
         {

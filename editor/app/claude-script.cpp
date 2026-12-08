@@ -187,6 +187,19 @@ bool ClaudeScript::ReadScript(const QString& file)
         {
             mCommands.push_back(SaveWorkspace {});
         }
+        else if (verb == "open-workspace")
+        {
+            if (rest.isEmpty())
+            {
+                ERROR("claude-script 'open-workspace' requires a workspace.json file argument. [line=%1]", line_num);
+                return false;
+            }
+            mCommands.push_back(OpenWorkspace { rest });
+        }
+        else if (verb == "close-workspace")
+        {
+            mCommands.push_back(CloseWorkspace {});
+        }
         else if (verb == "list-resources")
         {
             if (rest.isEmpty())
@@ -305,6 +318,8 @@ const char* ClaudeScript::GetCommandName(const Command& cmd) noexcept
     else if (std::get_if<ZoomIn>(&cmd))               return "zoom-in";
     else if (std::get_if<ZoomOut>(&cmd))              return "zoom-out";
     else if (std::get_if<SaveWorkspace>(&cmd))        return "save-workspace";
+    else if (std::get_if<OpenWorkspace>(&cmd))        return "open-workspace";
+    else if (std::get_if<CloseWorkspace>(&cmd))       return "close-workspace";
     else if (std::get_if<ListResources>(&cmd))        return "list-resources";
     else if (std::get_if<StartPreview>(&cmd))         return "start-preview";
     else if (std::get_if<StopPreview>(&cmd))          return "stop-preview";

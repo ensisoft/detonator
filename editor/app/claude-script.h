@@ -41,6 +41,8 @@ namespace app
     //   edit-resource <id>       -- open a resource for editing
     //   focus-resource <id>      -- focus an already open resource
     //   close-resource <id>      -- close an open resource editor
+    //   open-workspace <file>    -- open the workspace given its workspace.json file (closes the current one)
+    //   close-workspace          -- save and close the currently open workspace (if any)
     //   play                     -- start game play
     //   pause                    -- pause game play
     //   stop                     -- stop game play
@@ -96,6 +98,10 @@ namespace app
         struct ZoomIn  { unsigned steps = 1; };
         struct ZoomOut { unsigned steps = 1; };
         struct SaveWorkspace {};
+        struct OpenWorkspace {
+            AnyString file;
+        };
+        struct CloseWorkspace {};
         struct ListResources {
             AnyString file;
         };
@@ -139,6 +145,8 @@ namespace app
             ZoomIn,
             ZoomOut,
             SaveWorkspace,
+            OpenWorkspace,
+            CloseWorkspace,
             ListResources,
             StartPreview,
             StopPreview,
