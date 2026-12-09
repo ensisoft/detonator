@@ -331,10 +331,16 @@
              </item>
              <item>
               <layout class="QGridLayout" name="gridLayout">
+               <property name="horizontalSpacing">
+                <number>16</number>
+               </property>
                <item row="6" column="0">
                 <widget class="QPushButton" name="btnUI">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -342,34 +348,42 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>User Interface</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/ui.png</normaloff>:/32x32_ico_png/ui.png</iconset>
+                   <normaloff>:/buttons/btn_ui.png</normaloff>:/buttons/btn_ui.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                 </widget>
                </item>
                <item row="2" column="2">
                 <widget class="QPushButton" name="btnEntity">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -377,26 +391,31 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Entity</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/entity.png</normaloff>:/32x32_ico_png/entity.png</iconset>
+                   <normaloff>:/buttons/btn_entity.png</normaloff>:/buttons/btn_entity.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                 </widget>
@@ -405,6 +424,11 @@
                 <widget class="QLabel" name="label_14">
                  <property name="text">
                   <string>Build a new in-game user interface (UI).</string>
+                 </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
                  </property>
                  <property name="alignment">
                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
@@ -416,8 +440,11 @@
                </item>
                <item row="0" column="2">
                 <widget class="QPushButton" name="btnParticle">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -425,34 +452,42 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Particle System</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/particle.png</normaloff>:/32x32_ico_png/particle.png</iconset>
+                   <normaloff>:/buttons/btn_particle.png</normaloff>:/buttons/btn_particle.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                 </widget>
                </item>
                <item row="6" column="2">
                 <widget class="QPushButton" name="btnAudio">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -460,26 +495,31 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Audio</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/audio.png</normaloff>:/32x32_ico_png/audio.png</iconset>
+                   <normaloff>:/buttons/btn_audio.png</normaloff>:/buttons/btn_audio.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                 </widget>
@@ -489,6 +529,11 @@
                  <property name="text">
                   <string>Build a new audio graph for game music and sound effects.</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
+                 </property>
                  <property name="wordWrap">
                   <bool>true</bool>
                  </property>
@@ -496,8 +541,11 @@
                </item>
                <item row="0" column="0">
                 <widget class="QPushButton" name="btnMaterial">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -505,26 +553,31 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16772251</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Material</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/material.png</normaloff>:/32x32_ico_png/material.png</iconset>
+                   <normaloff>:/buttons/btn_material.png</normaloff>:/buttons/btn_material.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                 </widget>
@@ -533,6 +586,11 @@
                 <widget class="QLabel" name="label_11">
                  <property name="text">
                   <string>Build a new game object with shapes and materials.</string>
+                 </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
                  </property>
                  <property name="alignment">
                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
@@ -553,6 +611,11 @@
                  <property name="text">
                   <string>Create a new material and define how objects look.</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
+                 </property>
                  <property name="alignment">
                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
                  </property>
@@ -566,6 +629,11 @@
                  <property name="text">
                   <string>Create a new particle based animation for effects such as smoke or explosion.</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
+                 </property>
                  <property name="alignment">
                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
                  </property>
@@ -576,8 +644,11 @@
                </item>
                <item row="0" column="3">
                 <widget class="QPushButton" name="btnShape">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -585,26 +656,31 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Shape</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/polygon.png</normaloff>:/32x32_ico_png/polygon.png</iconset>
+                   <normaloff>:/buttons/btn_shape.png</normaloff>:/buttons/btn_shape.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                  <property name="shortcut">
@@ -617,6 +693,11 @@
                  <property name="text">
                   <string>Create a new custom shape using draw primitives.</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
+                 </property>
                  <property name="alignment">
                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
                  </property>
@@ -627,8 +708,11 @@
                </item>
                <item row="2" column="0">
                 <widget class="QPushButton" name="btnScene">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -636,26 +720,31 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Scene</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/scene.png</normaloff>:/32x32_ico_png/scene.png</iconset>
+                   <normaloff>:/buttons/btn_scene.png</normaloff>:/buttons/btn_scene.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                  <property name="shortcut">
@@ -667,6 +756,11 @@
                 <widget class="QLabel" name="label_12">
                  <property name="text">
                   <string>Build a new game world with entities and tilemaps.</string>
+                 </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
                  </property>
                  <property name="alignment">
                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
@@ -681,6 +775,11 @@
                  <property name="text">
                   <string>Create new blank script for game logic.</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
+                 </property>
                  <property name="alignment">
                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
                  </property>
@@ -691,8 +790,11 @@
                </item>
                <item row="6" column="3">
                 <widget class="QPushButton" name="btnScript">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -700,34 +802,42 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Script</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/script.png</normaloff>:/32x32_ico_png/script.png</iconset>
+                   <normaloff>:/buttons/btn_script.png</normaloff>:/buttons/btn_script.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                 </widget>
                </item>
                <item row="2" column="3">
                 <widget class="QPushButton" name="btnTilemap">
+                 <property name="transparent" stdset="0">
+                  <bool>true</bool>
+                 </property>
                  <property name="sizePolicy">
-                  <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                    <horstretch>0</horstretch>
                    <verstretch>0</verstretch>
                   </sizepolicy>
@@ -735,26 +845,31 @@
                  <property name="minimumSize">
                   <size>
                    <width>300</width>
-                   <height>100</height>
+                   <height>120</height>
                   </size>
                  </property>
                  <property name="maximumSize">
                   <size>
-                   <width>300</width>
+                   <width>16777215</width>
                    <height>16777215</height>
                   </size>
                  </property>
                  <property name="text">
                   <string>Tilemap</string>
                  </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>10</pointsize>
+                  </font>
+                 </property>
                  <property name="icon">
                   <iconset resource="../resource/resource.qrc">
-                   <normaloff>:/32x32_ico_png/tilemap.png</normaloff>:/32x32_ico_png/tilemap.png</iconset>
+                   <normaloff>:/buttons/btn_tilemap.png</normaloff>:/buttons/btn_tilemap.png</iconset>
                  </property>
                  <property name="iconSize">
                   <size>
-                   <width>32</width>
-                   <height>32</height>
+                   <width>96</width>
+                   <height>96</height>
                   </size>
                  </property>
                 </widget>
@@ -763,6 +878,11 @@
                 <widget class="QLabel" name="label_20">
                  <property name="text">
                   <string>Build a new tile based game map with layers of game data.</string>
+                 </property>
+                 <property name="font">
+                  <font>
+                   <pointsize>8</pointsize>
+                  </font>
                  </property>
                  <property name="wordWrap">
                   <bool>true</bool>

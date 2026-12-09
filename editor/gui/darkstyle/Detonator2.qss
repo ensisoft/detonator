@@ -94,6 +94,9 @@ QToolButton[popupMode="1"] { /* only for MenuButtonPopup */
 QToolButton:disabled {
 	color: #a0a0a0;
 }
+QToolButton:focus {
+	border: 1px solid #3d9db5;
+}
 QToolButton:hover {
 	background-color: rgba(61,157,181,20%);
 	border: 1px solid #3d9db5;
@@ -109,7 +112,7 @@ QPushButton {
 	border-style: solid;
 	border-width: 1px;
 	border-radius: 3px;
-	border-color: #3d9db5;
+	border-color: #4a4a4a;
 	padding: 5px;
 }
 QPushButton::flat {
@@ -124,11 +127,22 @@ QPushButton::disabled {
 }
 QPushButton::hover {
 	background-color: rgba(61,157,181,20%);
-	border: 1px solid #3d9db5;
 }
 QPushButton::pressed {
 	background-color: #2e2e2e;
+}
+QPushButton:focus {
 	border: 1px solid #3d9db5;
+}
+/* buttons that blend into the surrounding background, e.g. the new resource buttons in the main window */
+QPushButton[transparent="true"] {
+	background-color: transparent;
+	/* icons of the buttons line up on the left edge */
+	text-align: left;
+	padding-left: 20px;
+}
+QPushButton[transparent="true"]:hover {
+	background-color: rgba(61,157,181,20%);
 }
 QPushButton::checked {
 	background-color: #3d9db5;
@@ -192,6 +206,9 @@ QComboBox:on {
     background-color: #3d9db5;
 	color: #111;
 }
+QComboBox:focus {
+    border: 1px solid #3d9db5;
+}
 QComboBox QAbstractItemView {
     background-color: #383838;
     color: #e0e0e0;
@@ -218,6 +235,11 @@ QDoubleSpinBox {
 	border: 1px solid #343434;
 	padding: 3px 5px;
     border-radius : 2px;
+}
+
+QSpinBox:focus,
+QDoubleSpinBox:focus {
+	border: 1px solid #3d9db5;
 }
 
 QSpinBox::up-button,

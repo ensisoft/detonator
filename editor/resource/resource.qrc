@@ -1,6 +1,15 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
   <qresource>
+    <file>buttons/btn_material.png</file>
+    <file>buttons/btn_particle.png</file>
+    <file>buttons/btn_shape.png</file>
+    <file>buttons/btn_scene.png</file>
+    <file>buttons/btn_entity.png</file>
+    <file>buttons/btn_tilemap.png</file>
+    <file>buttons/btn_ui.png</file>
+    <file>buttons/btn_audio.png</file>
+    <file>buttons/btn_script.png</file>
     <file>16x16_ico_png/lock.png</file>
     <file>16x16_ico_png/script_var_string.png</file>
     <file>16x16_ico_png/script_var_integer.png</file>
