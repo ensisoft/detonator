@@ -227,7 +227,10 @@ MainWindow::MainWindow(QApplication& app, base::ThreadPool* threadpool)
     mRefreshTimer.start();
 
     QObject::connect(&mClaudeTimer, &QTimer::timeout, this, [this]() {
-       ExecuteClaudeScript(1.0/60.0f);
+       // use the real elapsed time so that delays in the script are wall clock
+       // delays regardless of how often the timer actually fires.
+       const auto elapsed_ms = mClaudeElapsed.restart();
+       ExecuteClaudeScript(elapsed_ms / 1000.0f);
     });
     mClaudeTimer.setInterval(1000/60);
 
@@ -4715,6 +4718,7 @@ void MainWindow::LoadClaudeScript()
     }
 
     mScriptRunner = std::make_unique<app::ClaudeScriptRunner>(std::move(script));
+    mClaudeElapsed.start();
     mClaudeTimer.start();
     DEBUG("Loaded claude-script. [file='%1']", file);
 }

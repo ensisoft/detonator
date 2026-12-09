@@ -282,6 +282,7 @@ namespace gui
         QTimer mRefreshTimer;
         // timer to execute claude script.
         QTimer mClaudeTimer;
+        QElapsedTimer mClaudeElapsed;
         // current application settings that are not part of any
         // other state. Loaded on startup and saved on exit.
         AppSettings mSettings;
