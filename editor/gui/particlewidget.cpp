@@ -1644,7 +1644,17 @@ void ParticleEditorWidget::PaintScene(gfx::Painter& painter, double secs)
         const float xs = 1.0f;
         const float ys = 1.0f;
         const GridDensity grid = GetValue(mUI.cmbGrid);
-        DrawCoordinateGrid(painter, view, grid, zoom, xs, ys, widget_width, widget_height);
+
+        const auto proj_matrix = painter.GetProjMatrix();
+        const auto view_matrix = painter.GetViewMatrix();
+        painter.SetProjectionMatrix(engine::CreateProjectionMatrix(engine::Projection::Orthographic,
+                                                                   (float)widget_width, (float)widget_height));
+        painter.SetViewMatrix(engine::CreateModelViewMatrix(engine::GameView::AxisAligned,
+                                                            glm::vec2{0.0f, 0.0f},
+                                                            glm::vec2{xs * zoom, ys * zoom}));
+        DrawCoordinateGrid(painter, grid, zoom, xs, ys, widget_width, widget_height);
+        painter.SetProjectionMatrix(proj_matrix);
+        painter.SetViewMatrix(view_matrix);
     }
 
     painter.SetViewMatrix(view.GetAsMatrix());

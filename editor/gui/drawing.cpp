@@ -690,62 +690,6 @@ void SetGridColor(const gfx::Color4f& color)
     DefaultGridColor = color;
 }
 
-void DrawCoordinateGrid(gfx::Painter& painter, gfx::Transform& view,
-    GridDensity grid,
-    float zoom,
-    float xs,
-    float ys,
-    unsigned width,
-    unsigned height)
-{
-    view.Push();
-
-    const int grid_size = std::max(width / xs, height / ys) / zoom;
-    // work out the scale factor for the grid. we want some convenient scale so that
-    // each grid cell maps to some convenient number of units (a multiple of 10)
-    const auto cell_size_units  = static_cast<int>(grid);
-    const auto num_grid_lines = (grid_size / cell_size_units) - 1;
-    const auto num_cells = num_grid_lines + 1;
-    const auto cell_size_normalized = 1.0f / (num_grid_lines + 1);
-    const auto cell_scale_factor = cell_size_units / cell_size_normalized;
-
-    // figure out what is the current coordinate of the center of the window/viewport in
-    // view transformation's coordinate space. (In other words figure out which combination
-    // of view basis axis puts us in the middle of the window in window space.)
-    auto view_to_model = glm::inverse(view.GetAsMatrix());
-    auto view_origin_in_model = view_to_model * glm::vec4(width / 2.0f, height / 2.0, 1.0f, 1.0f);
-
-    view.Scale(cell_scale_factor, cell_scale_factor);
-
-    // to make the grid cover the whole viewport we can easily do it by rendering
-    // the grid in each quadrant of the coordinate space aligned around the center
-    // point of the viewport. Then it doesn't matter if the view transformation
-    // includes rotation or not.
-    const auto grid_origin_x = (int)view_origin_in_model.x / cell_size_units * cell_size_units;
-    const auto grid_origin_y = (int)view_origin_in_model.y / cell_size_units * cell_size_units;
-    const auto grid_width  = cell_size_units * num_cells;
-    const auto grid_height = cell_size_units * num_cells;
-
-    auto grid_0 = gfx::Grid(num_grid_lines, num_grid_lines, true);
-    auto grid_1 = gfx::Grid(num_grid_lines, num_grid_lines, false);
-    auto material = gfx::CreateMaterialFromColor(DefaultGridColor);
-    //material.SetSurfaceType(gfx::MaterialClass::SurfaceType::Transparent);
-
-    view.Translate(grid_origin_x, grid_origin_y);
-    painter.Draw(grid_0, view, material);
-
-    view.Translate(-grid_width, 0);
-    painter.Draw(grid_1, view, material);
-
-    view.Translate(0, -grid_height);
-    painter.Draw(grid_0, view, material);
-
-    view.Translate(grid_width, 0);
-    painter.Draw(grid_1, view, material);
-
-    view.Pop();
-}
-
 void DrawCoordinateGrid(gfx::Painter& scene,
                         gfx::Painter& tile,
                         GridDensity grid,

@@ -95,15 +95,6 @@ std::string TranslateEnum(GridDensity density);
 
 void SetGridColor(const gfx::Color4f& color);
 
-void DrawCoordinateGrid(gfx::Painter& painter, gfx::Transform& view,
-    GridDensity grid,   // grid density setting.
-    float zoom,         // overall zoom level
-    float xs,
-    float ys, // scaling factors for the axis
-    unsigned width, // viewport (widget) size
-    unsigned height // viewport (widget) size
-    );
-
 void DrawCoordinateGrid(
     gfx::Painter& scene,
     gfx::Painter& tile,

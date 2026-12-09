@@ -2382,7 +2382,18 @@ void UIWidget::PaintScene(gfx::Painter& painter, double sec)
 
     if (GetValue(mUI.chkShowGrid) && mPlayState == PlayState::Stopped)
     {
-        DrawCoordinateGrid(painter, view, grid, zoom, xs, ys, surface_width, surface_height);
+        const auto scale = glm::vec2{xs * zoom, ys * zoom};
+        const auto camera_pos = glm::vec2{(surface_width * 0.5f - mState.camera_offset_x) / scale.x,
+                                          (surface_height * 0.5f - mState.camera_offset_y) / scale.y};
+        const auto proj_matrix = painter.GetProjMatrix();
+        const auto view_matrix = painter.GetViewMatrix();
+        painter.SetProjectionMatrix(engine::CreateProjectionMatrix(engine::Projection::Orthographic,
+                                                                   (float)surface_width, (float)surface_height));
+        painter.SetViewMatrix(engine::CreateModelViewMatrix(engine::GameView::AxisAligned,
+                                                            camera_pos, scale, view_rotation_angle));
+        DrawCoordinateGrid(painter, grid, zoom, xs, ys, surface_width, surface_height);
+        painter.SetProjectionMatrix(proj_matrix);
+        painter.SetViewMatrix(view_matrix);
     }
     if (GetValue(mUI.chkShowOrigin) && mPlayState == PlayState::Stopped)
     {
