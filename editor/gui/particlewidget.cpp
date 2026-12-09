@@ -283,8 +283,7 @@ ParticleEditorWidget::ParticleEditorWidget(app::Workspace* workspace)
     SetList(mUI.materials, workspace->ListAllMaterials());
     SetValue(mUI.name, QString("My Particle System"));
     SetValue(mUI.ID, mClass->GetId());
-    SetValue(mUI.scaleX, 500.0f);
-    SetValue(mUI.scaleY, 500.0f);
+    SetValue(mUI.vizSize, glm::vec2(500.0f, 500.0f));
     SetValue(mUI.rotation, 0.0f);
     SetValue(mUI.materials, ListItemId("_White"));
     SetValue(mUI.cmbGrid, GridDensity::Grid50x50);
@@ -330,15 +329,27 @@ ParticleEditorWidget::ParticleEditorWidget(app::Workspace* workspace, const app:
 
     QString material;
     GetProperty(resource, "material", &material);
-    GetProperty(resource, "transform_xpos", mUI.translateX);
-    GetProperty(resource, "transform_ypos", mUI.translateY);
-    GetProperty(resource, "transform_width", mUI.scaleX);
-    GetProperty(resource, "transform_height", mUI.scaleY);
+    {
+        glm::vec2 viz_pos  = mUI.vizPos->GetValue();
+        glm::vec2 viz_size = mUI.vizSize->GetValue();
+        GetProperty(resource, "transform_xpos", &viz_pos.x);
+        GetProperty(resource, "transform_ypos", &viz_pos.y);
+        GetProperty(resource, "transform_width", &viz_size.x);
+        GetProperty(resource, "transform_height", &viz_size.y);
+        SetValue(mUI.vizPos, viz_pos);
+        SetValue(mUI.vizSize, viz_size);
+    }
     GetProperty(resource, "transform_rotation", mUI.rotation);
-    GetProperty(resource, "local_emitter_x", mUI.initX);
-    GetProperty(resource, "local_emitter_y", mUI.initY);
-    GetProperty(resource, "local_emitter_w", mUI.initWidth);
-    GetProperty(resource, "local_emitter_h", mUI.initHeight);
+    {
+        glm::vec2 emitter_pos  = mUI.initPos->GetValue();
+        glm::vec2 emitter_size = mUI.initSize->GetValue();
+        GetProperty(resource, "local_emitter_x", &emitter_pos.x);
+        GetProperty(resource, "local_emitter_y", &emitter_pos.y);
+        GetProperty(resource, "local_emitter_w", &emitter_size.x);
+        GetProperty(resource, "local_emitter_h", &emitter_size.y);
+        SetValue(mUI.initPos, emitter_pos);
+        SetValue(mUI.initSize, emitter_size);
+    }
     GetUserProperty(resource, "grid", mUI.cmbGrid);
     GetUserProperty(resource, "zoom", mUI.zoom);
     GetUserProperty(resource, "show_grid", mUI.chkShowGrid);
@@ -401,7 +412,7 @@ void ParticleEditorWidget::InitializeSettings(const UISettings& settings)
     // hack for a hack
     QTimer::singleShot(10, this, [this]() {
         QList<int> sizes;
-        sizes << mUI.leftSide->sizeHint().width() + 80;
+        sizes << mUI.leftSide->sizeHint().width() + 120;
         sizes << mUI.center->sizeHint().width();
         sizes << mUI.rightSide->sizeHint().width() + 40;
         mUI.mainSplitter->setSizes(sizes);
@@ -475,15 +486,15 @@ bool ParticleEditorWidget::SaveState(Settings& settings) const
     settings.SetValue("Particle", "content", json);
     settings.SetValue("Particle", "hash", mOriginalHash);
     settings.SetValue("Particle", "material", (QString)GetItemId(mUI.materials));
-    settings.SaveWidget("Particle", mUI.initX);
-    settings.SaveWidget("Particle", mUI.initY);
-    settings.SaveWidget("Particle", mUI.initWidth);
-    settings.SaveWidget("Particle", mUI.initHeight);
+    settings.SetValue("Particle", "initPos_x", mUI.initPos->GetX());
+    settings.SetValue("Particle", "initPos_y", mUI.initPos->GetY());
+    settings.SetValue("Particle", "initSize_x", mUI.initSize->GetX());
+    settings.SetValue("Particle", "initSize_y", mUI.initSize->GetY());
     settings.SaveWidget("Particle", mUI.name);
-    settings.SaveWidget("Particle", mUI.translateX);
-    settings.SaveWidget("Particle", mUI.translateY);
-    settings.SaveWidget("Particle", mUI.scaleX);
-    settings.SaveWidget("Particle", mUI.scaleY);
+    settings.SetValue("Particle", "vizPos_x", mUI.vizPos->GetX());
+    settings.SetValue("Particle", "vizPos_y", mUI.vizPos->GetY());
+    settings.SetValue("Particle", "vizSize_x", mUI.vizSize->GetX());
+    settings.SetValue("Particle", "vizSize_y", mUI.vizSize->GetY());
     settings.SaveWidget("Particle", mUI.rotation);
     settings.SaveWidget("Particle", mUI.chkShowGrid);
     settings.SaveWidget("Particle", mUI.chkShowBounds);
@@ -514,15 +525,15 @@ bool ParticleEditorWidget::LoadState(const Settings& settings)
     settings.GetValue("Particle", "content", &json);
     settings.GetValue("Particle", "hash", &mOriginalHash);
     settings.GetValue("Particle", "material", &material);
-    settings.LoadWidget("Particle", mUI.initX);
-    settings.LoadWidget("Particle", mUI.initY);
-    settings.LoadWidget("Particle", mUI.initWidth);
-    settings.LoadWidget("Particle", mUI.initHeight);
+    SetValue(mUI.initPos, glm::vec2(settings.GetValue("Particle", "initPos_x", mUI.initPos->GetX()),
+                                    settings.GetValue("Particle", "initPos_y", mUI.initPos->GetY())));
+    SetValue(mUI.initSize, glm::vec2(settings.GetValue("Particle", "initSize_x", mUI.initSize->GetX()),
+                                     settings.GetValue("Particle", "initSize_y", mUI.initSize->GetY())));
     settings.LoadWidget("Particle", mUI.name);
-    settings.LoadWidget("Particle", mUI.translateX);
-    settings.LoadWidget("Particle", mUI.translateY);
-    settings.LoadWidget("Particle", mUI.scaleX);
-    settings.LoadWidget("Particle", mUI.scaleY);
+    SetValue(mUI.vizPos, glm::vec2(settings.GetValue("Particle", "vizPos_x", mUI.vizPos->GetX()),
+                                   settings.GetValue("Particle", "vizPos_y", mUI.vizPos->GetY())));
+    SetValue(mUI.vizSize, glm::vec2(settings.GetValue("Particle", "vizSize_x", mUI.vizSize->GetX()),
+                                    settings.GetValue("Particle", "vizSize_y", mUI.vizSize->GetY())));
     settings.LoadWidget("Particle", mUI.rotation);
     settings.LoadWidget("Particle", mUI.chkShowGrid);
     settings.LoadWidget("Particle", mUI.chkShowBounds);
@@ -633,10 +644,10 @@ void ParticleEditorWidget::Update(double secs)
 
     if (!mPaused)
     {
-        const float viz_xpos   = GetValue(mUI.translateX);
-        const float viz_ypos   = GetValue(mUI.translateY);
-        const float viz_width  = GetValue(mUI.scaleX);
-        const float viz_height = GetValue(mUI.scaleY);
+        const float viz_xpos   = mUI.vizPos->GetX();
+        const float viz_ypos   = mUI.vizPos->GetY();
+        const float viz_width  = mUI.vizSize->GetX();
+        const float viz_height = mUI.vizSize->GetY();
         const float viz_rot    = qDegreesToRadians((float)GetValue(mUI.rotation));
 
         gfx::Transform model;
@@ -742,15 +753,15 @@ void ParticleEditorWidget::on_actionSave_triggered()
 
     app::ParticleSystemResource particle_resource(*mClass, GetValue(mUI.name));
     SetProperty(particle_resource, "material", (QString)GetItemId(mUI.materials));
-    SetProperty(particle_resource, "transform_xpos", mUI.translateX);
-    SetProperty(particle_resource, "transform_ypos", mUI.translateY);
-    SetProperty(particle_resource, "transform_width", mUI.scaleX);
-    SetProperty(particle_resource, "transform_height", mUI.scaleY);
+    SetProperty(particle_resource, "transform_xpos", mUI.vizPos->GetX());
+    SetProperty(particle_resource, "transform_ypos", mUI.vizPos->GetY());
+    SetProperty(particle_resource, "transform_width", mUI.vizSize->GetX());
+    SetProperty(particle_resource, "transform_height", mUI.vizSize->GetY());
     SetProperty(particle_resource, "transform_rotation", mUI.rotation);
-    SetProperty(particle_resource, "local_emitter_x", mUI.initX);
-    SetProperty(particle_resource, "local_emitter_y", mUI.initY);
-    SetProperty(particle_resource, "local_emitter_w", mUI.initWidth);
-    SetProperty(particle_resource, "local_emitter_h", mUI.initHeight);
+    SetProperty(particle_resource, "local_emitter_x", mUI.initPos->GetX());
+    SetProperty(particle_resource, "local_emitter_y", mUI.initPos->GetY());
+    SetProperty(particle_resource, "local_emitter_w", mUI.initSize->GetX());
+    SetProperty(particle_resource, "local_emitter_h", mUI.initSize->GetY());
     SetUserProperty(particle_resource, "grid", mUI.cmbGrid);
     SetUserProperty(particle_resource, "zoom", mUI.zoom);
     SetUserProperty(particle_resource, "show_grid", mUI.chkShowGrid);
@@ -777,10 +788,10 @@ void ParticleEditorWidget::on_actionEmit_triggered()
     if (!mEngine)
         on_actionPlay_triggered();
 
-    const float viz_xpos   = GetValue(mUI.translateX);
-    const float viz_ypos   = GetValue(mUI.translateY);
-    const float viz_width  = GetValue(mUI.scaleX);
-    const float viz_height = GetValue(mUI.scaleY);
+    const float viz_xpos   = mUI.vizPos->GetX();
+    const float viz_ypos   = mUI.vizPos->GetY();
+    const float viz_width  = mUI.vizSize->GetX();
+    const float viz_height = mUI.vizSize->GetY();
     const float viz_rot    = qDegreesToRadians((float)GetValue(mUI.rotation));
 
     gfx::Transform model;
@@ -856,8 +867,8 @@ void ParticleEditorWidget::on_actionSavePreset_triggered()
     mClass->SetName(GetValue(mUI.name));
     mClass->IntoJson(*particle);
     data.Write("particle", std::move(particle));
-    data.Write("viz_width", (float)GetValue(mUI.scaleX));
-    data.Write("viz_height", (float)GetValue(mUI.scaleY));
+    data.Write("viz_width", (float)mUI.vizSize->GetX());
+    data.Write("viz_height", (float)mUI.vizSize->GetY());
 
     if (mMaterialClass)
     {
@@ -908,10 +919,10 @@ void ParticleEditorWidget::SetParams()
     params.mode                             = GetValue(mUI.when);
     params.boundary                         = GetValue(mUI.boundary);
     params.num_particles                    = GetValue(mUI.numParticles);
-    params.max_xpos                         = GetValue(mUI.simWidth);
-    params.max_ypos                         = GetValue(mUI.simHeight);
-    params.gravity.x                        = GetValue(mUI.gravityX);
-    params.gravity.y                        = GetValue(mUI.gravityY);
+    params.max_xpos                         = mUI.simScale->GetX();
+    params.max_ypos                         = mUI.simScale->GetY();
+    params.gravity.x                        = mUI.gravity->GetX();
+    params.gravity.y                        = mUI.gravity->GetY();
     params.min_point_size                   = GetValue(mUI.minPointsize);
     params.max_point_size                   = GetValue(mUI.maxPointsize);
     params.min_velocity                     = GetValue(mUI.minVelocity);
@@ -938,10 +949,10 @@ void ParticleEditorWidget::SetParams()
     const gfx::ParticleEngineClass::CoordinateSpace space = GetValue(mUI.space);
     if (space == gfx::ParticleEngineClass::CoordinateSpace::Local)
     {
-        params.init_rect_xpos   = GetValue(mUI.initX);
-        params.init_rect_ypos   = GetValue(mUI.initY);
-        params.init_rect_width  = GetValue(mUI.initWidth);
-        params.init_rect_height = GetValue(mUI.initHeight);
+        params.init_rect_xpos   = mUI.initPos->GetX();
+        params.init_rect_ypos   = mUI.initPos->GetY();
+        params.init_rect_width  = mUI.initSize->GetX();
+        params.init_rect_height = mUI.initSize->GetY();
     }
     else
     {
@@ -970,10 +981,8 @@ void ParticleEditorWidget::ShowParams()
     SetValue(mUI.when,                params.mode);
     SetValue(mUI.boundary,            params.boundary);
     SetValue(mUI.numParticles,        params.num_particles);
-    SetValue(mUI.simWidth,            params.max_xpos);
-    SetValue(mUI.simHeight,           params.max_ypos);
-    SetValue(mUI.gravityX,            params.gravity.x);
-    SetValue(mUI.gravityY,            params.gravity.y);
+    SetValue(mUI.simScale,            glm::vec2(params.max_xpos, params.max_ypos));
+    SetValue(mUI.gravity,            glm::vec2(params.gravity.x, params.gravity.y));
     SetValue(mUI.minLifetime,         params.min_lifetime);
     SetValue(mUI.maxLifetime,         params.max_lifetime);
     SetValue(mUI.warmupTime,          params.warmup_time);
@@ -1009,10 +1018,8 @@ void ParticleEditorWidget::ShowParams()
 
     if (params.coordinate_space == gfx::ParticleEngineClass::CoordinateSpace::Local)
     {
-        SetValue(mUI.initX,      params.init_rect_xpos);
-        SetValue(mUI.initY,      params.init_rect_ypos);
-        SetValue(mUI.initWidth,  params.init_rect_width);
-        SetValue(mUI.initHeight, params.init_rect_height);
+        SetValue(mUI.initPos,      glm::vec2(params.init_rect_xpos, params.init_rect_ypos));
+        SetValue(mUI.initSize,  glm::vec2(params.init_rect_width, params.init_rect_height));
     }
 
     SetValue(mUI.minTime, params.min_time);
@@ -1025,7 +1032,7 @@ void ParticleEditorWidget::ShowParams()
     SetEnabled(mUI.cmbSurface,  false);
     SetEnabled(mUI.cmbParticle, false);
     SetEnabled(mUI.startColor,  false);
-    SetEnabled(mUI.endColor,    false);
+    SetEnabled(mUI.midColor,    false);
     SetEnabled(mUI.endColor,    false);
     SetValue(mUI.cmbSurface, -1);
     SetValue(mUI.cmbParticle, -1);
@@ -1109,10 +1116,10 @@ void ParticleEditorWidget::on_actionPlay_triggered()
         SetEnabled(mUI.actionPause, true);
         return;
     }
-    const float viz_xpos   = GetValue(mUI.translateX);
-    const float viz_ypos   = GetValue(mUI.translateY);
-    const float viz_width  = GetValue(mUI.scaleX);
-    const float viz_height = GetValue(mUI.scaleY);
+    const float viz_xpos   = mUI.vizPos->GetX();
+    const float viz_ypos   = mUI.vizPos->GetY();
+    const float viz_width  = mUI.vizSize->GetX();
+    const float viz_height = mUI.vizSize->GetY();
     const float viz_rot    = qDegreesToRadians((float)GetValue(mUI.rotation));
 
     gfx::Transform model;
@@ -1150,19 +1157,15 @@ void ParticleEditorWidget::on_actionStop_triggered()
 
 void ParticleEditorWidget::on_resetEmitter_clicked()
 {
-    SetValue(mUI.initWidth, 1.0f);
-    SetValue(mUI.initHeight, 1.0f);
-    SetValue(mUI.initX, 0.0f);
-    SetValue(mUI.initY, 0.0f);
+    SetValue(mUI.initSize, glm::vec2(1.0f, 1.0f));
+    SetValue(mUI.initPos, glm::vec2(0.0f, 0.0f));
     SetParams();
 }
 
 void ParticleEditorWidget::on_resetTransform_clicked()
 {
-    SetValue(mUI.translateX, 0.0f);
-    SetValue(mUI.translateY, 0.0f);
-    SetValue(mUI.scaleX, 500.0f);
-    SetValue(mUI.scaleY, 500.0f);
+    SetValue(mUI.vizPos, glm::vec2(0.0f, 0.0f));
+    SetValue(mUI.vizSize, glm::vec2(500.0f, 500.0f));
     SetValue(mUI.rotation, 0.0f);
 }
 
@@ -1340,16 +1343,14 @@ void ParticleEditorWidget::on_space_currentIndexChanged(int)
         SetEnabled(mUI.localEmitter, true);
         SetEnabled(mUI.chkShowEmitter, true);
         SetEnabled(mUI.boundary, true);
-        SetEnabled(mUI.simWidth, true);
-        SetEnabled(mUI.simHeight, true);
+        SetEnabled(mUI.simScale, true);
     }
     else
     {
         SetEnabled(mUI.localEmitter, false);
         SetEnabled(mUI.chkShowEmitter, false);
         SetEnabled(mUI.boundary, false);
-        SetEnabled(mUI.simWidth, false);
-        SetEnabled(mUI.simHeight, false);
+        SetEnabled(mUI.simScale, false);
     }
     SetParams();
 }
@@ -1359,13 +1360,11 @@ void ParticleEditorWidget::on_motion_currentIndexChanged(int)
     const gfx::ParticleEngineClass::Motion motion = GetValue(mUI.motion);
     if (motion == gfx::ParticleEngineClass::Motion::Projectile)
     {
-        SetEnabled(mUI.gravityY, true);
-        SetEnabled(mUI.gravityX, true);
+        SetEnabled(mUI.gravity, true);
     }
     else
     {
-        SetEnabled(mUI.gravityY, false);
-        SetEnabled(mUI.gravityX, false);
+        SetEnabled(mUI.gravity, false);
     }
     SetParams();
 }
@@ -1419,20 +1418,12 @@ void ParticleEditorWidget::on_direction_currentIndexChanged(int)
     SetParams();
 }
 
-void ParticleEditorWidget::on_simWidth_valueChanged(double)
-{
-    SetParams();
-}
-void ParticleEditorWidget::on_simHeight_valueChanged(double)
+void ParticleEditorWidget::on_simScale_ValueChanged()
 {
     SetParams();
 }
 
-void ParticleEditorWidget::on_gravityX_valueChanged(double)
-{
-    SetParams();
-}
-void ParticleEditorWidget::on_gravityY_valueChanged(double)
+void ParticleEditorWidget::on_gravity_ValueChanged()
 {
     SetParams();
 }
@@ -1476,19 +1467,11 @@ void ParticleEditorWidget::on_numParticles_valueChanged(double)
 {
     SetParams();
 }
-void ParticleEditorWidget::on_initX_valueChanged(double)
+void ParticleEditorWidget::on_initPos_ValueChanged()
 {
     SetParams();
 }
-void ParticleEditorWidget::on_initY_valueChanged(double)
-{
-    SetParams();
-}
-void ParticleEditorWidget::on_initWidth_valueChanged(double)
-{
-    SetParams();
-}
-void ParticleEditorWidget::on_initHeight_valueChanged(double)
+void ParticleEditorWidget::on_initSize_ValueChanged()
 {
     SetParams();
 }
@@ -1666,10 +1649,10 @@ void ParticleEditorWidget::PaintScene(gfx::Painter& painter, double secs)
 
     painter.SetViewMatrix(view.GetAsMatrix());
 
-    const float viz_xpos   = GetValue(mUI.translateX);
-    const float viz_ypos   = GetValue(mUI.translateY);
-    const float viz_width  = GetValue(mUI.scaleX);
-    const float viz_height = GetValue(mUI.scaleY);
+    const float viz_xpos   = mUI.vizPos->GetX();
+    const float viz_ypos   = mUI.vizPos->GetY();
+    const float viz_width  = mUI.vizSize->GetX();
+    const float viz_height = mUI.vizSize->GetY();
     const float viz_rot    = qDegreesToRadians((float)GetValue(mUI.rotation));
 
     gfx::Transform model;
@@ -1706,10 +1689,10 @@ void ParticleEditorWidget::PaintScene(gfx::Painter& painter, double secs)
         // visualize the emitter as a box inside the simulation space.
         // note that these are normalized coordinates that get scaled
         // already by scaling factor set above for the whole visualization
-        const float emitter_width  = GetValue(mUI.initWidth);
-        const float emitter_height = GetValue(mUI.initHeight);
-        const float emitter_xpos   = GetValue(mUI.initX);
-        const float emitter_ypos   = GetValue(mUI.initY);
+        const float emitter_width  = mUI.initSize->GetX();
+        const float emitter_height = mUI.initSize->GetY();
+        const float emitter_xpos   = mUI.initPos->GetX();
+        const float emitter_ypos   = mUI.initPos->GetY();
 
         model.Push();
             model.Scale(emitter_width, emitter_height);
@@ -1796,15 +1779,11 @@ void ParticleEditorWidget::MouseMove(QMouseEvent* mickey)
         mMouseTool->MouseMove(mickey, view);
 
         // update UI
-        SetValue(mUI.initX, mState->emitter_xpos);
-        SetValue(mUI.initY, mState->emitter_ypos);
-        SetValue(mUI.initWidth, mState->emitter_width);
-        SetValue(mUI.initHeight, mState->emitter_height);
+        SetValue(mUI.initPos, glm::vec2(mState->emitter_xpos, mState->emitter_ypos));
+        SetValue(mUI.initSize, glm::vec2(mState->emitter_width, mState->emitter_height));
 
-        SetValue(mUI.scaleX, mState->visualization_width);
-        SetValue(mUI.scaleY, mState->visualization_height);
-        SetValue(mUI.translateX, mState->visualization_xpos);
-        SetValue(mUI.translateY, mState->visualization_ypos);
+        SetValue(mUI.vizSize, glm::vec2(mState->visualization_width, mState->visualization_height));
+        SetValue(mUI.vizPos, glm::vec2(mState->visualization_xpos, mState->visualization_ypos));
         // apply changes from UI to the class object
         SetParams();
     }
@@ -1822,17 +1801,17 @@ void ParticleEditorWidget::MousePress(QMouseEvent* mickey)
 
     if (!mMouseTool)
     {
-        const float viz_xpos   = GetValue(mUI.translateX);
-        const float viz_ypos   = GetValue(mUI.translateY);
-        const float viz_width  = GetValue(mUI.scaleX);
-        const float viz_height = GetValue(mUI.scaleY);
+        const float viz_xpos   = mUI.vizPos->GetX();
+        const float viz_ypos   = mUI.vizPos->GetY();
+        const float viz_width  = mUI.vizSize->GetX();
+        const float viz_height = mUI.vizSize->GetY();
         const float viz_rot    = qDegreesToRadians((float)GetValue(mUI.rotation));
         // note that these are normalized coordinates that get scaled
         // already by scaling factor set above for the whole visualization
-        const float emitter_width  = GetValue(mUI.initWidth);
-        const float emitter_height = GetValue(mUI.initHeight);
-        const float emitter_left   = GetValue(mUI.initX);
-        const float emitter_top    = GetValue(mUI.initY);
+        const float emitter_width  = mUI.initSize->GetX();
+        const float emitter_height = mUI.initSize->GetY();
+        const float emitter_left   = mUI.initPos->GetX();
+        const float emitter_top    = mUI.initPos->GetY();
         const float emitter_right  = emitter_left + emitter_width;
         const float emitter_bottom = emitter_top + emitter_height;
 

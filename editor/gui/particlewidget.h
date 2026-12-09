@@ -103,10 +103,8 @@ namespace gui
         void on_shape_currentIndexChanged(int);
         void on_placement_currentIndexChanged(int);
         void on_direction_currentIndexChanged(int);
-        void on_simWidth_valueChanged(double);
-        void on_simHeight_valueChanged(double);
-        void on_gravityX_valueChanged(double);
-        void on_gravityY_valueChanged(double);
+        void on_simScale_ValueChanged();
+        void on_gravity_ValueChanged();
         void on_minTime_valueChanged(double);
         void on_maxTime_valueChanged(double);
         void on_warmupTime_valueChanged(double);
@@ -115,10 +113,8 @@ namespace gui
         void on_btnResetMaxTime_clicked();
         void on_btnResetDelay_clicked();
         void on_numParticles_valueChanged(double);
-        void on_initX_valueChanged(double);
-        void on_initY_valueChanged(double);
-        void on_initWidth_valueChanged(double);
-        void on_initHeight_valueChanged(double);
+        void on_initPos_ValueChanged();
+        void on_initSize_ValueChanged();
         void on_dirStartAngle_valueChanged();
         void on_dirSizeAngle_valueChanged();
         void on_dirStartAngleSpin_valueChanged(double value);
