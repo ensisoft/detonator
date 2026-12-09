@@ -289,6 +289,44 @@ CursesLogger::CursesLogger()
 #endif
 }
 
+FileLogger::FileLogger(const std::string& filename)
+{
+    Open(filename);
+}
+
+void FileLogger::Write(LogEvent type, const char* file, int line, const char* msg, double time)
+{
+    if (mFile)
+    {
+        std::fprintf(mFile,"[%f] %s: %s:%d \"%s\"\n", time, ToString(type), file, line, msg);
+    }
+}
+void FileLogger::Write(LogEvent type, const char* msg)
+{
+
+}
+void FileLogger::Flush()
+{
+    if (mFile)
+    {
+        std::fflush(mFile);
+    }
+}
+bool FileLogger::Open(const std::string& filename)
+{
+    if (mFile)
+    {
+        std::fclose(mFile);
+        mFile = nullptr;
+        mFileName.clear();
+    }
+    mFile = std::fopen(filename.c_str(), "w");
+    if (!mFile)
+        return false;
+    mFileName = filename;
+    return true;
+}
+
 CursesLogger::~CursesLogger()
 {
 #ifdef BASE_LOGGING_ENABLE_CURSES

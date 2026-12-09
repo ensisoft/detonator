@@ -435,12 +435,17 @@ void EditorMain(QApplication& app)
     class ForwardingLogger : public base::Logger
     {
     public:
-        ForwardingLogger() : mLogger(std::cout)
+        ForwardingLogger() : mConsoleLogger(std::cout)
         {
-            mLogger.SetStyle(base::OStreamLogger::Style::FancyColor);
+            mConsoleLogger.SetStyle(base::OStreamLogger::Style::FancyColor);
+            if (!mFileLogger.Open("editor.log"))
+            {
+                mConsoleLogger.Write(base::LogEvent::Error, __FILE__, __LINE__,
+                    "Failed to open log file 'editor.log'", 0.0);
+            }
         }
 
-        virtual void Write(base::LogEvent type, const char* file, int line, const char* msg, double time) override
+        void Write(base::LogEvent type, const char* file, int line, const char* msg, double time) override
         {
             auto& event_log = app::EventLog::get();
             // forward Error and warnings to the application log too.
@@ -452,19 +457,22 @@ void EditorMain(QApplication& app)
                 event_log.write(app::Event::Type::Info, app::toString(msg), "engine");
 
             // write to the console/terminal as well.
-            mLogger.Write(type, file, line, msg, time);
+            mConsoleLogger.Write(type, file, line, msg, time);
+            mFileLogger.Write(type, file, line, msg, time);
         }
 
-        virtual void Write(base::LogEvent type, const char* msg) override
+        void Write(base::LogEvent type, const char* msg) override
         {}
-        virtual void Flush() override
+        void Flush() override
         {
-            mLogger.Flush();
+            mConsoleLogger.Flush();
+            mFileLogger.Flush();
         }
-        virtual base::bitflag<WriteType> GetWriteMask() const override
+        base::bitflag<WriteType> GetWriteMask() const override
         { return WriteType::WriteRaw; }
     private:
-        base::OStreamLogger mLogger;
+        base::OStreamLogger mConsoleLogger;
+        base::FileLogger mFileLogger;
     };
 
     // set the logger object for the subsystem to use, we'll

@@ -21,6 +21,7 @@
 #include <iosfwd>
 #include <string>
 #include <mutex>
+#include <cstdio>
 
 #include "base/format.h"
 #include "base/bitflag.h"
@@ -130,7 +131,7 @@ namespace base
     private:
     };
 
-    class NullLogger : public Logger
+    class NullLogger final : public Logger
     {
     public:
         void Write(LogEvent type, const char* file, int line, const char* msg, double time) override
@@ -145,7 +146,7 @@ namespace base
     };
 
     // Standard ostream logger
-    class OStreamLogger : public Logger
+    class OStreamLogger final : public Logger
     {
     public:
         enum class Style {
@@ -175,9 +176,28 @@ namespace base
         Style mStyle = Style::Basic;
     };
 
+    class FileLogger final : public Logger
+    {
+    public:
+        FileLogger() = default;
+        FileLogger(const std::string& filename);
+
+        void Write(LogEvent type, const char* file, int line, const char* msg, double time) override;
+        void Write(LogEvent type, const char* msg) override;
+        void Flush() override;
+        bitflag<WriteType> GetWriteMask() const override
+        { return WriteType::WriteRaw; }
+
+        bool Open(const std::string& file);
+
+    private:
+        std::string mFileName;
+        FILE* mFile = nullptr;
+    };
+
     // Similar to OStreamLogger except uses
     // curses (when available) for fancier output.
-    class CursesLogger : public Logger
+    class CursesLogger final : public Logger
     {
     public:
         CursesLogger();
@@ -197,7 +217,7 @@ namespace base
     // by wrapping it inside a locked logger for exclusive
     // and locked access.
     template<typename WrappedLogger>
-    class LockedLogger : public Logger
+    class LockedLogger final : public Logger
     {
     public:
         LockedLogger()
@@ -266,7 +286,7 @@ namespace base
     // the log buffer from which the events can then be dispatched
     // by a single thread into the actual logger.
     template<typename WrappedLogger>
-    class BufferLogger : public Logger
+    class BufferLogger final : public Logger
     {
     public:
         struct LogMessage {
