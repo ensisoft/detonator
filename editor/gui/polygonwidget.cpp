@@ -92,6 +92,27 @@ std::vector<VertexType> MakeVerts2D(const std::vector<QPoint>& points, float wid
     return vertices;
 }
 
+bool IsPerceptualMeshType(gui::ShapeWidget::MeshType type)
+{
+    using MeshType = gui::ShapeWidget::MeshType;
+    return type == MeshType::Dimetric2DRenderMesh ||
+           type == MeshType::Isometric2DRenderMesh ||
+           type == MeshType::Oblique60Deg2DRenderMesh;
+}
+
+engine::GameView GetPerceptualGameView(gui::ShapeWidget::MeshType type)
+{
+    using MeshType = gui::ShapeWidget::MeshType;
+    if (type == MeshType::Dimetric2DRenderMesh)
+        return engine::GameView::EnumValue::Dimetric;
+    else if (type == MeshType::Isometric2DRenderMesh)
+        return engine::GameView::EnumValue::Isometric;
+    else if (type == MeshType::Oblique60Deg2DRenderMesh)
+        return engine::GameView::EnumValue::Oblique60;
+    BUG("Mesh type doesn't have a game view.");
+    return engine::GameView::EnumValue::AxisAligned;
+}
+
 bool FindAxonometricTextureSize(const gfx::Material& material, gfx::Device& device,
     unsigned* texture_width, unsigned* texture_height)
 {
@@ -220,6 +241,8 @@ std::string TranslateEnum(ShapeWidget::MeshType type)
         return "2.5D Dimetric Render Mesh";
     else if (type == ShapeWidget::MeshType::Isometric2DRenderMesh)
         return "2.5D Isometric Render Mesh";
+    else if (type == ShapeWidget::MeshType::Oblique60Deg2DRenderMesh)
+        return "2.5D Oblique 60° Render Mesh";
     else BUG("Unhandled translation");
     return "???";
 }
@@ -1915,13 +1938,14 @@ void ShapeWidget::on_cmbMeshType_currentIndexChanged(int)
     // these are vertex layout compatible so we can
     // just change the type without having to delete
     // any of the actual data.
-    if ((mesh_type == MeshType::Dimetric2DRenderMesh && new_mesh_type == MeshType::Isometric2DRenderMesh) ||
-        (mesh_type == MeshType::Isometric2DRenderMesh && new_mesh_type == MeshType::Dimetric2DRenderMesh))
+    if (IsPerceptualMeshType(mesh_type) && IsPerceptualMeshType(new_mesh_type))
     {
         if (new_mesh_type == MeshType::Dimetric2DRenderMesh)
             mState.polygon->SetMeshType(gfx::PolygonMeshClass::MeshType::Dimetric2DRenderMesh);
         else if (new_mesh_type == MeshType::Isometric2DRenderMesh)
             mState.polygon->SetMeshType(gfx::PolygonMeshClass::MeshType::Isometric2DRenderMesh);
+        else if (new_mesh_type == MeshType::Oblique60Deg2DRenderMesh)
+            mState.polygon->SetMeshType(gfx::PolygonMeshClass::MeshType::Oblique60Deg2DRenderMesh);
         else BUG("Bug on mesh type change.");
         return;
     }
@@ -1955,7 +1979,7 @@ void ShapeWidget::on_tableView_customContextMenuRequested(const QPoint& point)
     const bool have_surface_selection = mSelectedCommand != InvalidIndex;
     const auto mesh_type = GetMeshType();
 
-    if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+    if (IsPerceptualMeshType(mesh_type))
     {
         auto* set_normal_positive_x = orient_normal.addAction("Orient normal to +X");
         auto* set_normal_negative_x = orient_normal.addAction("Orient normal to -X");
@@ -2112,7 +2136,7 @@ void ShapeWidget::PaintScene(gfx::Painter& painter, double secs)
     poly->SetDoubleSided(GetValue(mUI.chkDoubleSided));
 
     const auto mesh_type = GetMeshType();
-    if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+    if (IsPerceptualMeshType(mesh_type))
     {
         mAxonometricTextureWidth  = 1024;
         mAxonometricTextureHeight = 1024;
@@ -2140,13 +2164,15 @@ void ShapeWidget::PaintScene(gfx::Painter& painter, double secs)
         // a point from our scene space visible edge to the tile plane and
         // doubling that distance.
 
-        const auto game_view = mesh_type == MeshType::Dimetric2DRenderMesh
-                                   ? engine::GameView::EnumValue::Dimetric
-                                   : engine::GameView::EnumValue::Isometric;
+        const auto game_view = GetPerceptualGameView(mesh_type);
         const auto scene_edge_point = static_cast<float>(mAxonometricTextureWidth) / 2.0f;
         const auto tile_edge_point = engine::MapFromViewPlaneToGamePlane(glm::vec4 { scene_edge_point, 0.0f, 0.0f, 0.0f}, game_view);
         const auto tile_hypotenuse = glm::length(tile_edge_point) * 2.0f;
-        const auto tile_size = static_cast<float>(tile_hypotenuse / std::sqrt(2.0));
+        // in the oblique view the tile plane isn't rotated around the Z axis so the
+        // width of the rendered tile image is the width of the tile (no diagonal).
+        const auto tile_size = mesh_type == MeshType::Oblique60Deg2DRenderMesh
+                                   ? static_cast<float>(tile_hypotenuse)
+                                   : static_cast<float>(tile_hypotenuse / std::sqrt(2.0));
         mAxonometricTileBaseSize = glm::vec3 { tile_size, tile_size, tile_size };
 
         PaintLitAxonometricScene(GetViewRect(ViewType::LitView), poly, device);
@@ -2190,7 +2216,7 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
 
     mState.axonometric_vertex_pixel_data.reset();
 
-    if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+    if (IsPerceptualMeshType(mesh_type))
     {
         gfx::Painter tile_painter;
         tile_painter.SetDevice(device);
@@ -2226,8 +2252,8 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
             tile_painter.Draw(gfx::Rectangle(), tile, checkerboard, gfx::Painter::Culling::None);
         }
 
-        // left back reference
-        if (show_guide)
+        // left back reference. (edge-on and not visible in the oblique view)
+        if (show_guide && mesh_type != MeshType::Oblique60Deg2DRenderMesh)
         {
             gfx::Transform tile;
             tile.Resize(tile_base_size);
@@ -2389,7 +2415,7 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
             PaintVertices2D<gfx::Vertex2D>(painter);
         else if (mesh_type == MeshType::Simple2DShardEffectMesh)
             PaintVertices2D<gfx::ShardVertex2D>(painter);
-        else if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+        else if (IsPerceptualMeshType(mesh_type))
             PaintVertices25D<gfx::Perceptual3DVertex>(painter);
         else BUG("Missing mesh type handling.");
     }
@@ -2727,7 +2753,7 @@ void ShapeWidget::OnMousePress(QMouseEvent* mickey)
                 // then start the mapping tool.
                 if (mSelectedVertex != InvalidIndex)
                 {
-                    if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+                    if (IsPerceptualMeshType(mesh_type))
                     {
                         const auto& pixel_data = mState.axonometric_vertex_pixel_data.value();
                         const auto point_diff = point - pixel_data.pixel_position;
@@ -2752,7 +2778,7 @@ void ShapeWidget::OnMousePress(QMouseEvent* mickey)
                         PickVertex2D<gfx::Vertex2D>(point, width, height, pick_mode);
                     else if (mesh_type == MeshType::Simple2DShardEffectMesh)
                         PickVertex2D<gfx::ShardVertex2D>(point, width, height, pick_mode);
-                    else if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+                    else if (IsPerceptualMeshType(mesh_type))
                         PickVertex2D<gfx::Perceptual3DVertex>(point, width, height, pick_mode);
                     else BUG("Unhandled mesh type.");
 
@@ -2763,7 +2789,7 @@ void ShapeWidget::OnMousePress(QMouseEvent* mickey)
                             PickSurface2D<gfx::Vertex2D>(point, width, height);
                         else if (mesh_type == MeshType::Simple2DShardEffectMesh)
                             PickSurface2D<gfx::ShardVertex2D>(point, width, height);
-                        else if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+                        else if (IsPerceptualMeshType(mesh_type))
                             PickSurface2D<gfx::Perceptual3DVertex>(point, width, height);
                         else BUG("Unhandled mesh type.");
                     }
@@ -2772,7 +2798,7 @@ void ShapeWidget::OnMousePress(QMouseEvent* mickey)
         }
         else if (mMainView == ViewType::LitView && btn == Qt::MouseButton::LeftButton)
         {
-            if (mesh_type == MeshType::Dimetric2DRenderMesh ||  mesh_type == MeshType::Isometric2DRenderMesh)
+            if (IsPerceptualMeshType(mesh_type))
             {
                 if (mLightType == LightType::Point || mLightType == LightType::Spot)
                     mMouseTool = std::make_unique<MoveAxonometricLightTool>(mState);
@@ -2792,7 +2818,7 @@ void ShapeWidget::OnMousePress(QMouseEvent* mickey)
     }
     else
     {
-        if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+        if (IsPerceptualMeshType(mesh_type))
         {
             const auto& lit = GetLitRenderRect();
             const auto& v3d = GetAxo3DRenderRect();
@@ -2873,7 +2899,7 @@ void ShapeWidget::OnMouseRelease(QMouseEvent* mickey)
 
             if (have_selected_surface)
             {
-                if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+                if (IsPerceptualMeshType(mesh_type))
                 {
                     GfxMenu orient_surface_menu;
                     orient_surface_menu.SetEnabled(have_selected_surface);
@@ -2930,7 +2956,7 @@ void ShapeWidget::OnMouseRelease(QMouseEvent* mickey)
             }
             else if (have_selected_vertex)
             {
-                if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+                if (IsPerceptualMeshType(mesh_type))
                 {
                     GfxMenu orient_vertex_menu;
                     orient_vertex_menu.SetEnabled(have_selected_vertex);
@@ -3067,7 +3093,7 @@ void ShapeWidget::OnMouseMove(QMouseEvent* mickey)
             HoverVertex2D<gfx::Vertex2D>(point, width, height);
         else if (mesh_type == MeshType::Simple2DShardEffectMesh)
             HoverVertex2D<gfx::ShardVertex2D>(point, width, height);
-        else if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+        else if (IsPerceptualMeshType(mesh_type))
             HoverVertex2D<gfx::Perceptual3DVertex>(point, width, height);
         else BUG("Unhandled mesh type.");
     }
@@ -3116,7 +3142,7 @@ void ShapeWidget::OnMouseWheel(QWheelEvent* wheel)
         }
     }
 
-    if (mesh_type == MeshType::Isometric2DRenderMesh || mesh_type == MeshType::Dimetric2DRenderMesh)
+    if (IsPerceptualMeshType(mesh_type))
     {
         if (mMainView == ViewType::EditView)
             return ScrollAxonometricVertex<gfx::Perceptual3DVertex>(wheel);
@@ -3198,7 +3224,7 @@ void ShapeWidget::StartTriangleTool(TriangleMode mode)
         using ToolType = AddVertex2DTriangleTool<gfx::ShardVertex2D>;
         mMouseTool = std::make_unique<ToolType>(mState, mode);
     }
-    else if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+    else if (IsPerceptualMeshType(mesh_type))
     {
         using ToolType = AddVertex2DTriangleTool<gfx::Perceptual3DVertex>;
         mMouseTool = std::make_unique<ToolType>(mState, mode);
@@ -3511,7 +3537,7 @@ void ShapeWidget::InsertVertex(InsertionPoint where)
         InsertVertex2D<gfx::Vertex2D>(where);
     else if (mesh_type == MeshType::Simple2DShardEffectMesh)
         InsertVertex2D<gfx::ShardVertex2D>(where);
-    else if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+    else if (IsPerceptualMeshType(mesh_type))
         InsertVertex2D<gfx::Perceptual3DVertex>(where);
     else BUG("Missing mesh type handling.");
 }
@@ -3676,6 +3702,8 @@ ShapeWidget::MeshType ShapeWidget::GetMeshType() const
         return MeshType::Dimetric2DRenderMesh;
     else if (type == gfx::PolygonMeshClass::MeshType::Isometric2DRenderMesh)
         return MeshType::Isometric2DRenderMesh;
+    else if (type == gfx::PolygonMeshClass::MeshType::Oblique60Deg2DRenderMesh)
+        return MeshType::Oblique60Deg2DRenderMesh;
     else BUG("Unhandled mesh type.");
     return MeshType::Simple2DRenderMesh;
 }
@@ -3705,6 +3733,11 @@ void ShapeWidget::SetMeshType(MeshType mesh_type)
         mState.polygon->SetMeshType(gfx::PolygonMeshClass::MeshType::Isometric2DRenderMesh);
         mState.polygon->SetVertexLayout(gfx::GetVertexLayout<gfx::Perceptual3DVertex>());
     }
+    else if (mesh_type == MeshType::Oblique60Deg2DRenderMesh)
+    {
+        mState.polygon->SetMeshType(gfx::PolygonMeshClass::MeshType::Oblique60Deg2DRenderMesh);
+        mState.polygon->SetVertexLayout(gfx::GetVertexLayout<gfx::Perceptual3DVertex>());
+    }
     else BUG("Unhandled mesh type.");
 }
 
@@ -3723,7 +3756,7 @@ void ShapeWidget::CreateMeshBuilder()
         mState.table   = std::make_unique<VertexDataTable>(*mState.builder, *mState.polygon);
 
     }
-    else if (type == MeshType::Dimetric2DRenderMesh || type == MeshType::Isometric2DRenderMesh)
+    else if (IsPerceptualMeshType(type))
     {
         mState.builder = std::make_unique<gfx::tool::PolygonBuilderPerceptual3D>();
         mState.table   = std::make_unique<VertexDataTable>(*mState.builder, *mState.polygon);
@@ -3748,7 +3781,7 @@ void ShapeWidget::SetSelectedVertexNormal(const glm::vec3& normal)
         return;
 
     const auto mesh_type = GetMeshType();
-    if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+    if (IsPerceptualMeshType(mesh_type))
     {
         using BuilderType = gfx::tool::PolygonBuilder<gfx::Perceptual3DVertex>;
         auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
@@ -3765,7 +3798,7 @@ void ShapeWidget::SetSelectedSurfaceNormal(const glm::vec3& normal)
         return;
 
     const auto mesh_type = GetMeshType();
-    if (mesh_type == MeshType::Dimetric2DRenderMesh || mesh_type == MeshType::Isometric2DRenderMesh)
+    if (IsPerceptualMeshType(mesh_type))
     {
         using BuilderType = gfx::tool::PolygonBuilder<gfx::Perceptual3DVertex>;
         auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
@@ -3784,9 +3817,7 @@ void ShapeWidget::SetSelectedSurfaceNormal(const glm::vec3& normal)
 void ShapeWidget::ConfigureTilePainter(gfx::Painter& tile_painter) const
 {
     const auto mesh_type = GetMeshType();
-    const auto game_view = mesh_type == MeshType::Dimetric2DRenderMesh
-                               ? engine::GameView::EnumValue::Dimetric
-                               : engine::GameView::EnumValue::Isometric;
+    const auto game_view = GetPerceptualGameView(mesh_type);
 
     const auto ortho_left = static_cast<float>(mAxonometricTextureWidth) / -2.0f;
     const auto ortho_right = static_cast<float>(mAxonometricTextureWidth) / 2.0f;
@@ -3795,7 +3826,16 @@ void ShapeWidget::ConfigureTilePainter(gfx::Painter& tile_painter) const
 
     tile_painter.SetPixelRatio({1.0f, 1.0f});
     tile_painter.SetProjectionMatrix(glm::ortho(ortho_left, ortho_right, ortho_bottom, ortho_top, -10000.0f, 10000.0f));
-    tile_painter.SetViewMatrix(engine::CreateModelViewMatrix(game_view, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f));
+    auto view_matrix = engine::CreateModelViewMatrix(game_view, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f);
+    if (mesh_type == MeshType::Oblique60Deg2DRenderMesh)
+    {
+        // the tile is drawn in the quadrant (-size, -size) -> (0, 0) of the tile plane.
+        // in the dimetric and isometric views the rotation around the Z axis puts the
+        // tile center on the vertical center line of the view but in the oblique view
+        // there's no such rotation so center the tile horizontally here.
+        view_matrix = view_matrix * glm::translate(glm::mat4(1.0f), glm::vec3{mAxonometricTileBaseSize.x * 0.5f, 0.0f, 0.0f});
+    }
+    tile_painter.SetViewMatrix(view_matrix);
 }
 
 QRect ShapeWidget::GetMainRenderRect() const

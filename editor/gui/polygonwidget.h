@@ -49,7 +49,8 @@ namespace gui
             Simple2DRenderMesh,
             Simple2DShardEffectMesh,
             Dimetric2DRenderMesh,
-            Isometric2DRenderMesh
+            Isometric2DRenderMesh,
+            Oblique60Deg2DRenderMesh
         };
 
         explicit ShapeWidget(app::Workspace* workspace);
