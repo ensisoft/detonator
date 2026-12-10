@@ -1617,6 +1617,7 @@ bool ShapeWidget::CanTakeAction(Actions action, const Clipboard* clipboard) cons
             return false;
         case Actions::CanReloadTextures:
         case Actions::CanReloadShaders:
+        case Actions::CanScreenshot:
             return true;
         case Actions::CanZoomIn:
         case Actions::CanZoomOut:
@@ -1625,6 +1626,11 @@ bool ShapeWidget::CanTakeAction(Actions action, const Clipboard* clipboard) cons
             return false;
     }
     return false;
+}
+
+QImage ShapeWidget::TakeScreenshot() const
+{
+    return mUI.widget->TakeScreenshot();
 }
 
 void ShapeWidget::ReloadShaders()

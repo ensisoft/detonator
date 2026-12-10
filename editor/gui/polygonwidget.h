@@ -77,6 +77,7 @@ namespace gui
         void OnAddResource(const app::Resource* resource) override;
         void OnRemoveResource(const app::Resource* resource) override;
         bool OnEscape() override;
+        QImage TakeScreenshot() const override;
 
     private slots:
         void on_widgetColor_colorChanged(const QColor& color);
