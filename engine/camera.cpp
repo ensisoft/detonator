@@ -96,6 +96,14 @@ namespace {
         return glm::lookAt(position, position + direction, WorldUp);
     }
 
+    glm::mat4 CreateObliqueModelTransform(float tilt)
+    {
+        // Positive view space Z is towards the viewer and Y is up. Rotating by -tilt
+        // moves the points that are towards the viewer up and the points that are up
+        // (i.e. away on the plane) farther away from the viewer.
+        return glm::rotate(glm::mat4(1.0f), glm::radians(-tilt), glm::vec3{1.0f, 0.0f, 0.0f});
+    }
+
 } // namespace
 
 namespace engine
@@ -234,6 +242,14 @@ glm::mat4 CreateModelMatrix(GameView view)
         const static auto dimetric_rotation = CreateIsometricModelTransform();
         const static auto plane_rotation = glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3 { 1.0f, 0.0f, 0.0f });
         const static auto model_matrix = dimetric_rotation * plane_rotation;
+        return model_matrix;
+    }
+    else if (view == GameView::Oblique60)
+    {
+        // the same plane orientation as in the axis aligned view with the
+        // addition of the tilt (in view space).
+        const static auto plane_rotation = glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3{1.0f, 0.0f, 0.0f});
+        const static auto model_matrix = CreateObliqueModelTransform(60.0f) * plane_rotation;
         return model_matrix;
     }
     else BUG("Unknown perspective");
@@ -499,7 +515,7 @@ glm::vec2 ComputeTileRenderSize(const glm::mat4& tile_to_render,
         const auto tile_height_render_units = glm::length(tile_left_top - tile_right_bottom);
         return {tile_width_render_units, tile_height_render_units};
     }
-    else if (perspective == GameView::AxisAligned)
+    else if (perspective == GameView::AxisAligned || perspective == GameView::Oblique60)
     {
         const auto tile_width_render_units  = glm::length(tile_left_top - tile_right_top);
         const auto tile_height_render_units = glm::length(tile_left_top - tile_left_bottom);

@@ -131,6 +131,9 @@ Point2Df MapWindowCoordinateToWorld(const UI& ui,
     else if (projection == game::SceneProjection::Isometric)
         return MapWindowCoordinateToWorld(ui, state, window_point,
             engine::GameView::Isometric, engine::Projection::Orthographic);
+    else if (projection == game::SceneProjection::Oblique60)
+        return MapWindowCoordinateToWorld(ui, state, window_point,
+            engine::GameView::Oblique60, engine::Projection::Orthographic);
 
     BUG("Missing projection handling");
     return {};
@@ -169,6 +172,9 @@ Point2Df MapWorldCoordinateToWindow(const UI& ui,
     else if (projection == game::SceneProjection::Isometric)
         return MapWorldCoordinateToWindow(ui, state, world_point,
             engine::GameView::Isometric, engine::Projection::Orthographic);
+    else if (projection == game::SceneProjection::Oblique60)
+        return MapWorldCoordinateToWindow(ui, state, world_point,
+            engine::GameView::Oblique60, engine::Projection::Orthographic);
 
     BUG("Missing projection handling");
     return {};

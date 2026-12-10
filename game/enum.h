@@ -205,7 +205,8 @@ namespace game {
         // isometric and dimetric are not the same 2D projections.
         Dimetric,
         // todo
-        Isometric
+        Isometric,
+        Oblique60
     };
 
     // Projection defines how objects are transformed geometrically
@@ -227,7 +228,9 @@ namespace game {
         AxisAlignedPerspective,
         Dimetric,
         Isometric,
-        //Oblique
+        // LPC (Liberated Pixel Cup) style oblique projection with
+        // 60 degree downwards angle https://lpc.opengameart.org/
+        Oblique60
     };
 
     inline bool IsAxonometricProjection(SceneProjection p) noexcept
@@ -235,6 +238,11 @@ namespace game {
         if (p == SceneProjection::Dimetric || p == SceneProjection::Isometric)
             return true;
         return false;
+    }
+
+    inline bool IsObliqueProjection(SceneProjection p) noexcept
+    {
+        return p == SceneProjection::Oblique60;
     }
 
     enum class CoordinateSpace {

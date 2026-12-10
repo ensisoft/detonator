@@ -110,13 +110,15 @@ std::string TranslateEnum(SceneProjection projection)
 {
     using P = SceneClass::SceneProjection;
     if (projection == P::AxisAlignedOrthographic)
-        return "Orthographic Axis Aligned";
+        return "2D Axis Aligned (Orthographic)";
     else if (projection == P::AxisAlignedPerspective)
-        return "Perspective Axis Aligned";
+        return "2D Axis Aligned (Perspective)";
     else if (projection == P::Dimetric)
-        return "Orthographic Dimetric";
+        return "2.5D Dimetric";
     else if (projection == P::Isometric)
-        return "Orthographic Isometric";
+        return "2.5D Isometric";
+    else if (projection == P::Oblique60)
+        return "2.5D Oblique 60° (3/4 Top Down)";
     else BUG("Missing translation");
     return "???";
 }
@@ -343,6 +345,8 @@ std::string TranslateEnum(RenderView view)
         return "2.5D Dimetric";
     else if (view == RenderView::Isometric)
         return "2.5D Isometric";
+    else if (view == RenderView::Oblique60)
+        return "2.5D Oblique 60° (3/4 Top Down)";
     else BUG("Missing translation");
     return "???";
 }

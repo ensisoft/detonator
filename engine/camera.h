@@ -25,6 +25,7 @@
 
 #include "base/types.h"
 #include "game/enum.h"
+#include "neargye/magic_enum.hpp"
 
 namespace engine
 {
@@ -103,8 +104,16 @@ namespace engine
             // isometric and dimetric are not the same projections.
             Isometric,
 
-            // todo: ObliqueTopDown
-            //Oblique
+            // Oblique (3/4 top down) view is the axis aligned view tilted
+            // (a fixed 60 degrees from looking straight down) around the X axis.
+            // Combined with an orthographic projection this squashes the ground
+            // plane vertically (tiles are wider than they are tall) and projects
+            // the depth axis (Z) up on the screen so that objects "rise" from the
+            // plane and the front sides of 3D objects become visible in addition
+            // to the top sides. Strictly speaking this is an orthographic
+            // projection but it is what is commonly called oblique/3/4 top down
+            // in 2D games. Common in top down RPGs and adventure games.
+            Oblique60
         };
         GameView() = default;
 
@@ -119,6 +128,8 @@ namespace engine
                 value = EnumValue::Dimetric;
             else if (view == game::RenderView::Isometric)
                 value = EnumValue::Isometric;
+            else if (view == game::RenderView::Oblique60)
+                value = EnumValue::Oblique60;
             else BUG("Unknown tilemap perspective.");
         }
         GameView(game::SceneProjection view) noexcept
@@ -130,6 +141,8 @@ namespace engine
                 value = EnumValue::Dimetric;
             else if (view == game::SceneProjection::Isometric)
                 value = EnumValue::Isometric;
+            else if (view == game::SceneProjection::Oblique60)
+                value = EnumValue::Oblique60;
             else BUG("Missing projection");
         }
         operator EnumValue () const noexcept

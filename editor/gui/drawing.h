@@ -165,6 +165,8 @@ void PrintMousePos(const UI& ui, const State& state, gfx::Painter& painter,
         PrintMousePos(ui, state, painter, engine::GameView::Dimetric, engine::Projection::Orthographic);
     else if (projection == game::SceneProjection::Isometric)
         PrintMousePos(ui, state, painter, engine::GameView::Isometric, engine::Projection::Orthographic);
+    else if (projection == game::SceneProjection::Oblique60)
+        PrintMousePos(ui, state, painter, engine::GameView::Oblique60, engine::Projection::Orthographic);
     else BUG("Missing projection handling");
 }
 

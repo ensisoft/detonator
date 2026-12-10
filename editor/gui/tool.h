@@ -861,6 +861,11 @@ namespace gui
         {
             proj_matrix = CreateProjectionMatrix(ui, engine::Projection::Orthographic);
             view_matrix = CreateViewMatrix(ui, state, engine::GameView::Isometric);
+        }
+        else if (projection == game::SceneProjection::Oblique60)
+        {
+            proj_matrix = CreateProjectionMatrix(ui, engine::Projection::Orthographic);
+            view_matrix = CreateViewMatrix(ui, state, engine::GameView::Oblique60);
         } else BUG("Missing projection handling.");
 
         return TestToolHotspot(proj_matrix, view_matrix,

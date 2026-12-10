@@ -67,6 +67,14 @@
 using namespace game;
 
 namespace {
+// Projections other than the axis aligned ones need a projection specific
+// model transform (on top of the camera's view transform) to be applied
+// to everything that is drawn in the scene.
+inline bool NeedsProjectionTransform(SceneProjection projection) noexcept
+{
+    return IsAxonometricProjection(projection) || IsObliqueProjection(projection);
+}
+
 // Pack the tile into the tile batch tile data format (see gfx::TileBatchTileFormat).
 // The data is little endian i.e. the palette index is in the lowest bits.
 template<typename TileType>
@@ -657,7 +665,7 @@ void Renderer::CreateFrame(const game::SceneClass& scene, const game::Tilemap* m
         {
             // this is the model, aka model_to_world transform
             gfx::Transform transform;
-            if (IsAxonometricProjection(projection))
+            if (NeedsProjectionTransform(projection))
             {
                 transform.Push(CreateModelMatrix(GameView::AxisAligned));
                 transform.Push(CreateModelMatrix(projection));
@@ -730,7 +738,7 @@ void Renderer::CreateFrame(const game::EntityClass& entity, EntityClassDrawHook*
         if (hook && !did_paint)
         {
             gfx::Transform transform;
-            if (IsAxonometricProjection(mProjection))
+            if (NeedsProjectionTransform(mProjection))
             {
                 transform.Push(CreateModelMatrix(GameView::AxisAligned));
                 transform.Push(CreateModelMatrix(mProjection));
@@ -778,7 +786,7 @@ void Renderer::CreateFrame(const game::Entity& entity, EntityInstanceDrawHook* h
         if (hook && !did_paint)
         {
             gfx::Transform transform;
-            if (IsAxonometricProjection(mProjection))
+            if (NeedsProjectionTransform(mProjection))
             {
                 transform.Push(CreateModelMatrix(GameView::AxisAligned));
                 transform.Push(CreateModelMatrix(mProjection));
@@ -1095,7 +1103,7 @@ void Renderer::UpdateDrawableResources(const EntityType& entity, const EntityNod
 
         gfx::Transform model_transform;
 
-        if (IsAxonometricProjection(projection))
+        if (NeedsProjectionTransform(projection))
         {
             model_transform.Push(CreateModelMatrix(GameView::AxisAligned));
             model_transform.Push(CreateModelMatrix(projection));
@@ -1137,7 +1145,7 @@ void Renderer::UpdateDrawableResources(const EntityType& entity, const EntityNod
         else BUG("Missing spatial mode handling.");
 
         gfx::Transform world_transform;
-        if (IsAxonometricProjection(projection))
+        if (NeedsProjectionTransform(projection))
         {
             world_transform.Push(CreateModelMatrix(GameView::AxisAligned));
             world_transform.Push(CreateModelMatrix(projection));
@@ -1201,7 +1209,7 @@ void Renderer::UpdateTextResources(const EntityType& entity, const EntityNodeTyp
     {
         gfx::Transform transform;
 
-        if (IsAxonometricProjection(projection))
+        if (NeedsProjectionTransform(projection))
         {
             transform.Push(CreateModelMatrix(GameView::AxisAligned));
             transform.Push(CreateModelMatrix(projection));
@@ -1900,7 +1908,7 @@ void Renderer::CreateDrawableDrawPackets(const EntityType& entity,
 
         gfx::Transform transform;
 
-        if (IsAxonometricProjection(projection))
+        if (NeedsProjectionTransform(projection))
         {
             transform.Push(CreateModelMatrix(GameView::AxisAligned));
             transform.Push(CreateModelMatrix(projection));
@@ -2000,7 +2008,7 @@ void Renderer::CreateDrawableDrawPackets(const EntityType& entity,
     {
         // Allow the draw hook to append any extra draw packets for this node.
         gfx::Transform transform;
-        if (IsAxonometricProjection(projection))
+        if (NeedsProjectionTransform(projection))
         {
             transform.Push(CreateModelMatrix(GameView::AxisAligned));
             transform.Push(CreateModelMatrix(projection));
@@ -2066,7 +2074,7 @@ void Renderer::CreateTextDrawPackets(const EntityType& entity,
 
             // push the actual model transform
             gfx::Transform transform;
-            if (IsAxonometricProjection(projection))
+            if (NeedsProjectionTransform(projection))
             {
                 transform.Push(CreateModelMatrix(GameView::AxisAligned));
                 transform.Push(CreateModelMatrix(projection));
@@ -2111,7 +2119,7 @@ void Renderer::CreateTextDrawPackets(const EntityType& entity,
     {
         // Allow the draw hook to append any extra draw packets for this node.
         gfx::Transform transform;
-        if (IsAxonometricProjection(projection))
+        if (NeedsProjectionTransform(projection))
         {
             transform.Push(CreateModelMatrix(GameView::AxisAligned));
             transform.Push(CreateModelMatrix(projection));
@@ -2144,7 +2152,7 @@ void Renderer::CreateLights(const EntityType& entity,
 
     gfx::Transform light_to_world;
 
-    if (IsAxonometricProjection(projection))
+    if (NeedsProjectionTransform(projection))
     {
         light_to_world.Push(CreateModelMatrix(GameView::AxisAligned));
         light_to_world.Push(CreateModelMatrix(projection));

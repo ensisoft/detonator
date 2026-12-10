@@ -715,7 +715,8 @@ void DrawCoordinateGrid(gfx::Painter& scene,
     const auto material = gfx::CreateMaterialFromColor(DefaultGridColor);
 
 
-    if (view == engine::GameView::Dimetric || view == engine::GameView::Isometric)
+    if (view == engine::GameView::Dimetric || view == engine::GameView::Isometric ||
+        view == engine::GameView::Oblique60)
     {
         // map the center of the screen to a position on the world plane.
         // basically this means that when we draw the grid at this position
@@ -752,11 +753,22 @@ void DrawCoordinateGrid(gfx::Painter& scene,
         // But rendering the plane in "2D" on the scene plane (parallel to the
         // projection plane itself) the clipping problem doesn't exist.
 
-        const auto squish = view == engine::GameView::Dimetric ? 0.5f : 0.577;
-
         transform.Push();
-        transform.RotateAroundZ(gfx::FDegrees(45.0f));
-        transform.Scale(1.0f, squish);
+        if (view == engine::GameView::Oblique60)
+        {
+            // in the oblique view the tile plane is the scene plane tilted around
+            // the X axis. The grid isn't rotated, it's only compressed vertically
+            // by the same factor as the tile plane's Y axis when it's projected
+            // onto the view plane (cos of the tilt angle).
+            const auto y_axis = engine::MapFromGamePlaneToViewPlane(glm::vec4{0.0f, 1.0f, 0.0f, 0.0f}, view);
+            transform.Scale(1.0f, std::abs(y_axis.y));
+        }
+        else
+        {
+            const auto squish = view == engine::GameView::Dimetric ? 0.5f : 0.577f;
+            transform.RotateAroundZ(gfx::FDegrees(45.0f));
+            transform.Scale(1.0f, squish);
+        }
 
         transform.Push();
         transform.Translate(0.0f, 0.0f);
