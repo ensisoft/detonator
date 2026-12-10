@@ -1457,8 +1457,7 @@ void Renderer::CreateDrawableResources(const EntityType& entity, const EntityNod
             {
                 auto polygon = std::static_pointer_cast<gfx::PolygonMeshInstance>(paint_node.drawable);
                 const auto mesh_type = polygon->GetMeshType();
-                if (mesh_type == gfx::PolygonMeshInstance::MeshType::Dimetric2DRenderMesh ||
-                    mesh_type == gfx::PolygonMeshInstance::MeshType::Isometric2DRenderMesh)
+                if (gfx::PolygonMeshClass::IsPerceptual3DMeshType(mesh_type))
                 {
                     gfx::PolygonMeshInstance::Perceptual3DGeometry geometry;
                     geometry.enable_perceptual_3D_override = true;

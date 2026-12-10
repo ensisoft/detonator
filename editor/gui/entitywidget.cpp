@@ -1623,8 +1623,7 @@ public:
         if (auto* polygon = dynamic_cast<gfx::PolygonMeshInstance*>(mDrawable.get()))
         {
             const auto mesh_type = polygon->GetMeshType();
-            if (mesh_type == gfx::PolygonMeshClass::MeshType::Dimetric2DRenderMesh ||
-                mesh_type == gfx::PolygonMeshClass::MeshType::Isometric2DRenderMesh)
+            if (gfx::PolygonMeshClass::IsPerceptual3DMeshType(mesh_type))
             {
                 gfx::PolygonMeshInstance::Perceptual3DGeometry geometry;
                 geometry.enable_perceptual_3D_override= true;

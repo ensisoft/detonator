@@ -237,6 +237,8 @@ std::string PolygonMeshClass::GetShaderId(bool instancing, bool effects) const
         id = Drawable::GetShaderId(instancing, false, Drawable::Shader::Perceptual3D);
     else if (mMeshType == MeshType::Isometric2DRenderMesh)
         id = Drawable::GetShaderId(instancing, false, Drawable::Shader::Perceptual3D);
+    else if (mMeshType == MeshType::Oblique60Deg2DRenderMesh)
+        id = Drawable::GetShaderId(instancing, false, Drawable::Shader::Perceptual3D);
     else BUG("Bug on polygon mesh type.");
 
     if (mShaderSrc.empty())
@@ -265,6 +267,8 @@ std::string PolygonMeshClass::GetShaderName(const Environment& env) const
         return Drawable::GetShaderName(env, Drawable::Shader::Perceptual3D);
     else if (mMeshType == MeshType::Isometric2DRenderMesh)
         return Drawable::GetShaderName(env, Drawable::Shader::Perceptual3D);
+    else if (mMeshType == MeshType::Oblique60Deg2DRenderMesh)
+        return Drawable::GetShaderName(env, Drawable::Shader::Perceptual3D);
 
     BUG("Bug on polygon mesh type.");
 }
@@ -283,6 +287,8 @@ ShaderSource PolygonMeshClass::GetShader(bool instancing, bool effects, const De
     else if (mMeshType == MeshType::Dimetric2DRenderMesh)
         src = Drawable::CreateShader(instancing, false, device, Drawable::Shader::Perceptual3D);
     else if (mMeshType == MeshType::Isometric2DRenderMesh)
+        src = Drawable::CreateShader(instancing, false, device, Drawable::Shader::Perceptual3D);
+    else if (mMeshType == MeshType::Oblique60Deg2DRenderMesh)
         src = Drawable::CreateShader(instancing, false, device, Drawable::Shader::Perceptual3D);
     else BUG("Bug on polygon mesh type.");
 
@@ -317,8 +323,7 @@ void PolygonMeshClass::ClearContent()
 
 SpatialMode PolygonMeshClass::GetSpatialMode() const
 {
-    if (mMeshType == MeshType::Dimetric2DRenderMesh ||
-        mMeshType == MeshType::Isometric2DRenderMesh)
+    if (IsPerceptual3DMeshType(mMeshType))
         return SpatialMode::Perceptual3D;
     if (mMeshType == MeshType::Model3DRenderMesh ||
         mMeshType == MeshType::Simple3DRenderMesh)
@@ -525,7 +530,7 @@ bool PolygonMeshClass::FromJson(const data::Reader& reader)
         else if (layout == gfx::GetVertexLayout<Perceptual3DVertex>())
         {
             expected_mesh_type = MeshType::Dimetric2DRenderMesh;
-            if (mMeshType == MeshType::Dimetric2DRenderMesh || mMeshType == MeshType::Isometric2DRenderMesh)
+            if (PolygonMeshClass::IsPerceptual3DMeshType(mMeshType))
                 expected_mesh_type = mMeshType;
         } else BUG("Missing inline data vertex layout handling.");
 
@@ -722,7 +727,7 @@ bool PolygonMeshInstance::ApplyDynamicState(const Environment& env, const DrawCa
     unsigned flags = mFlags;
 
     const auto type = GetMeshType();
-    if (type == MeshType::Dimetric2DRenderMesh || type == MeshType::Isometric2DRenderMesh)
+    if (PolygonMeshClass::IsPerceptual3DMeshType(type))
     {
         const Perceptual3DGeometry* perceptual_geometry = nullptr;
         if (const auto*  perceptual_draw = draw.Get<Perceptual3DDraw>())

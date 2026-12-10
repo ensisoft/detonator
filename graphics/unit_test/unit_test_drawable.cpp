@@ -2568,6 +2568,18 @@ void unit_test_shader_id()
 
         klass.SetMeshType(gfx::PolygonMeshClass::MeshType::Dimetric2DRenderMesh);
         TEST_REQUIRE(gfx::PolygonMeshInstance(klass).GetShaderId(env) != gfx::Cube().GetShaderId(env));
+
+        // all the perceptual 3D mesh types share the same shader and spatial mode.
+        const auto dimetric_shader = gfx::PolygonMeshInstance(klass).GetShaderId(env);
+        for (auto type : {gfx::PolygonMeshClass::MeshType::Isometric2DRenderMesh,
+                          gfx::PolygonMeshClass::MeshType::Oblique60Deg2DRenderMesh})
+        {
+            klass.SetMeshType(type);
+            TEST_REQUIRE(gfx::PolygonMeshClass::IsPerceptual3DMeshType(type));
+            TEST_REQUIRE(klass.GetSpatialMode() == gfx::SpatialMode::Perceptual3D);
+            TEST_REQUIRE(gfx::PolygonMeshInstance(klass).GetShaderId(env) == dimetric_shader);
+        }
+        TEST_REQUIRE(!gfx::PolygonMeshClass::IsPerceptual3DMeshType(gfx::PolygonMeshClass::MeshType::Simple2DRenderMesh));
     }
 }
 

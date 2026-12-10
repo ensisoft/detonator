@@ -1505,7 +1505,8 @@ ResourceList Workspace::ListTileShapes() const
 
         const auto mesh_type = mesh_class->GetMeshType();
         if (mesh_type == gfx::PolygonMeshClass::MeshType::Dimetric2DRenderMesh ||
-            mesh_type == gfx::PolygonMeshClass::MeshType::Isometric2DRenderMesh)
+            mesh_type == gfx::PolygonMeshClass::MeshType::Isometric2DRenderMesh ||
+            mesh_type == gfx::PolygonMeshClass::MeshType::Oblique60Deg2DRenderMesh)
         {
             ResourceListItem item;
             item.name = resource->GetName();

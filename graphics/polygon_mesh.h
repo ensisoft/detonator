@@ -58,8 +58,23 @@ namespace gfx
             Dimetric2DRenderMesh,
             // This mesh type is used for rendering isometric 2D tiles
             // with perceptual 3D support for things such as lights.
-            Isometric2DRenderMesh
+            Isometric2DRenderMesh,
+            // This mesh type is used for rendering oblique (3/4 top down) 2D tiles
+            // viewed at a 60 degree angle (for example the LPC art style), with
+            // perceptual 3D support for things such as lights. The angle is part of
+            // the name so that other oblique angles (such as the Zelda style) can
+            // be added later as separate mesh types.
+            Oblique60Deg2DRenderMesh
         };
+
+        // Check whether the mesh type is one of the "perceptual 3D" mesh types that
+        // use 2D vertex data for rendering and 3D vertex data for things such as lights.
+        static bool IsPerceptual3DMeshType(MeshType type) noexcept
+        {
+            return type == MeshType::Dimetric2DRenderMesh ||
+                   type == MeshType::Isometric2DRenderMesh ||
+                   type == MeshType::Oblique60Deg2DRenderMesh;
+        }
 
         struct SubMeshDrawCmd {
             size_t draw_cmd_start = 0;
