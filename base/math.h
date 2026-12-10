@@ -255,21 +255,43 @@ namespace math
         return glm::eulerAngleZ(angle) * glm::vec4(vec.x, vec.y, 0.0f, 0.0f);
     }
 
-    // transform a vector (such as a normal, or any direction vector) safely even if the
-    // transformation matrix contains a non-uniform scale.
-    inline glm::vec3 TransformDirection(const glm::mat4& matrix, const glm::vec3& vector) noexcept
+    // Transform a surface normal safely even if the transformation matrix contains a
+    // non-uniform scale. Normals must be transformed with the inverse transpose of the
+    // matrix in order for them to stay perpendicular to the transformed surface.
+    // Don't use this for direction vectors (see TransformDirection).
+    inline glm::vec3 TransformNormal(const glm::mat4& matrix, const glm::vec3& normal) noexcept
     {
         const auto& normal_transform = glm::transpose(glm::inverse(glm::mat3(matrix)));
-        return glm::normalize(normal_transform * vector);
+        return glm::normalize(normal_transform * normal);
     }
-    inline glm::vec4 TransformDirection(const glm::mat4& matrix, const glm::vec4& vector) noexcept
+    inline glm::vec4 TransformNormal(const glm::mat4& matrix, const glm::vec4& normal) noexcept
     {
-        const auto& ret = TransformDirection(matrix, glm::vec3{vector.x, vector.y, vector.z});
+        const auto& ret = TransformNormal(matrix, glm::vec3{normal.x, normal.y, normal.z});
         return {ret.x, ret.y, ret.z, 0.0f};
     }
-    inline glm::vec2 TransformDirection(const glm::mat4& matrix, const glm::vec2& vector) noexcept
+    inline glm::vec2 TransformNormal(const glm::mat4& matrix, const glm::vec2& normal) noexcept
     {
-        return TransformDirection(matrix, glm::vec3(vector, 0.0f));
+        return TransformNormal(matrix, glm::vec3(normal, 0.0f));
+    }
+
+    // Transform a direction vector (such as a light direction, an impulse or a ray)
+    // that lives in the same space as the transformed geometry. The direction is
+    // transformed with the matrix itself (ignoring translation) and normalized, so that
+    // it stays consistent with transformed positions even when the matrix contains a
+    // non-uniform scale (for example camera zoom that scales x,y but not z).
+    // Don't use this for surface normals (see TransformNormal).
+    inline glm::vec3 TransformDirection(const glm::mat4& matrix, const glm::vec3& direction) noexcept
+    {
+        return glm::normalize(glm::mat3(matrix) * direction);
+    }
+    inline glm::vec4 TransformDirection(const glm::mat4& matrix, const glm::vec4& direction) noexcept
+    {
+        const auto& ret = TransformDirection(matrix, glm::vec3{direction.x, direction.y, direction.z});
+        return {ret.x, ret.y, ret.z, 0.0f};
+    }
+    inline glm::vec2 TransformDirection(const glm::mat4& matrix, const glm::vec2& direction) noexcept
+    {
+        return TransformDirection(matrix, glm::vec3(direction, 0.0f));
     }
 
     inline glm::vec4 TransformPosition(const glm::mat4& matrix, const glm::vec4& point) noexcept

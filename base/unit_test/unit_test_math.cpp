@@ -198,11 +198,38 @@ void unit_test_rect_line_intersection()
     TEST_REQUIRE(!test(-30.0f, 30.0f, 10.0f, 50.0f));
 }
 
+void unit_test_math_transform_direction_and_normal()
+{
+    // non-uniform scale such as camera zoom (x,y scaled, z not)
+    const auto zoom = glm::scale(glm::mat4(1.0f), glm::vec3(2.0f, 2.0f, 1.0f));
+
+    // a direction is consistent with how the matrix transforms geometry.
+    const auto dir = math::TransformDirection(zoom, glm::vec3(1.0f, 0.0f, 1.0f));
+    const auto expected_dir = glm::normalize(glm::vec3(2.0f, 0.0f, 1.0f));
+    TEST_REQUIRE(math::equals(dir.x, expected_dir.x));
+    TEST_REQUIRE(math::equals(dir.y, expected_dir.y));
+    TEST_REQUIRE(math::equals(dir.z, expected_dir.z));
+
+    // a normal uses the inverse transpose and stays perpendicular to the surface.
+    const auto normal = math::TransformNormal(zoom, glm::vec3(1.0f, 0.0f, 1.0f));
+    const auto expected_normal = glm::normalize(glm::vec3(0.5f, 0.0f, 1.0f));
+    TEST_REQUIRE(math::equals(normal.x, expected_normal.x));
+    TEST_REQUIRE(math::equals(normal.y, expected_normal.y));
+    TEST_REQUIRE(math::equals(normal.z, expected_normal.z));
+
+    // translation doesn't affect directions
+    const auto move = glm::translate(glm::mat4(1.0f), glm::vec3(10.0f, 20.0f, 30.0f));
+    const auto moved = math::TransformDirection(move, glm::vec3(0.0f, 1.0f, 0.0f));
+    TEST_REQUIRE(math::equals(moved.x, 0.0f));
+    TEST_REQUIRE(math::equals(moved.y, 1.0f));
+    TEST_REQUIRE(math::equals(moved.z, 0.0f));
+}
+
 EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
     unit_test_math();
-
+    unit_test_math_transform_direction_and_normal();
     unit_test_triangle_winding_order();
     unit_test_convex_hull();
     unit_test_rect_circle_intersection();
