@@ -23,6 +23,9 @@ struct VS_OUT {
     bool have_tbn;
 } vs_out;
 
+// @uniforms
+uniform vec3 kCameraScale;
+
 // @varyings
 
 #if defined(ENABLE_BASIC_LIGHT) || defined(ENABLE_BASIC_FOG)
@@ -48,11 +51,45 @@ void main() {
 
     #if defined(ENABLE_BASIC_LIGHT) || defined(ENABLE_BASIC_FOG)
         vertexViewPosition = vs_out.view_position.xyz;
+
+        // undo camera scaling for the vertex view position (used for lights).
+        //
+        // the issue is that if we let scaling to take the place the objects
+        // sizes will vary and during light computation the area covered
+        // will vary which will result in changes in how much of the surface
+        // is being lit by any given light. This will effectively break our
+        // zoom in/out where the idea is just to zoom into the scene without
+        // actually changing how everything is lit.
+        //
+        // So the fix is to undo the zoom factor done by the model view matrix.
+        // Remember that this depends on the order the model view matrix is built.
+        // our camera matrix is built (CreateViewMatrix) M = S * T * R.
+        // adding S^-1 gives M = S^-1 * S * T * R = T * R
+        vertexViewPosition /= kCameraScale;
     #endif
 
     #if defined(ENABLE_BASIC_LIGHT)
         if (vs_out.have_tbn) {
+
+            // undo the camera scaling S (see above) for the surface frame.
+            //
+            // The normal has been transformed with the inverse transpose of the
+            // model-view matrix: (S*A)^-T = S^-1 * A^-T, i.e. the normal has been
+            // *divided* by the scale. So it needs to be *multiplied* by the scale.
+            //
+            // The tangent and the bitangent lie on the surface and have been
+            // transformed with the model-view matrix itself: S*A, i.e. they have
+            // been *multiplied* by the scale. So they need to be *divided* by it.
+            //
+            // The simple tile/billboard/particle shaders output axis aligned
+            // vectors that are not affected by the camera scale and are not
+            // changed by this since the vectors get normalized.
+            vs_out.view_normal    = normalize(vs_out.view_normal    * kCameraScale);
+            vs_out.view_bitangent = normalize(vs_out.view_bitangent / kCameraScale);
+            vs_out.view_tangent   = normalize(vs_out.view_tangent   / kCameraScale);
+
             vertexViewNormal = vs_out.view_normal;
+
             TBN = mat3(vs_out.view_tangent,
                        vs_out.view_bitangent,
                        vs_out.view_normal);

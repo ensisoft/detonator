@@ -58,6 +58,7 @@ void LowLevelRenderer::DrawPackets(DrawPacketList& packets, LightList& lights) c
 void LowLevelRenderer::ConfigureProgram(gfx::GenericShaderProgram& program) const
 {
     program.SetCameraCenter(0.0f, 0.0f, 10000.0f);
+    program.SetCameraScale(mSettings.camera.scale.x, mSettings.camera.scale.y, 1.0f);
     program.EnableFeature(gfx::GenericShaderProgram::OutputFeatures::WriteBloomTarget, mSettings.enable_bloom);
     program.EnableFeature(gfx::GenericShaderProgram::ShadingFeatures::BasicLight, mSettings.enable_lights);
     program.EnableFeature(gfx::GenericShaderProgram::ShadingFeatures::BasicFog, mSettings.enable_fog);

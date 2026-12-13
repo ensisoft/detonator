@@ -2183,9 +2183,13 @@ void Renderer::CreateLights(const EntityType& entity,
         map_sort_point = transform * glm::vec4(map_sort_point, 0.0f, 1.0);
     }
 
-    const auto& light_to_view  = CreateModelViewMatrix(GameView::AxisAligned,
+    // transform to light (view space) without scaling so that the light
+    // appears the same to the user when scaling the scene. if scale is
+    // applied then things change size and light will not light them up
+    // equally anymore.
+    const auto& light_to_view = CreateModelViewMatrix(GameView::AxisAligned,
         settings.camera.position,
-        settings.camera.scale, settings.camera.rotation);
+        glm::vec2{1.0f, 1.0f}, settings.camera.rotation);
 
     const auto& light_direction = node_light->GetDirection();
     const auto& light_position  = glm::vec3(0.0f, 0.0f, 0.0f);

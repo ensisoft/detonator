@@ -147,6 +147,11 @@ namespace gfx
         void SetBloomThreshold(float threshold) noexcept
         { mBloomThreshold = threshold; }
 
+        void SetCameraScale(glm::vec3 scale) noexcept
+        { mCameraScale = scale; }
+        void SetCameraScale(float x, float y, float z) noexcept
+        { mCameraScale = glm::vec3 { x, y, z }; }
+
         void SetCameraCenter(glm::vec3 center) noexcept
         { mCameraCenter = center; }
         void SetCameraCenter(float x, float y, float z) noexcept
@@ -210,6 +215,7 @@ namespace gfx
         std::string mRendererName;
         std::vector<std::shared_ptr<const Light>> mLights;
         glm::vec3 mCameraCenter = {0.0f, 0.0f, 0.0f};
+        glm::vec3 mCameraScale = {1.0f, 1.0f, 1.0f};
         gfx::Color4f mBloomColor;
         float mBloomThreshold = 0.0f;
         float mShadowMapWidth = 1024.0f;

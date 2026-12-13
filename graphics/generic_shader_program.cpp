@@ -266,6 +266,7 @@ void GenericShaderProgram::ApplyLightState(const Device& device, ProgramState& p
         data[0].lights[i].type = static_cast<int32_t>(light->type);
     }
     program.SetUniformBlock(UniformBlock("LightArray", std::move(data)));
+    program.SetUniform("kCameraScale", mCameraScale);
 }
 
 void GenericShaderProgram::ApplyDynamicState(const Device &device, const Environment &env, ProgramState &program, Device::RasterState &state, void *user) const
@@ -360,7 +361,9 @@ void GenericShaderProgram::ApplyFogState(const Device& device, ProgramState& pro
     data[0].start_depth = mFog.start_depth;
     data[0].end_depth   = mFog.end_depth;
     data[0].mode  = static_cast<uint32_t>(mFog.mode);
+
     program.SetUniformBlock(UniformBlock("FogData", std::move(data)));
+    program.SetUniform("kCameraScale", mCameraScale);
 }
 
 glm::mat4 GenericShaderProgram::GetLightViewMatrix(unsigned light_index) const
