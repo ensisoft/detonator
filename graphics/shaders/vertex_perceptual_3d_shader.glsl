@@ -47,6 +47,18 @@ struct VertexData {
 // $CUSTOM_VERTEX_TRANSFORM
 #endif
 
+// Build a tangent and a bitangent that are valid (unit length, perpendicular
+// to the normal and to each other) for the given unit length normal.
+// Note that these are *not* related to the texture coordinates in any way so
+// they're good enough for lighting but NOT good enough for normal/bump mapping.
+void MakeTangentFrame(vec3 normal, out vec3 tangent, out vec3 bitangent) {
+    // pick the axis that is the least aligned with the normal to avoid
+    // a degenerate cross product.
+    vec3 axis = abs(normal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    tangent   = normalize(cross(axis, normal));
+    bitangent = cross(normal, tangent);
+}
+
 void VertexShaderMain() {
 
     // see the 2D simple vertex shader about the reasons
@@ -99,8 +111,22 @@ void VertexShaderMain() {
       vs_out.view_normal   = normalize(view_normal);
     }
 
-    // this is a lie, we don't have tangent/bitangent
-    // todo: maybe separate these?
+    // The Perceptual3DVertex doesn't have the aTangent and aBitangent vertex
+    // attributes since they're only needed when a material uses normal/bump
+    // mapping. So for now we generate *valid* vectors from the normal; they're
+    // perpendicular to the normal and to each other but they don't follow the
+    // texture coordinates (u,v) so they must not be used for normal mapping.
+    //
+    // To get the correct values:
+    //   1. add the aTangent and aBitangent (Vec3) attributes to Perceptual3DVertex
+    //      (and the vertex layout) like Vertex3D has them.
+    //   2. fill them in on the CPU side with the ComputeTangents function (see
+    //      graphics/geometry_algo.h) using the 3D positions (aLocalOffset) and the
+    //      texture coordinates (aTexCoord) of the triangles.
+    //   3. here transform them like the normal is transformed above, i.e.
+    //      view_tangent = normalize(normal_matrix * aTangent) and same for
+    //      the bitangent, and drop MakeTangentFrame.
+    MakeTangentFrame(vs_out.view_normal, vs_out.view_tangent, vs_out.view_bitangent);
     vs_out.have_tbn = true;
 }
 
