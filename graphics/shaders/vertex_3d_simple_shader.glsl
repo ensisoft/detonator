@@ -54,8 +54,12 @@ void VertexShaderMain() {
     if (vs_out.need_tbn) {
       mat3 normal_matrix = mat3(transpose(inverse(model_view_matrix)));
       vs_out.view_normal    = normalize(normal_matrix * aNormal);
-      vs_out.view_tangent   = normalize(normal_matrix * aTangent);
-      vs_out.view_bitangent = normalize(normal_matrix * aBitangent);
+      // the tangent and the bitangent lie on the surface (they're the directions
+      // in which the texture coordinates u and v increase) so they're transformed
+      // with the model-view matrix itself. Only the normal needs the inverse
+      // transpose in order to stay perpendicular to the surface.
+      vs_out.view_tangent   = normalize(mat3(model_view_matrix) * aTangent);
+      vs_out.view_bitangent = normalize(mat3(model_view_matrix) * aBitangent);
       vs_out.have_tbn = true;
     }
 }
