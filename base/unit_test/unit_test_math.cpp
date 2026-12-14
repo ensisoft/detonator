@@ -99,6 +99,85 @@ void unit_test_convex_hull()
     }
 }
 
+void unit_test_triangulate_polygon()
+{
+    TEST_CASE(test::Type::Feature)
+
+    auto SignedArea = [](const std::vector<Point2D>& points, const std::vector<uint32_t>& indices, size_t triangle) {
+        const auto& a = points[indices[triangle*3+0]];
+        const auto& b = points[indices[triangle*3+1]];
+        const auto& c = points[indices[triangle*3+2]];
+        return 0.5f * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    };
+    auto TotalArea = [&](const std::vector<Point2D>& points, const std::vector<uint32_t>& indices) {
+        float area = 0.0f;
+        for (size_t i=0; i<indices.size()/3; ++i)
+        {
+            const auto a = SignedArea(points, indices, i);
+            // all the triangles must be counter-clockwise
+            TEST_REQUIRE(a > 0.0f);
+            area += a;
+        }
+        return area;
+    };
+
+    std::vector<uint32_t> indices;
+
+    // too few points or no area
+    TEST_REQUIRE(!base::TriangulatePolygon(std::vector<Point2D>{{0.0f, 0.0f}, {1.0f, 0.0f}}, indices));
+    TEST_REQUIRE(indices.empty());
+    TEST_REQUIRE(!base::TriangulatePolygon(std::vector<Point2D>{{0.0f, 0.0f}, {1.0f, 0.0f}, {2.0f, 0.0f}}, indices));
+    TEST_REQUIRE(indices.empty());
+
+    // triangle, ccw and cw
+    {
+        std::vector<Point2D> ccw = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}};
+        TEST_REQUIRE(base::TriangulatePolygon(ccw, indices));
+        TEST_REQUIRE(indices.size() == 3);
+        TEST_REQUIRE(real::equals(TotalArea(ccw, indices), 0.5f));
+
+        std::vector<Point2D> cw = {{0.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 0.0f}};
+        TEST_REQUIRE(base::TriangulatePolygon(cw, indices));
+        TEST_REQUIRE(indices.size() == 3);
+        TEST_REQUIRE(real::equals(TotalArea(cw, indices), 0.5f));
+    }
+
+    // quad, ccw and cw
+    {
+        std::vector<Point2D> ccw = {{0.0f, 0.0f}, {2.0f, 0.0f}, {2.0f, 2.0f}, {0.0f, 2.0f}};
+        TEST_REQUIRE(base::TriangulatePolygon(ccw, indices));
+        TEST_REQUIRE(indices.size() == 6);
+        TEST_REQUIRE(real::equals(TotalArea(ccw, indices), 4.0f));
+
+        std::vector<Point2D> cw(ccw.rbegin(), ccw.rend());
+        TEST_REQUIRE(base::TriangulatePolygon(cw, indices));
+        TEST_REQUIRE(indices.size() == 6);
+        TEST_REQUIRE(real::equals(TotalArea(cw, indices), 4.0f));
+    }
+
+    // concave L shape (area 3), in both windings
+    {
+        std::vector<Point2D> ccw = {
+            {0.0f, 0.0f}, {2.0f, 0.0f}, {2.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 2.0f}, {0.0f, 2.0f}
+        };
+        TEST_REQUIRE(base::TriangulatePolygon(ccw, indices));
+        TEST_REQUIRE(indices.size() == 4 * 3);
+        TEST_REQUIRE(real::equals(TotalArea(ccw, indices), 3.0f));
+
+        std::vector<Point2D> cw(ccw.rbegin(), ccw.rend());
+        TEST_REQUIRE(base::TriangulatePolygon(cw, indices));
+        TEST_REQUIRE(indices.size() == 4 * 3);
+        TEST_REQUIRE(real::equals(TotalArea(cw, indices), 3.0f));
+    }
+
+    // collinear vertex doesn't produce triangles of its own
+    {
+        std::vector<Point2D> points = {{0.0f, 0.0f}, {1.0f, 0.0f}, {2.0f, 0.0f}, {2.0f, 2.0f}, {0.0f, 2.0f}};
+        TEST_REQUIRE(base::TriangulatePolygon(points, indices));
+        TEST_REQUIRE(real::equals(TotalArea(points, indices), 4.0f));
+    }
+}
+
 void unit_test_rect_circle_intersection()
 {
     TEST_CASE(test::Type::Feature)
@@ -232,6 +311,7 @@ int test_main(int argc, char* argv[])
     unit_test_math_transform_direction_and_normal();
     unit_test_triangle_winding_order();
     unit_test_convex_hull();
+    unit_test_triangulate_polygon();
     unit_test_rect_circle_intersection();
     unit_test_rect_line_intersection();
     return 0;

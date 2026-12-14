@@ -19,6 +19,7 @@
 #include "config.h"
 
 #include <vector>
+#include <cstdint>
 #include <algorithm> // for swap, min, max
 #include <cmath> // for fabs
 
@@ -300,6 +301,129 @@ namespace base
         }
 
         return false;
+    }
+
+    // Triangulate a simple (non self intersecting) polygon, convex or concave,
+    // using ear clipping. The points are the polygon outline in either clockwise or
+    // counter-clockwise order and the space is expected to be a space where Y grows up
+    // (i.e. the usual math convention where counter-clockwise means positive area).
+    // The output is a list of indices (3 per triangle) into the points. The triangles
+    // are always counter-clockwise regardless of the winding order of the input.
+    // Vertices that are collinear with their neighbours don't produce any triangles.
+    // Returns false if the polygon has too few points, has no area or if it
+    // cannot be triangulated (for example because it's self intersecting)
+    // in which case the indices are empty.
+    // The Point2 type must have x and y members.
+    template<typename Point2>
+    bool TriangulatePolygon(const std::vector<Point2>& points, std::vector<uint32_t>& indices)
+    {
+        indices.clear();
+
+        const auto count = points.size();
+        if (count < 3)
+            return false;
+
+        // signed area. positive for counter-clockwise.
+        double area = 0.0;
+        for (size_t i=0; i<count; ++i)
+        {
+            const auto& a = points[i];
+            const auto& b = points[(i + 1) % count];
+            area += (double)a.x * b.y - (double)b.x * a.y;
+        }
+        area *= 0.5;
+
+        constexpr auto epsilon = 1e-10;
+        if (std::fabs(area) < epsilon)
+            return false;
+
+        // the polygon as indices to points, always in counter-clockwise order.
+        std::vector<uint32_t> polygon(count);
+        for (size_t i=0; i<count; ++i)
+            polygon[i] = static_cast<uint32_t>(i);
+        if (area < 0.0)
+            std::reverse(polygon.begin(), polygon.end());
+
+        // twice the signed area of the triangle a,b,c
+        auto Cross = [&points](uint32_t a, uint32_t b, uint32_t c) {
+            const auto& pa = points[a];
+            const auto& pb = points[b];
+            const auto& pc = points[c];
+            return ((double)pb.x - pa.x) * ((double)pc.y - pa.y) -
+                   ((double)pb.y - pa.y) * ((double)pc.x - pa.x);
+        };
+        auto Equal = [&points](uint32_t a, uint32_t b) {
+            return points[a].x == points[b].x && points[a].y == points[b].y;
+        };
+
+        // is the point inside (or on the edge of) the counter-clockwise triangle.
+        auto InsideTriangle = [&](uint32_t p, uint32_t a, uint32_t b, uint32_t c) {
+            // a point that coincides with a corner (duplicate point) doesn't block the ear.
+            if (Equal(p, a) || Equal(p, b) || Equal(p, c))
+                return false;
+            return Cross(a, b, p) >= -epsilon &&
+                   Cross(b, c, p) >= -epsilon &&
+                   Cross(c, a, p) >= -epsilon;
+        };
+
+        while (polygon.size() > 3)
+        {
+            const auto size = polygon.size();
+            bool clipped = false;
+            for (size_t i=0; i<size; ++i)
+            {
+                const auto prev = polygon[(i + size - 1) % size];
+                const auto curr = polygon[i];
+                const auto next = polygon[(i + 1) % size];
+
+                const auto cross = Cross(prev, curr, next);
+                if (std::fabs(cross) <= epsilon)
+                {
+                    // collinear, no triangle but the vertex can go.
+                    polygon.erase(polygon.begin() + i);
+                    clipped = true;
+                    break;
+                }
+                // reflex vertex can't be an ear
+                if (cross < 0.0)
+                    continue;
+
+                bool is_ear = true;
+                for (const auto other : polygon)
+                {
+                    if (other == prev || other == curr || other == next)
+                        continue;
+                    if (InsideTriangle(other, prev, curr, next))
+                    {
+                        is_ear = false;
+                        break;
+                    }
+                }
+                if (!is_ear)
+                    continue;
+
+                indices.push_back(prev);
+                indices.push_back(curr);
+                indices.push_back(next);
+                polygon.erase(polygon.begin() + i);
+                clipped = true;
+                break;
+            }
+            // no ear found, polygon is degenerate or self intersecting.
+            if (!clipped)
+            {
+                indices.clear();
+                return false;
+            }
+        }
+
+        if (polygon.size() == 3 && Cross(polygon[0], polygon[1], polygon[2]) > epsilon)
+        {
+            indices.push_back(polygon[0]);
+            indices.push_back(polygon[1]);
+            indices.push_back(polygon[2]);
+        }
+        return !indices.empty();
     }
 
 } // namespace
