@@ -658,6 +658,9 @@ public:
     virtual void Update(float dt) {};
     // Returns true if the tool handled the key.
     virtual bool KeyPress(int key) { return false; }
+    // Get the position that the tool is currently working on (the vertex being moved or
+    // the point being placed) in the pixels of the main edit view. Used for the zoom view.
+    virtual std::optional<glm::vec2> GetZoomFocus(const ViewState& view) const { return std::nullopt; }
 
     // Helpers for the axonometric tile space tools.
     // Clamp a point to the tile box.
@@ -896,6 +899,12 @@ public:
     {
         return true;
     }
+    std::optional<glm::vec2> GetZoomFocus(const ViewState& view) const override
+    {
+        const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
+        const auto& vertex = builder->GetVertex(mVertexIndex);
+        return glm::vec2 { vertex.aPosition.x * view.width, -vertex.aPosition.y * view.height };
+    }
     void PrintHelp(std::vector<std::string>& msg) const override
     {
         msg.emplace_back("Drag to move vertex in the 2D render plane. Press 'Ctrl' to toggle grid snap.");
@@ -1127,6 +1136,12 @@ public:
             ToGfx(Project(projection, glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y,  0.0f })),
             ToGfx(Project(projection, glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y, -2.0f })),
             gfx::Color::Blue, 2.0f);
+    }
+    std::optional<glm::vec2> GetZoomFocus(const ViewState& view) const override
+    {
+        const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
+        const auto& vertex = builder->GetVertex(mVertexIndex);
+        return glm::vec2 { vertex.aPosition.x * view.width, -vertex.aPosition.y * view.height };
     }
     void PrintHelp(std::vector<std::string>& msg) const override
     {
@@ -1662,6 +1677,13 @@ public:
         DrawPoint(hover, gfx::Color::HotPink);
     }
 
+    std::optional<glm::vec2> GetZoomFocus(const ViewState& view) const override
+    {
+        if (!mHaveHover || !mState.axonometric_projection)
+            return std::nullopt;
+        // the position where the point would be set (with the snapping applied.)
+        return Project(mState.axonometric_projection.value(), SnapPoint(mCurrent, view));
+    }
     void PrintHelp(std::vector<std::string>& msg) const override
     {
         msg.emplace_back("Click to place a point on the XY plane. Press 'Shift' to adjust the height.");
@@ -2625,6 +2647,7 @@ void ShapeWidget::PaintScene(gfx::Painter& painter, double secs)
     poly->SetMeshType(gfx::PolygonMeshClass::MeshType::Simple2DRenderMesh);
 
     PaintEditScene(GetViewRect(ViewType::EditView), poly, device);
+    PaintZoomScene(GetZoomRenderRect(), device);
 
     if (mMessages.empty() && mMouseTool)
     {
@@ -3165,6 +3188,78 @@ void ShapeWidget::Paint3DAxonometricScene(const QRect& rect, const PolygonClassH
     }
 
     PaintViewRect(rect, "Axonometric 3D", device);
+}
+
+void ShapeWidget::PaintZoomScene(const QRect& rect, gfx::Device* device) const
+{
+    // the zoom view is shown when a tool is moving a vertex or setting a point.
+    if (!mMouseTool || mMainView != ViewType::EditView)
+        return;
+
+    const auto main_rect = GetMainRenderRect();
+    MouseTool::ViewState view;
+    view.width  = main_rect.width();
+    view.height = main_rect.height();
+    view.grid   = GetValue(mUI.cmbGrid);
+    view.snap_to_grid   = GetValue(mUI.chkSnapToGrid);
+    view.snap_to_vertex = GetValue(mUI.chkSnapToVertex);
+
+    const auto focus_value = mMouseTool->GetZoomFocus(view);
+    if (!focus_value)
+        return;
+    const auto focus = focus_value.value();
+
+    // how many times the edit view is magnified.
+    constexpr auto Zoom = 4.0f;
+
+    const auto size = static_cast<float>(rect.width());
+    const auto half = size * 0.5f;
+
+    gfx::Painter painter;
+    painter.SetDevice(device);
+    painter.SetViewport(rect.x(), rect.y(), rect.width(), rect.height());
+    painter.SetSurfaceSize(mUI.widget->width(), mUI.widget->height());
+    painter.SetPixelRatio({1.0f, 1.0f});
+    painter.SetProjectionMatrix(gfx::MakeOrthographicProjection(0, size, 0.0f, size, -1000.0f, 1000.0f));
+
+    {
+        gfx::Transform model;
+        model.Resize(size, size);
+        painter.Draw(gfx::Rectangle(), model, gfx::CreateMaterialFromColor(gfx::Color4f(gfx::Color::Black, 1.0f)));
+    }
+
+    // the tile material, the same that is in the edit view but magnified so that
+    // the focus point is in the center.
+    if (GetValue(mUI.chkShowBlueprint) && mBlueprint)
+    {
+        gfx::Transform model;
+        model.Resize(main_rect.width() * Zoom, main_rect.height() * Zoom);
+        model.MoveTo(half - focus.x * Zoom, half - focus.y * Zoom);
+        painter.Draw(gfx::Rectangle(), model, *mBlueprint);
+    }
+
+    // the precise position indicator. The crosshair lines and a box that is
+    // exactly one pixel of the edit view.
+    gfx::DebugDrawLine(painter, gfx::FPoint(0.0f, half), gfx::FPoint(size, half), gfx::Color::HotPink, 1.0f);
+    gfx::DebugDrawLine(painter, gfx::FPoint(half, 0.0f), gfx::FPoint(half, size), gfx::Color::HotPink, 1.0f);
+    {
+        gfx::Transform model;
+        model.Resize(Zoom, Zoom);
+        model.MoveTo(half - Zoom * 0.5f, half - Zoom * 0.5f);
+        painter.Draw(gfx::Rectangle(gfx::SimpleShapeStyle::Outline), model,
+                     gfx::CreateMaterialFromColor(gfx::Color::Yellow));
+    }
+
+    // the position in the normalized 2D tile coordinates.
+    gfx::FRect text;
+    text.Move(5.0f, size - 20.0f);
+    text.Resize(size - 5.0f, 15.0f);
+    gfx::DrawTextRect(painter,
+        base::FormatString("X=%1 Y=%2", focus.x / view.width, focus.y / view.height),
+        "app://fonts/OpenSans-Regular.ttf", 12, text, gfx::Color::White,
+        gfx::TextAlign::AlignLeft | gfx::TextAlign::AlignVCenter);
+
+    PaintViewRect(rect, base::FormatString("Zoom %1x", static_cast<int>(Zoom)), device);
 }
 
 void ShapeWidget::PaintViewRect(const QRect& rect, const app::AnyString& name, gfx::Device* device) const
@@ -4466,6 +4561,15 @@ QRect ShapeWidget::GetLitRenderRect() const
 QRect ShapeWidget::GetAxo3DRenderRect() const
 {
     QRect rect = GetLitRenderRect();
+    rect.translate(0, rect.height());
+    rect.translate(0, Margin);
+    return rect;
+}
+
+QRect ShapeWidget::GetZoomRenderRect() const
+{
+    // the third preview slot under the lit and 3D views.
+    QRect rect = GetAxo3DRenderRect();
     rect.translate(0, rect.height());
     rect.translate(0, Margin);
     return rect;

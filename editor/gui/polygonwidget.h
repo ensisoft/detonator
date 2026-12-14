@@ -107,6 +107,7 @@ namespace gui
         void PaintEditScene(const QRect& rect, const PolygonClassHandle& polygon, gfx::Device* device);
         void PaintLitAxonometricScene(const QRect& rect, const PolygonClassHandle& polygon, gfx::Device* device);
         void Paint3DAxonometricScene(const QRect& rect, const PolygonClassHandle& polygon, gfx::Device* device) const;
+        void PaintZoomScene(const QRect& rect, gfx::Device* device) const;
         void PaintViewRect(const QRect& rect, const app::AnyString& name, gfx::Device* device) const;
         void OnMousePress(QMouseEvent* mickey);
         void OnMouseRelease(QMouseEvent* mickey);
@@ -171,6 +172,7 @@ namespace gui
         QRect GetMainRenderRect() const;
         QRect GetLitRenderRect() const;
         QRect GetAxo3DRenderRect() const;
+        QRect GetZoomRenderRect() const;
         QRect GetViewRect(ViewType view) const;
 
         bool IsHovered(size_t index) const;
