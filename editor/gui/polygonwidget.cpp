@@ -100,6 +100,16 @@ bool IsPerceptualMeshType(gui::ShapeWidget::MeshType type)
            type == MeshType::Oblique60Deg2DRenderMesh;
 }
 
+// The icons for the "orient normal" menu items show the on-screen direction of the
+// vector in the axonometric (dimetric/isometric) views. Other mesh types don't have icons (yet).
+QIcon GetOrientNormalIcon(gui::ShapeWidget::MeshType type, const QString& axis)
+{
+    using MeshType = gui::ShapeWidget::MeshType;
+    if (type != MeshType::Dimetric2DRenderMesh && type != MeshType::Isometric2DRenderMesh)
+        return QIcon();
+    return QIcon(QString("icons:orient_normal_%1.png").arg(axis));
+}
+
 engine::GameView GetPerceptualGameView(gui::ShapeWidget::MeshType type)
 {
     using MeshType = gui::ShapeWidget::MeshType;
@@ -1981,12 +1991,12 @@ void ShapeWidget::on_tableView_customContextMenuRequested(const QPoint& point)
 
     if (IsPerceptualMeshType(mesh_type))
     {
-        auto* set_normal_positive_x = orient_normal.addAction("Orient normal to +X");
-        auto* set_normal_negative_x = orient_normal.addAction("Orient normal to -X");
-        auto* set_normal_positive_y = orient_normal.addAction("Orient normal to +Y");
-        auto* set_normal_negative_y = orient_normal.addAction("Orient normal to -Y");
-        auto* set_normal_positive_z = orient_normal.addAction("Orient normal to +Z");
-        auto* set_normal_negative_z = orient_normal.addAction("Orient normal to -Z");
+        auto* set_normal_positive_x = orient_normal.addAction(GetOrientNormalIcon(mesh_type, "pos_x"), "Orient normal to +X");
+        auto* set_normal_negative_x = orient_normal.addAction(GetOrientNormalIcon(mesh_type, "neg_x"), "Orient normal to -X");
+        auto* set_normal_positive_y = orient_normal.addAction(GetOrientNormalIcon(mesh_type, "pos_y"), "Orient normal to +Y");
+        auto* set_normal_negative_y = orient_normal.addAction(GetOrientNormalIcon(mesh_type, "neg_y"), "Orient normal to -Y");
+        auto* set_normal_positive_z = orient_normal.addAction(GetOrientNormalIcon(mesh_type, "pos_z"), "Orient normal to +Z");
+        auto* set_normal_negative_z = orient_normal.addAction(GetOrientNormalIcon(mesh_type, "neg_z"), "Orient normal to -Z");
         SetEnabled(set_normal_positive_x, have_vertex_selection);
         SetEnabled(set_normal_negative_x, have_vertex_selection);
         SetEnabled(set_normal_positive_y, have_vertex_selection);
@@ -2904,22 +2914,22 @@ void ShapeWidget::OnMouseRelease(QMouseEvent* mickey)
                     GfxMenu orient_surface_menu;
                     orient_surface_menu.SetEnabled(have_selected_surface);
                     orient_surface_menu.SetText("Orient Surface Normal");
-                    orient_surface_menu.AddAction("Orient normal to +X", [this]() {
+                    orient_surface_menu.AddAction("Orient normal to +X", GetOrientNormalIcon(mesh_type, "pos_x"), [this]() {
                         SetSelectedSurfaceNormal({1.0f, 0.0f, 0.0f});
                     })->setEnabled(have_selected_surface);
-                    orient_surface_menu.AddAction("Orient normal to -X", [this]() {
+                    orient_surface_menu.AddAction("Orient normal to -X", GetOrientNormalIcon(mesh_type, "neg_x"), [this]() {
                         SetSelectedSurfaceNormal({-1.0f, 0.0f, 0.0f});
                     })->setEnabled(have_selected_surface);
-                    orient_surface_menu.AddAction("Orient normal to +Y", [this]() {
+                    orient_surface_menu.AddAction("Orient normal to +Y", GetOrientNormalIcon(mesh_type, "pos_y"), [this]() {
                         SetSelectedSurfaceNormal({0.0f, 1.0f, 0.0f});
                     })->setEnabled(have_selected_surface);
-                    orient_surface_menu.AddAction("Orient normal to -Y", [this]() {
+                    orient_surface_menu.AddAction("Orient normal to -Y", GetOrientNormalIcon(mesh_type, "neg_y"), [this]() {
                         SetSelectedSurfaceNormal({0.0f, -1.0f, 0.0f});
                     })->setEnabled(have_selected_surface);
-                    orient_surface_menu.AddAction("Orient normal to +Z", [this]() {
+                    orient_surface_menu.AddAction("Orient normal to +Z", GetOrientNormalIcon(mesh_type, "pos_z"), [this]() {
                         SetSelectedSurfaceNormal({0.0f, 0.0f, -1.0f});
                     })->setEnabled(have_selected_surface);
-                    orient_surface_menu.AddAction("Orient normal to -Z", [this]() {
+                    orient_surface_menu.AddAction("Orient normal to -Z", GetOrientNormalIcon(mesh_type, "neg_z"), [this]() {
                         SetSelectedSurfaceNormal({0.0f, 0.0f, 1.0f});
                     })->setEnabled(have_selected_surface);
                     menu.AddSubMenu(std::move(orient_surface_menu));
@@ -2961,22 +2971,22 @@ void ShapeWidget::OnMouseRelease(QMouseEvent* mickey)
                     GfxMenu orient_vertex_menu;
                     orient_vertex_menu.SetEnabled(have_selected_vertex);
                     orient_vertex_menu.SetText("Orient Vertex Normal");
-                    orient_vertex_menu.AddAction("Orient normal to +X", [this]() {
+                    orient_vertex_menu.AddAction("Orient normal to +X", GetOrientNormalIcon(mesh_type, "pos_x"), [this]() {
                         SetSelectedVertexNormal({1.0f, 0.0f, 0.0f});
                     })->setEnabled(have_selected_vertex);
-                    orient_vertex_menu.AddAction("Orient normal to -X", [this]() {
+                    orient_vertex_menu.AddAction("Orient normal to -X", GetOrientNormalIcon(mesh_type, "neg_x"), [this]() {
                         SetSelectedVertexNormal({-1.0f, 0.0f, 0.0f});
                     })->setEnabled(have_selected_vertex);
-                    orient_vertex_menu.AddAction("Orient normal to +Y", [this]() {
+                    orient_vertex_menu.AddAction("Orient normal to +Y", GetOrientNormalIcon(mesh_type, "pos_y"), [this]() {
                         SetSelectedVertexNormal({0.0f, 1.0f, 0.0f});
                     })->setEnabled(have_selected_vertex);
-                    orient_vertex_menu.AddAction("Orient normal to -Y", [this]() {
+                    orient_vertex_menu.AddAction("Orient normal to -Y", GetOrientNormalIcon(mesh_type, "neg_y"), [this]() {
                         SetSelectedVertexNormal({0.0f, -1.0f, 0.0f});
                     })->setEnabled(have_selected_vertex);
-                    orient_vertex_menu.AddAction("Orient normal to +Z", [this]() {
+                    orient_vertex_menu.AddAction("Orient normal to +Z", GetOrientNormalIcon(mesh_type, "pos_z"), [this]() {
                         SetSelectedVertexNormal({0.0f, 0.0f, -1.0f});
                     })->setEnabled(have_selected_vertex);
-                    orient_vertex_menu.AddAction("Orient normal to -Z", [this]() {
+                    orient_vertex_menu.AddAction("Orient normal to -Z", GetOrientNormalIcon(mesh_type, "neg_z"), [this]() {
                         SetSelectedVertexNormal({0.0f, 0.0f, 1.0f});
                     })->setEnabled(have_selected_vertex);
                     menu.AddSubMenu(std::move(orient_vertex_menu));

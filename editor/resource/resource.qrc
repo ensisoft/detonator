@@ -58,6 +58,12 @@
     <file>16x16_ico_png/app_close_window.png</file>
     <file>16x16_ico_png/material.png</file>
     <file>16x16_ico_png/material_go.png</file>
+    <file>16x16_ico_png/orient_normal_pos_x.png</file>
+    <file>16x16_ico_png/orient_normal_neg_x.png</file>
+    <file>16x16_ico_png/orient_normal_pos_y.png</file>
+    <file>16x16_ico_png/orient_normal_neg_y.png</file>
+    <file>16x16_ico_png/orient_normal_pos_z.png</file>
+    <file>16x16_ico_png/orient_normal_neg_z.png</file>
     <file>16x16_ico_png/zoom_in.png</file>
     <file>16x16_ico_png/zoom_out.png</file>
     <file>16x16_ico_png/refresh.png</file>
