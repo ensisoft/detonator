@@ -240,6 +240,11 @@ namespace game {
         return false;
     }
 
+    inline bool IsAxonometricProjection(RenderView view) noexcept
+    {
+        return view == RenderView::Dimetric || view == RenderView::Isometric;
+    }
+
     inline bool IsObliqueProjection(SceneProjection p) noexcept
     {
         return p == SceneProjection::Oblique60;

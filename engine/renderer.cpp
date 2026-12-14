@@ -2316,6 +2316,10 @@ void Renderer::PrepareMapRenderLayerBillboardDrawPackets(const game::Tilemap& ma
     {
         for (unsigned col=tile_col; col<max_col; ++col)
         {
+            const auto tile_xpos = static_cast<float>(col);
+            const auto tile_ypos = static_cast<float>(row);
+            const auto tile_zpos = static_cast<float>(klass.GetDepth());
+
             // the tiles index value is an index into the tile map
             // sprite palette.
             const auto& tile = ptr->GetTile(row, col);
@@ -2327,35 +2331,63 @@ void Renderer::PrepareMapRenderLayerBillboardDrawPackets(const game::Tilemap& ma
             if (palette_index == LayerTraits::MaxPaletteIndex)
                 continue;
 
-            gfx::TileBillboard::Tile billboard;
-            billboard.pos.x  = static_cast<float>(col);
-            billboard.pos.y  = static_cast<float>(row);
-            billboard.pos.z  = static_cast<float>(klass.GetDepth());
-            billboard.data.x = static_cast<float>(klass.GetPaletteMaterialTileIndex(palette_index));
-            billboard.data.y = detail::GetTileDataFloat(tile);
-
-            auto tiles = std::make_unique<gfx::TileBillboard>();
-            tiles->SetTileWorldSize(layer_tile_size);
-            tiles->SetTileRenderWidth(tile_width_render_units);
-            tiles->SetTileRenderHeight(tile_height_render_units);
-            tiles->SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
-            tiles->SetProjection(tile_batch_projection);
-            tiles->AddTile(billboard);
-
             DrawPacket packet;
             packet.source       = DrawPacket::Source::Map;
             packet.domain       = DrawPacket::Domain::Scene;
             packet.projection   = DrawPacket::Projection::Orthographic;
             packet.pass         = DrawPacket::RenderPass::DrawColor;
-            packet.drawable     = std::move(tiles);
             packet.material     = GetTileMaterial(map, layer_index, palette_index);
             packet.transform    = from_map_to_scene;
             packet.map_row      = row;
             packet.map_col      = col;
+            packet.map_depth    = klass.GetDepth();
             packet.map_layer    = klass.GetLayer();
             packet.render_layer = map.GetRenderLayer();
             packet.packet_index = 0;
             packet.map_occlusion_sort_key = static_cast<uint8_t>(klass.GetPaletteOcclusion(palette_index));
+
+            if (auto tile_shape = GetTileDrawable(map, layer_index, palette_index))
+            {
+                // The palette entry has a user selected (perceptual 3D) shape for the
+                // tile instead of the built-in tile billboard. The shape is a regular
+                // drawable so that it goes through the normal draw path which makes it
+                // possible to do proper light computations on the tile.
+                gfx::Transform transform;
+                if (IsAxonometricProjection(map_view))
+                {
+                    transform.Push(CreateModelMatrix(GameView::AxisAligned));
+                    transform.Push(CreateModelMatrix(map_view));
+                }
+                transform.Push();
+                    transform.Resize(layer_tile_size);
+                    transform.MoveTo(layer_tile_size * glm::vec3(tile_xpos, tile_ypos, tile_zpos));
+
+                gfx::PolygonMeshInstance::Perceptual3DGeometry perceptual_geometry;
+                perceptual_geometry.axonometric_model_view = glm::mat4(1.0f);
+                perceptual_geometry.enable_perceptual_3D_override = true;
+
+                packet.draw_call = tile_shape->CreatePerceptualDraw(perceptual_geometry);
+                packet.drawable  = tile_shape;
+                packet.transform = transform;
+            }
+            else
+            {
+                gfx::TileBillboard::Tile billboard;
+                billboard.pos.x  = tile_xpos;
+                billboard.pos.y  = tile_ypos;
+                billboard.pos.z  = tile_zpos;
+                billboard.data.x = static_cast<float>(klass.GetPaletteMaterialTileIndex(palette_index));
+                billboard.data.y = detail::GetTileDataFloat(tile);
+
+                auto tiles = std::make_unique<gfx::TileBillboard>();
+                tiles->SetTileWorldSize(layer_tile_size);
+                tiles->SetTileRenderWidth(tile_width_render_units);
+                tiles->SetTileRenderHeight(tile_height_render_units);
+                tiles->SetTileShape(gfx::TileBillboard::TileGeometry::Automatic);
+                tiles->SetProjection(tile_batch_projection);
+                tiles->AddTile(billboard);
+                packet.drawable = std::move(tiles);
+            }
             packets.push_back(std::move(packet));
         }
     }
@@ -2630,7 +2662,7 @@ void Renderer::ComputeTileCoordinates(const game::Tilemap& map,
 }
 
 
-std::shared_ptr<const gfx::Material> Renderer::GetTileMaterial(const game::Tilemap& map, std::uint16_t layer_index, std::uint16_t material_index)
+std::shared_ptr<const gfx::Material> Renderer::GetTileMaterial(const game::Tilemap& map, std::uint16_t layer_index, std::uint16_t palette_index)
 {
     // find the material ID for this index from the layer.
     const auto& layer = map.GetLayer(layer_index);
@@ -2667,12 +2699,12 @@ std::shared_ptr<const gfx::Material> Renderer::GetTileMaterial(const game::Tilem
     auto& layer_palette = mMultiMaterialTilemapLayerPalette[layer_index];
 
     // allocate new tile map material node.
-    if (material_index >= layer_palette.size())
-        layer_palette.resize(material_index + 1);
+    if (palette_index >= layer_palette.size())
+        layer_palette.resize(palette_index + 1);
 
-    auto& layer_material_node = layer_palette[material_index];
+    auto& layer_material_node = layer_palette[palette_index];
 
-    const auto& material = layer.GetPaletteMaterialId(material_index);
+    const auto& material = layer.GetPaletteMaterialId(palette_index);
 
     // create the material instances if the material Id has changed.
     if (layer_material_node.material_id != material)
@@ -2681,7 +2713,7 @@ std::shared_ptr<const gfx::Material> Renderer::GetTileMaterial(const game::Tilem
         layer_material_node.material.reset();
         if (layer_material_node.material_id.empty())
         {
-            GFX_PAINT_WARN("Tilemap layer has no material ID set for material palette index. [layer='%1', index=%2]", layer.GetClassName(), material_index);
+            GFX_PAINT_WARN("Tilemap layer has no material ID set for material palette index. [layer='%1', index=%2]", layer.GetClassName(), palette_index);
             return nullptr;
         }
         auto klass = mClassLib->FindMaterialClassById(material);
@@ -2729,6 +2761,59 @@ std::shared_ptr<const gfx::TilePalette> Renderer::GetPackedTileLayerPalette(cons
     }
     palette->SetContentHash(hash);
     return palette;
+}
+
+std::shared_ptr<const gfx::PolygonMeshInstance> Renderer::GetTileDrawable(const game::Tilemap& map, std::uint16_t layer_index, std::uint16_t palette_index)
+{
+    const auto& layer = map.GetLayer(layer_index);
+    // user selected tile shapes are only supported by the multi material palette
+    // type. The tilemap (packed) palette renders with a tile batch.
+    if (layer.GetPaletteType() != game::TilemapLayer::PaletteType::MultiMaterial)
+        return nullptr;
+
+    const auto drawable = layer.GetClass().GetPaletteDrawableId(palette_index);
+    if (drawable.empty())
+        return nullptr;
+
+    // create new layer palette for the material instances if needed.
+    if (layer_index >= mMultiMaterialTilemapLayerPalette.size())
+        mMultiMaterialTilemapLayerPalette.resize(layer_index+1);
+
+    auto& layer_palette = mMultiMaterialTilemapLayerPalette[layer_index];
+
+    // allocate new tile map material node.
+    if (palette_index >= layer_palette.size())
+        layer_palette.resize(palette_index + 1);
+
+    auto& layer_material_node = layer_palette[palette_index];
+
+    if (layer_material_node.drawable_id != drawable)
+    {
+        layer_material_node.drawable_id = drawable;
+        layer_material_node.drawable.reset();
+
+        auto klass = mClassLib->FindDrawableClassById(drawable);
+        if (!klass)
+        {
+            WARN("No such tilemap layer drawable class found. [layer='%1', drawable='%2']", layer.GetClassName(), drawable);
+            return nullptr;
+        }
+
+        if (klass->GetType() != gfx::Drawable::Type::Polygon)
+        {
+            WARN("Tilemap drawable is not an isometric polygon shape. [layer='%1', drawable='%2']", layer.GetClassName(), drawable);
+            return nullptr;
+        }
+
+        if (!klass->IsPerceptual3D())
+        {
+            WARN("Tilemap drawable is not a perceptual 3D axonometric shape. [layer='%1', drawable='%2']", layer.GetClassName(), drawable);
+            return nullptr;
+        }
+        layer_material_node.drawable = std::make_shared<gfx::PolygonMeshInstance>(
+            std::static_pointer_cast<const gfx::PolygonMeshClass>(klass));
+    }
+    return layer_material_node.drawable;
 }
 
 } // namespace

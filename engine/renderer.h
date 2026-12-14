@@ -361,7 +361,14 @@ namespace engine
 
         std::shared_ptr<const gfx::Material> GetTileMaterial(const game::Tilemap& map,
                                                              std::uint16_t layer_index,
-                                                             std::uint16_t material_index);
+                                                             std::uint16_t palette_index);
+
+        // Get the (perceptual 3D) polygon mesh instance that the layer palette entry
+        // uses as the tile shape instead of the built-in tile billboard. Returns
+        // nullptr when the palette entry doesn't have a (valid) shape.
+        std::shared_ptr<const gfx::PolygonMeshInstance> GetTileDrawable(const game::Tilemap& map,
+                                                             std::uint16_t layer_index,
+                                                             std::uint16_t palette_index);
 
         std::shared_ptr<const gfx::TilePalette> GetPackedTileLayerPalette(const game::TilemapLayer& layer);
     private:
@@ -393,6 +400,8 @@ namespace engine
         struct MultiMaterialTilemapLayerPaletteEntry {
             std::string material_id;
             std::shared_ptr<gfx::Material> material;
+            std::string drawable_id;
+            std::shared_ptr<gfx::PolygonMeshInstance> drawable;
         };
         using MultiMaterialTilemapLayerPalette = std::vector<MultiMaterialTilemapLayerPaletteEntry>;
 

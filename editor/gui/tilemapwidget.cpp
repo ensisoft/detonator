@@ -3668,7 +3668,31 @@ void TilemapWidget::PaintScene(gfx::Painter& painter, double sec)
                 // for all tiles) which can't be inspected per tile.
                 const auto* tile_batch = dynamic_cast<const gfx::TileBillboard*>(packet.drawable.get());
                 if (!tile_batch)
+                {
+                    // palette entries can use a tile shape (polygon mesh) instead of a tile
+                    // billboard. These have one packet per tile and the tile position
+                    // is available in the packet.
+                    if (packet.source == engine::DrawPacket::Source::Map &&
+                        packet.domain == engine::DrawPacket::Domain::Scene &&
+                        dynamic_cast<const gfx::PolygonMeshInstance*>(packet.drawable.get()) &&
+                        packet.map_layer == mState.map->FindLayerIndex(mLayer))
+                    {
+                        TileSelection selected_by_tool;
+                        if (const auto* select_tool = dynamic_cast<const TileSelectTool*>(mCurrentTool))
+                            selected_by_tool = select_tool->GetSelection();
+
+                        if (selection.IsSelected(packet.map_col, packet.map_row) ||
+                            (selected_by_tool.GetResolution() == selection.GetResolution() &&
+                             selected_by_tool.IsSelected(packet.map_col, packet.map_row)))
+                        {
+                            auto material = packet.material->Clone();
+                            material->SetUniform<gfx::kBaseColor>(packet.map_depth == mLayer->GetDepth()
+                                ? gfx::Color::HotPink : gfx::Color::LightGray);
+                            packet.material = std::move(material);
+                        }
+                    }
                     return true;
+                }
 
                 const auto layer_index = mState.map->FindLayerIndex(mLayer);
 
