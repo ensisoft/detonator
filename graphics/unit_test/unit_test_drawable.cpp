@@ -2360,6 +2360,42 @@ void unit_test_polygon_simple_shard_mesh()
     }
 }
 
+void unit_test_triangle_iterator()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // a fan with 2 triangles (first) and a triangle list with one triangle (second)
+    gfx::Vertex2D verts[7];
+    std::vector<gfx::DrawCommand> commands;
+    {
+        gfx::DrawCommand fan;
+        fan.type = gfx::DrawType::TriangleFan;
+        fan.offset = 0;
+        fan.count = 4;
+        gfx::DrawCommand list;
+        list.type = gfx::DrawType::Triangles;
+        list.offset = 4;
+        list.count = 3;
+        commands = {fan, list};
+    }
+    const gfx::VertexStream stream(gfx::GetVertexLayout<gfx::Vertex2D>(), verts, 7);
+
+    const gfx::TriangleIterator first(commands[0], stream, 0);
+    TEST_REQUIRE(first.GetCount() == 2);
+    TEST_REQUIRE(first.GetTriangle(0).i0 == 0);
+    TEST_REQUIRE(first.GetTriangle(1).i2 == 3);
+
+    const gfx::TriangleIterator second(commands[1], stream, 1);
+    TEST_REQUIRE(second.GetCount() == 1);
+    TEST_REQUIRE(second.GetTriangle(0).cmd_index == 1);
+    TEST_REQUIRE(second.GetTriangle(0).i0 == 4);
+    TEST_REQUIRE(second.GetTriangle(0).i2 == 6);
+
+    // same as the all commands iterator
+    const gfx::TriangleIterator all(commands, stream);
+    TEST_REQUIRE(all.GetCount() == first.GetCount() + second.GetCount());
+}
+
 void unit_test_shader_id()
 {
     TEST_CASE(test::Type::Feature)
@@ -2764,6 +2800,7 @@ int test_main(int argc, char* argv[])
     unit_test_simple_shape_mesh();
     unit_test_polygon_simple_render_mesh();
     unit_test_polygon_simple_shard_mesh();
+    unit_test_triangle_iterator();
     unit_test_shader_id();
     return 0;
 }

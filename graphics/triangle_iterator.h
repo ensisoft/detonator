@@ -69,6 +69,30 @@ namespace gfx
             }
         }
 
+        // Break down a single draw command into triangles. The cmd_index is
+        // stored into the triangles as is, it's only a label for the caller.
+        TriangleIterator(const DrawCommand& cmd,
+                         const VertexStream& vertices,
+                         uint32_t cmd_index = 0)
+        {
+            const auto vertex_count = vertices.GetCount();
+            const auto primitive_count = cmd.count == std::numeric_limits<uint32_t>::max() ? vertex_count : cmd.count;
+            if (!ValidateCommand(cmd, primitive_count))
+                return;
+            CreateTriangles(cmd, cmd_index, primitive_count, nullptr);
+        }
+        TriangleIterator(const DrawCommand& cmd,
+                         const VertexStream& vertices,
+                         const IndexStream& indices,
+                         uint32_t cmd_index = 0)
+        {
+            const auto index_count = indices.GetCount();
+            const auto primitive_count = cmd.count == std::numeric_limits<uint32_t>::max() ? index_count : cmd.count;
+            if (!ValidateCommand(cmd, primitive_count))
+                return;
+            CreateTriangles(cmd, cmd_index, primitive_count, &indices);
+        }
+
         auto GetCount() const noexcept
         {
             return mTriangles.size();
