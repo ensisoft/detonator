@@ -187,7 +187,7 @@ void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans, const glm::v
     trans.Push();
         trans.Scale(100.0f, 5.0f);
         trans.Translate(0.0f, -2.5f);
-        painter.Draw(gfx::Arrow(), trans, gfx::CreateMaterialFromColor(gfx::Color::Green));
+        painter.Draw(gfx::Arrow(), trans, gfx::CreateMaterialFromColor(gfx::Color::Red));
     trans.Pop();
 
     // draw the Y vector
@@ -196,7 +196,7 @@ void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans, const glm::v
         trans.Translate(-50.0f, -2.5f);
         trans.RotateAroundZ(math::Pi * 0.5f);
         trans.Translate(0.0f, 50.0f);
-        painter.Draw(gfx::Arrow(), trans, gfx::CreateMaterialFromColor(gfx::Color::Red));
+        painter.Draw(gfx::Arrow(), trans, gfx::CreateMaterialFromColor(gfx::Color::Green));
     trans.Pop();
 
     trans.Push();
@@ -210,8 +210,8 @@ void DrawBasisVectors(gfx::Painter& painter, gfx::Transform& trans, const glm::v
 
 void DrawBasisVectors(gfx::Transform& model, std::vector<engine::DrawPacket>& packets, const glm::vec2& zoom)
 {
-    static auto green = std::make_shared<gfx::MaterialInstance>(gfx::CreateMaterialClassFromColor(gfx::Color::Green));
     static auto red   = std::make_shared<gfx::MaterialInstance>(gfx::CreateMaterialClassFromColor(gfx::Color::Red));
+    static auto green = std::make_shared<gfx::MaterialInstance>(gfx::CreateMaterialClassFromColor(gfx::Color::Green));
     static auto arrow = std::make_shared<gfx::Arrow>();
 
     const auto xvector = glm::length(model * glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
@@ -228,7 +228,7 @@ void DrawBasisVectors(gfx::Transform& model, std::vector<engine::DrawPacket>& pa
             engine::DrawPacket packet;
             packet.domain       = engine::DrawPacket::Domain::Editor;
             packet.transform    = model;
-            packet.material     = green;
+            packet.material     = red;
             packet.drawable     = arrow;
             packet.render_layer = 0;
             packet.packet_index = 0;
@@ -246,7 +246,7 @@ void DrawBasisVectors(gfx::Transform& model, std::vector<engine::DrawPacket>& pa
             engine::DrawPacket packet;
             packet.domain = engine::DrawPacket::Domain::Editor;
             packet.transform    = model;
-            packet.material     = red;
+            packet.material     = green;
             packet.drawable     = arrow;
             packet.render_layer = 0;
             packet.packet_index = 0;

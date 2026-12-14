@@ -691,9 +691,9 @@ public:
     {
         const auto& data = mState.axonometric_light_pixel_data.value();
         gfx::DebugDrawLine(painter, data.tile_point_top_pixel_position,
-            data.tile_point_right_pixel_position, gfx::Color::Green, 2.0f);
+            data.tile_point_right_pixel_position, gfx::Color::Red, 2.0f);
         gfx::DebugDrawLine(painter, data.tile_point_top_pixel_position,
-            data.tile_point_left_pixel_position, gfx::Color::Red, 2.0f);
+            data.tile_point_left_pixel_position, gfx::Color::Green, 2.0f);
     }
     void PrintHelp(std::vector<std::string>& msg) const override
     {
@@ -2258,7 +2258,7 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
             tile.Push();
                 tile.RotateAroundX(gfx::FDegrees(-90.0f));
 
-            checkerboard.SetUniform("kBaseColor", gfx::Color::Green);
+            checkerboard.SetUniform("kBaseColor", gfx::Color::Red);
             tile_painter.Draw(gfx::Rectangle(), tile, checkerboard, gfx::Painter::Culling::None);
         }
 
@@ -2271,7 +2271,7 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
             tile.Push();
                 tile.RotateAroundY(gfx::FDegrees(90.0f));
 
-            checkerboard.SetUniform("kBaseColor", gfx::Color::Red);
+            checkerboard.SetUniform("kBaseColor", gfx::Color::Green);
             tile_painter.Draw(gfx::Rectangle(), tile, checkerboard, gfx::Painter::Culling::None);
         }
 
