@@ -479,6 +479,19 @@ void unit_test_triangle_algo()
         // TEST_REQUIRE(stream.GetVertex<gfx::Vertex2D>(4)->aPosition == verts[4].aPosition);
         // TEST_REQUIRE(stream.GetVertex<gfx::Vertex2D>(5)->aPosition == verts[5].aPosition);
     }
+
+    {
+        // normal, follows the winding
+        const auto n = gfx::ComputeNormal(gfx::ToVec(0.0f, 0.0f, 0.0f), gfx::ToVec(2.0f, 0.0f, 0.0f), gfx::ToVec(0.0f, 3.0f, 0.0f));
+        TEST_REQUIRE(math::equals(n.x, 0.0f));
+        TEST_REQUIRE(math::equals(n.y, 0.0f));
+        TEST_REQUIRE(math::equals(n.z, 1.0f));
+        const auto flipped = gfx::ComputeNormal(gfx::ToVec(0.0f, 0.0f, 0.0f), gfx::ToVec(0.0f, 3.0f, 0.0f), gfx::ToVec(2.0f, 0.0f, 0.0f));
+        TEST_REQUIRE(math::equals(flipped.z, -1.0f));
+        // degenerate
+        const auto zero = gfx::ComputeNormal(gfx::ToVec(0.0f, 0.0f, 0.0f), gfx::ToVec(1.0f, 0.0f, 0.0f), gfx::ToVec(2.0f, 0.0f, 0.0f));
+        TEST_REQUIRE(zero == glm::vec3(0.0f));
+    }
 }
 
 void unit_test_tangent_algo()

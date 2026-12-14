@@ -82,6 +82,19 @@ void* InterpolateVertex(const void* v0_ptr, const void* v1_ptr, const VertexLayo
     return vertex;
 }
 
+glm::vec3 ComputeNormal(const Vec3& vertex_pos0, const Vec3& vertex_pos1, const Vec3& vertex_pos2)
+{
+    const auto p0 = ToVec(vertex_pos0);
+    const auto p1 = ToVec(vertex_pos1);
+    const auto p2 = ToVec(vertex_pos2);
+
+    const auto normal = glm::cross(p1 - p0, p2 - p0);
+    const auto length = glm::length(normal);
+    if (length < 1e-8f)
+        return glm::vec3 {0.0f, 0.0f, 0.0f};
+    return normal / length;
+}
+
 std::tuple<glm::vec3, glm::vec3> ComputeTangent(
         const Vec3& vertex_pos0, const Vec3& vertex_pos1, const Vec3& vertex_pos2,
         const Vec2& vertex_uv0,  const Vec2& vertex_uv1,  const Vec2& vertex_uv2)

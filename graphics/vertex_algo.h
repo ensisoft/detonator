@@ -43,6 +43,12 @@ namespace gfx
         const Vec3& vertex_pos0, const Vec3& vertex_pos1, const Vec3& vertex_pos2,
         const Vec2& vertex_uv0,  const Vec2& vertex_uv1,  const Vec2& vertex_uv2);
 
+    // Compute the (normalized) surface normal of a triangle from the triangle corner
+    // positions. The normal is the cross product of the edges (p1-p0) x (p2-p0) so
+    // the direction depends on the winding order of the corners. Returns a zero vector
+    // for a degenerate triangle (collinear or coincident corners).
+    glm::vec3 ComputeNormal(const Vec3& vertex_pos0, const Vec3& vertex_pos1, const Vec3& vertex_pos2);
+
     void SubdivideTriangle(const void* v0_ptr, const void* v1_ptr, const void* v2_ptr,
         const VertexLayout& layout, VertexBuffer& buffer, VertexBuffer& temp,
         TessellationAlgo algo, unsigned sub_div, unsigned sub_div_count, bool discard_skinny_slivers = true);
