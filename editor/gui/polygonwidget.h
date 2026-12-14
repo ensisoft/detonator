@@ -156,6 +156,8 @@ namespace gui
         void CreateMeshBuilder();
         void SetSelectedVertexNormal(const glm::vec3& normal);
         void SetSelectedSurfaceNormal(const glm::vec3& normal);
+        void ComputeSelectedSurfaceNormal();
+        void FlipSelectedSurfaceNormal();
         void ConfigureTilePainter(gfx::Painter& painter) const;
 
         enum class ViewType {

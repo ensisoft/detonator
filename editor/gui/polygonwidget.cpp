@@ -1172,6 +1172,26 @@ public:
     {
         auto vertices = MakeVerts2D<VertexType>(mPoints, view.width, view.height);
 
+        // the points that were snapped to an existing vertex are exactly on
+        // top of that vertex. Copy the data from the vertex so that this holds
+        // true also for the 3D data (when it exists) and not just for the 2D position.
+        for (size_t i=0; i<vertices.size(); ++i)
+        {
+            if (!mSnapSources[i].has_value())
+                continue;
+            const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
+            const auto& other = builder->GetVertex(mSnapSources[i].value());
+            auto& vertex = vertices[i];
+            vertex.aPosition = other.aPosition;
+            vertex.aTexCoord.x =  vertex.aPosition.x;
+            vertex.aTexCoord.y = -vertex.aPosition.y;
+            if constexpr (std::is_same<VertexType, gfx::Perceptual3DVertex>::value)
+            {
+                vertex.aLocalOffset = other.aLocalOffset;
+            }
+        }
+        mSnapSources.clear();
+
         if constexpr (std::is_same<VertexType, gfx::ShardVertex2D>::value)
         {
             const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
@@ -1218,41 +1238,44 @@ public:
         if (shift)
             snap_to_vertex = !snap_to_vertex;
 
+        // the point to add and the existing vertex (if any) that the point snapped to.
+        QPoint point = pos;
+        std::optional<size_t> snap_source;
+
         if (snap_to_grid && snap_to_vertex)
         {
             const auto grid_snap_point = SnapToGrid(pos, view);
-            const auto vertex_snap_point = SnapToVertex(pos, view);
-            if (grid_snap_point && vertex_snap_point)
+            const auto vertex_snap = FindVertexSnap(pos, view);
+            if (grid_snap_point && vertex_snap)
             {
-                mPoints.push_back(ClosestPoint(pos, grid_snap_point.value(), vertex_snap_point.value()));
+                point = ClosestPoint(pos, grid_snap_point.value(), vertex_snap->point);
+                if (point == vertex_snap->point)
+                    snap_source = vertex_snap->index;
             }
             else if (grid_snap_point)
             {
-                mPoints.push_back(grid_snap_point.value());
+                point = grid_snap_point.value();
             }
-            else if (vertex_snap_point)
+            else if (vertex_snap)
             {
-                mPoints.push_back(vertex_snap_point.value());
-            }
-            else
-            {
-                mPoints.push_back(pos);
+                point = vertex_snap->point;
+                snap_source = vertex_snap->index;
             }
         }
         else if (snap_to_grid)
         {
-            const auto snap_point = SnapToGrid(pos, view);
-            mPoints.push_back(snap_point.value_or(pos));
+            point = SnapToGrid(pos, view).value_or(pos);
         }
         else if (snap_to_vertex)
         {
-            const auto& snap_point = SnapToVertex(pos, view);
-            mPoints.push_back(snap_point.value_or(pos));
+            if (const auto vertex_snap = FindVertexSnap(pos, view))
+            {
+                point = vertex_snap->point;
+                snap_source = vertex_snap->index;
+            }
         }
-        else
-        {
-            mPoints.push_back(pos);
-        }
+        mPoints.push_back(point);
+        mSnapSources.push_back(snap_source);
 
         return false;
     }
@@ -1321,7 +1344,13 @@ private:
 
         return std::nullopt;
     }
-    std::optional<QPoint> SnapToVertex(const QPoint& pos, const ViewState& view) const
+    struct VertexSnap {
+        // the snap point in pixels
+        QPoint point;
+        // index of the existing vertex that the point snapped to.
+        size_t index = 0;
+    };
+    std::optional<VertexSnap> FindVertexSnap(const QPoint& pos, const ViewState& view) const
     {
         const auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
         const auto vertex_count = builder->GetVertexCount();
@@ -1351,7 +1380,7 @@ private:
         const auto& vertex = builder->GetVertex(index);
         const auto xpos = vertex.aPosition.x * view.width;
         const auto ypos = vertex.aPosition.y * view.height * -1.0f;
-        return QPoint(xpos, ypos);
+        return VertexSnap { QPoint(xpos, ypos), index };
     }
 
     gfx::Geometry::DrawType GetTriangleMode() const
@@ -1366,6 +1395,8 @@ private:
     const TriangleMode mMode;
     ShapeWidget::State& mState;
     std::vector<QPoint> mPoints;
+    // for each point the existing vertex that the point was snapped to (if any)
+    std::vector<std::optional<size_t>> mSnapSources;
     QPoint mCurrentPoint;
 };
 
@@ -2373,8 +2404,12 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
         }
     }
 
+    // when mapping a vertex to the perceptual 3D space only the vertex indicator
+    // and the tool are drawn to keep the view uncluttered. The surfaces are skipped.
+    const auto mapping_vertex = dynamic_cast<const MapAxonometric25DVertexTool<gfx::Perceptual3DVertex>*>(mMouseTool.get()) != nullptr;
+
     // draw the polygon we're working on
-    if (GetValue(mUI.chkShowSurfaces) && mMainView == ViewType::EditView)
+    if (GetValue(mUI.chkShowSurfaces) && mMainView == ViewType::EditView && !mapping_vertex)
     {
         const auto alpha = 0.87f * mState.vertex_alpha;
         static gfx::MaterialClass color(gfx::MaterialClass::Type::Color);
@@ -2934,6 +2969,14 @@ void ShapeWidget::OnMouseRelease(QMouseEvent* mickey)
                     })->setEnabled(have_selected_surface);
                     menu.AddSubMenu(std::move(orient_surface_menu));
 
+                    menu.AddAction("Compute Surface Normal", [this]() {
+                        ComputeSelectedSurfaceNormal();
+                    });
+
+                    menu.AddAction("Flip Surface Normal", [this]() {
+                        FlipSelectedSurfaceNormal();
+                    });
+
                 } // axonometric mesh
 
                 menu.AddAction("Lock Surface Vertices", [this]() {
@@ -3175,9 +3218,22 @@ bool ShapeWidget::OnKeyPressEvent(QKeyEvent* key)
     }
     else if (key->key() == Qt::Key_Delete)
     {
+        // deleting vertices or surfaces while a tool is active could pull the
+        // geometry from under the tool.
+        if (mMouseTool)
+            return true;
+
         if (mSelectedVertex < mState.builder->GetVertexCount())
         {
             mState.table->EraseVertex(mSelectedVertex);
+            mSelectedVertex = InvalidIndex;
+            ClearSelection(mUI.tableView);
+        }
+        else if (mSelectedCommand < mState.builder->GetCommandCount())
+        {
+            // delete the selected surface and its vertices.
+            mState.table->EraseSurface(mSelectedCommand);
+            mSelectedCommand = InvalidIndex;
             mSelectedVertex = InvalidIndex;
             ClearSelection(mUI.tableView);
         }
@@ -3299,7 +3355,10 @@ void ShapeWidget::PaintVertices25D(gfx::Painter& painter) const
     const auto& rect = GetViewRect(ViewType::EditView);
     const float width  = rect.width();
     const float height = rect.height();
-    const bool show_normals = GetValue(mUI.chkShowNormals);
+    // when mapping a vertex to the perceptual 3D space draw only the active vertex
+    // (indicator) and no normals. The tool itself is drawn elsewhere.
+    const bool mapping_vertex = dynamic_cast<const MapAxonometric25DVertexTool<VertexType>*>(mMouseTool.get()) != nullptr;
+    const bool show_normals = GetValue(mUI.chkShowNormals) && !mapping_vertex;
 
     const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
 
@@ -3313,6 +3372,9 @@ void ShapeWidget::PaintVertices25D(gfx::Painter& painter) const
 
     for (size_t i = 0; i < mState.builder->GetVertexCount(); ++i)
     {
+        if (mapping_vertex && !IsSelected(i))
+            continue;
+
         const auto& vertex = builder->GetVertex(i);
         const auto x = width * vertex.aPosition.x;
         const auto y = height * -vertex.aPosition.y;
@@ -3395,9 +3457,13 @@ void ShapeWidget::PaintVertices25D(gfx::Painter& painter) const
             const auto line_point_a = glm::vec3 { -tile_base_size.x, -tile_base_size.y, 0.0f } +
                                       tile_base_size * offset;
             const auto line_point_b = line_point_a + normal * 50.0f;
+            // visualize the normal direction with a color. The normal's x, y, z components
+            // map to r, g, b. The absolute value is used so that the negative directions
+            // aren't clamped to black (and invisible).
+            const auto normal_color = gfx::Color4f(std::abs(normal.x), std::abs(normal.y), std::abs(normal.z), mState.vertex_alpha);
             gfx::Transform model;
             tile_painter.Draw(gfx::LineBatch3D(line_point_a, line_point_b), model,
-                gfx::CreateMaterialFromColor(gfx::Color::HotPink, mState.vertex_alpha), 1.0f);
+                gfx::CreateMaterialFromColor(normal_color), 2.0f);
         }
     }
 }
@@ -3821,6 +3887,72 @@ void ShapeWidget::SetSelectedSurfaceNormal(const glm::vec3& normal)
             vertex.aWorldNormal = gfx::ToVec(normal);
             mState.table->RefreshVertex(vertex_index);
         }
+    }
+}
+
+void ShapeWidget::ComputeSelectedSurfaceNormal()
+{
+    if (mSelectedCommand == InvalidIndex)
+        return;
+
+    const auto mesh_type = GetMeshType();
+    if (!IsPerceptualMeshType(mesh_type))
+        return;
+
+    using BuilderType = gfx::tool::PolygonBuilder<gfx::Perceptual3DVertex>;
+    auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
+
+    const gfx::VertexStream vertices(builder->GetEditVertexLayout(),
+        builder->GetEditVertexBufferPtr(),
+        builder->GetEditVertexBufferSize());
+
+    // copy, since the vertex data is modified below.
+    const auto cmd = builder->GetDrawCommand(mSelectedCommand);
+
+    // compute the normal from the triangle corners in the perceptual 3D space.
+    // The normal is applied to each of the triangle's vertices.
+    // Note that the normal direction follows the winding order of the triangle.
+    const gfx::TriangleIterator triangles(cmd, vertices, mSelectedCommand);
+    std::vector<std::pair<uint32_t, glm::vec3>> normals;
+    for (size_t i=0; i<triangles.GetCount(); ++i)
+    {
+        const auto& triangle = triangles.GetTriangle(i);
+        const auto& v0 = builder->GetVertex(triangle.i0);
+        const auto& v1 = builder->GetVertex(triangle.i1);
+        const auto& v2 = builder->GetVertex(triangle.i2);
+        const auto normal = gfx::ComputeNormal(v0.aLocalOffset, v1.aLocalOffset, v2.aLocalOffset);
+        if (normal == glm::vec3 {0.0f, 0.0f, 0.0f})
+            continue;
+        normals.emplace_back(triangle.i0, normal);
+        normals.emplace_back(triangle.i1, normal);
+        normals.emplace_back(triangle.i2, normal);
+    }
+    for (const auto& [vertex_index, normal] : normals)
+    {
+        builder->GetVertex(vertex_index).aWorldNormal = gfx::ToVec(normal);
+        mState.table->RefreshVertex(vertex_index);
+    }
+}
+
+void ShapeWidget::FlipSelectedSurfaceNormal()
+{
+    if (mSelectedCommand == InvalidIndex)
+        return;
+
+    const auto mesh_type = GetMeshType();
+    if (!IsPerceptualMeshType(mesh_type))
+        return;
+
+    using BuilderType = gfx::tool::PolygonBuilder<gfx::Perceptual3DVertex>;
+    auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
+
+    const auto cmd = builder->GetDrawCommand(mSelectedCommand);
+    for (size_t i=0; i<cmd.count; ++i)
+    {
+        const auto vertex_index = cmd.offset + i;
+        auto& vertex = builder->GetVertex(vertex_index);
+        vertex.aWorldNormal = gfx::ToVec(-gfx::ToVec(vertex.aWorldNormal));
+        mState.table->RefreshVertex(vertex_index);
     }
 }
 
