@@ -655,6 +655,18 @@
     <string>Create new triangle strip</string>
    </property>
   </action>
+  <action name="actionNewSurface3D">
+   <property name="icon">
+    <iconset resource="../resource/resource.qrc">
+     <normaloff>:/32x32_ico_png/cube.png</normaloff>:/32x32_ico_png/cube.png</iconset>
+   </property>
+   <property name="text">
+    <string>3D Surface</string>
+   </property>
+   <property name="toolTip">
+    <string>Create a new surface by placing points in the 3D space</string>
+   </property>
+  </action>
   <action name="chkIsometricGuide">
    <property name="checkable">
     <bool>true</bool>

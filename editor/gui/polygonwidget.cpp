@@ -656,6 +656,37 @@ public:
     virtual void DrawHelp(gfx::Painter& painter) const {};
     virtual void PrintHelp(std::vector<std::string>& msgs) const {};
     virtual void Update(float dt) {};
+    // Returns true if the tool handled the key.
+    virtual bool KeyPress(int key) { return false; }
+
+    // Helpers for the axonometric tile space tools.
+    // Clamp a point to the tile box.
+    static glm::vec3 Clamp(const glm::vec3& value)
+    {
+        return glm::vec3 { math::clamp(0.0f, 1.0f, value.x),
+                           math::clamp(0.0f, 1.0f, value.y),
+                           math::clamp(-2.0f, 0.0f, value.z) };
+    }
+    static glm::vec2 Project(const AxonometricProjectionData& projection, const glm::vec3& point)
+    {
+        return projection.origin + point.x * projection.ex + point.y * projection.ey + point.z * projection.ez;
+    }
+    // map a pixel to a point in the tile XY plane at the given height.
+    static glm::vec2 UnprojectToPlane(const AxonometricProjectionData& projection, const glm::vec2& pixel, float z)
+    {
+        const auto d = pixel - projection.origin - z * projection.ez;
+        const auto det = projection.ex.x * projection.ey.y - projection.ex.y * projection.ey.x;
+        if (std::abs(det) < 1e-6f)
+            return glm::vec2 {0.0f, 0.0f};
+        return glm::vec2 { (d.x * projection.ey.y - d.y * projection.ey.x) / det,
+                           (d.y * projection.ex.x - d.x * projection.ex.y) / det };
+    }
+    // Compute the 2D position (as stored in the vertex aPosition) from the 3D tile coordinate.
+    static glm::vec2 ProjectToVertexPosition(const AxonometricProjectionData& projection, const glm::vec3& point, const ViewState& view)
+    {
+        const auto pixel = Project(projection, point);
+        return glm::vec2 { pixel.x / view.width, -pixel.y / view.height };
+    }
 };
 
 class ShapeWidget::MoveAxonometricLightTool : public MouseTool {
@@ -1018,43 +1049,65 @@ class ShapeWidget::MapAxonometric25DVertexTool : public MouseTool {
 public:
     using BuilderType = gfx::tool::PolygonBuilder<VertexType>;
 
+    // Move the vertex in the 3D tile space. The 2D position of the vertex
+    // is always the projection of the 3D coordinate.
     MapAxonometric25DVertexTool(State& state, size_t vertex_index)
         : mState(state)
         , mVertexIndex(vertex_index)
     {}
     void MousePress(const QMouseEvent* mickey, const QPoint& pos, const ViewState& view) override
     {
-        mHeightMapping = MapToTileHeight(ToVec2(pos));
+        if (!mState.axonometric_projection)
+            return;
+        const auto& projection = mState.axonometric_projection.value();
+        const auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
+        const auto& vertex = builder->GetVertex(mVertexIndex);
+        const auto point = glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y, vertex.aLocalOffset.z };
+        // keep the grip offset so that the vertex doesn't jump under the cursor.
+        mGrip = Project(projection, point) - ToVec2(pos);
+        mLastPixel = ToVec2(pos);
     }
 
     void MouseMove(const QMouseEvent* mickey, const QPoint& pos, const ViewState& view) override
     {
+        if (!mState.axonometric_projection)
+            return;
+        const auto& projection = mState.axonometric_projection.value();
+
         auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
         if (builder->TestVertexFlag(mVertexIndex, gfx::VertexFlags::Locked))
         {
-            NOTE("Unlock vertex to change axonometric 3D mapping.");
+            NOTE("Unlock vertex to move vertex.");
             return;
         }
 
         auto vertex = builder->GetVertex(mVertexIndex);
+        auto point = glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y, vertex.aLocalOffset.z };
 
+        const auto pixel = ToVec2(pos);
         if (mickey->modifiers() & Qt::ShiftModifier)
         {
-            const auto height = MapToTileHeight(ToVec2(pos));
-            const auto height_delta = height - mHeightMapping;
-            vertex.aLocalOffset.z += height_delta;
-            if (vertex.aLocalOffset.z > 0.0f)
-                vertex.aLocalOffset.z = 0.0f;
-            if (vertex.aLocalOffset.z < -2.0f)
-                vertex.aLocalOffset.z = -2.0f;
-            mHeightMapping = height;
+            if (std::abs(projection.ez.y) > 1e-6f)
+                point.z += (pixel.y - mLastPixel.y) / projection.ez.y;
         }
         else
         {
-            const auto tile_position = MapToTileBase(ToVec2(pos));
-            vertex.aLocalOffset.x = tile_position.x;
-            vertex.aLocalOffset.y = tile_position.y;
+            const auto xy = UnprojectToPlane(projection, pixel + mGrip, point.z);
+            point.x = xy.x;
+            point.y = xy.y;
         }
+        mLastPixel = pixel;
+        point = Clamp(point);
+
+        vertex.aLocalOffset.x = point.x;
+        vertex.aLocalOffset.y = point.y;
+        vertex.aLocalOffset.z = point.z;
+
+        const auto position = ProjectToVertexPosition(projection, point, view);
+        vertex.aPosition.x = position.x;
+        vertex.aPosition.y = position.y;
+        vertex.aTexCoord.x =  position.x;
+        vertex.aTexCoord.y = -position.y;
         mState.table->UpdateVertex(vertex, mVertexIndex);
     }
 
@@ -1062,30 +1115,22 @@ public:
     {
         return true;
     }
-    void DrawTool(gfx::Painter& painter, const ViewState&) const override
+    void DrawTool(gfx::Painter& painter, const ViewState& view) const override
     {
-        const auto& data = mState.axonometric_vertex_pixel_data.value();
-        gfx::DebugDrawLine(painter, data.tile_point_top_floor_pixel_position,
-            data.tile_point_top_up_pixel_position, gfx::Color::Blue, 2.0f);
-
-        const auto px_diff = static_cast<int>(data.pixel_distance);
-        gfx::FRect rect;
-        rect.Move(ToGfx(data.pixel_position));
-        rect.Translate(40.0f, -20.0f);
-        rect.Resize(200.0f, 20.0f);
-        if (px_diff == 0)
-        {
-            gui::ShowMessage("POINT SET", rect, painter, 14);
-        }
-        else
-        {
-            gui::ShowMessage(base::FormatString("Point difference %1 px", px_diff),
-                rect, painter, 14);
-        }
+        if (!mState.axonometric_projection)
+            return;
+        const auto& projection = mState.axonometric_projection.value();
+        const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
+        const auto& vertex = builder->GetVertex(mVertexIndex);
+        // the Z axis indicator through the vertex from the tile floor to the top.
+        gfx::DebugDrawLine(painter,
+            ToGfx(Project(projection, glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y,  0.0f })),
+            ToGfx(Project(projection, glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y, -2.0f })),
+            gfx::Color::Blue, 2.0f);
     }
     void PrintHelp(std::vector<std::string>& msg) const override
     {
-        msg.push_back("Drag to move point in the X,Y plane. Press 'Shift' to adjust the height.");
+        msg.push_back("Drag to move the vertex in the X,Y plane. Press 'Shift' to adjust the height (Z).");
     }
     void Update(float dt) override
     {
@@ -1094,66 +1139,85 @@ public:
         if (mState.vertex_alpha < 0.2f)
             mState.vertex_alpha = 0.2f;
     }
-
-private:
-    float MapToTileHeight(const glm::vec2& screen_pos) const
-    {
-        const auto& value = mState.axonometric_vertex_pixel_data.value();
-        const auto vertical_height = value.tile_point_top_floor_pixel_position.y() -
-                value.tile_point_top_up_pixel_position.y();
-        const auto ypos = screen_pos.y - value.tile_point_top_up_pixel_position.y();
-
-        return (ypos / vertical_height) * 2.0;
-    }
-
-    glm::vec2 MapToTileBase(const glm::vec2& screen_pos) const
-    {
-        // essentially we take our screen space edge vectors and
-        // create a 2x2 matrix M(which is invertible, determinant is not zero)
-        // and multiply the screen space position (relative to the
-        // tile origin) by the inverse of M
-        const auto& data = mState.axonometric_vertex_pixel_data.value();
-
-        // Screen-space positions of three tile corners
-        const glm::vec2 P00 = data.tile_point_top_pixel_position;   // tile (0,0)
-        const glm::vec2 P10 = data.tile_point_right_pixel_position; // tile (1,0)
-        const glm::vec2 P01 = data.tile_point_left_pixel_position;  // tile (0,1)
-
-        // Edge vectors in screen space
-        const glm::vec2 E1 = P10 - P00; // direction of tile's +x axis
-        const glm::vec2 E2 = P01 - P00; // direction of tile's +y axis
-
-        // Components
-        const float e1x = E1.x;
-        const float e1y = E1.y;
-        const float e2x = E2.x;
-        const float e2y = E2.y;
-
-        // screen point
-        const auto P = screen_pos;
-        const glm::vec2 d = P - P00;
-        float dx = d.x;
-        float dy = d.y;
-
-        // Determinant is the signed area of the parallelogram spanned by E1 and E2
-        // det = 0 → the vectors are collinear → the tile has no area → no unique solution
-        // |det| large → well-conditioned (good numerics)
-        // Sign just tells you orientation (clockwise vs counter-clockwise)
-        const float det = e1x * e2y - e1y * e2x;
-
-        const float x = (dx * e2y - dy * e2x) / det;
-        const float y = (dy * e1x - dx * e1y) / det;
-        return glm::vec2 {
-            math::clamp(0.0f, 1.0f, x),
-            math::clamp(0.0f, 1.0f, y)
-        };
-    }
-
 private:
     ShapeWidget::State& mState;
     const size_t mVertexIndex = 0;
-    float mHeightMapping = 0.0f;
+    glm::vec2 mGrip = {0.0f, 0.0f};
+    glm::vec2 mLastPixel = {0.0f, 0.0f};
+};
+
+class ShapeWidget::MoveSurface3DTool : public MouseTool {
+public:
+    using BuilderType = gfx::tool::PolygonBuilder<gfx::Perceptual3DVertex>;
+
+    MoveSurface3DTool(State& state, size_t cmd_index)
+        : mState(state)
+        , mCmdIndex(cmd_index)
+    {}
+    void MousePress(const QMouseEvent* mickey, const QPoint& pos, const ViewState&) override
+    {
+        mLastPixel = glm::vec2 { pos.x(), pos.y() };
+    }
+    void MouseMove(const QMouseEvent* mickey, const QPoint& pos, const ViewState& view) override
+    {
+        if (!mState.axonometric_projection)
+            return;
+        const auto& projection = mState.axonometric_projection.value();
+        const auto pixel = glm::vec2 { pos.x(), pos.y() };
+        // the projection is affine, the same pixel delta is the same XY delta at any height.
+        const auto delta = UnprojectToPlane(projection, pixel, 0.0f) - UnprojectToPlane(projection, mLastPixel, 0.0f);
+        mLastPixel = pixel;
+
+        auto* builder = dynamic_cast<BuilderType*>(mState.builder.get());
+        const auto& cmd = builder->GetDrawCommand(mCmdIndex);
+
+        // don't move the surface outside the tile box.
+        for (size_t i=0; i<cmd.count; ++i)
+        {
+            const auto index = cmd.offset + i;
+            if (builder->TestVertexFlag(index, gfx::VertexFlags::Locked))
+                continue;
+            const auto& vertex = builder->GetVertex(index);
+            const auto x = vertex.aLocalOffset.x + delta.x;
+            const auto y = vertex.aLocalOffset.y + delta.y;
+            if (x < 0.0f || x > 1.0f || y < 0.0f || y > 1.0f)
+                return;
+        }
+        for (size_t i=0; i<cmd.count; ++i)
+        {
+            const auto index = cmd.offset + i;
+            if (builder->TestVertexFlag(index, gfx::VertexFlags::Locked))
+                continue;
+            auto vertex = builder->GetVertex(index);
+            vertex.aLocalOffset.x += delta.x;
+            vertex.aLocalOffset.y += delta.y;
+            const auto position = ProjectToVertexPosition(projection,
+                glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y, vertex.aLocalOffset.z }, view);
+            vertex.aPosition.x = position.x;
+            vertex.aPosition.y = position.y;
+            vertex.aTexCoord.x =  position.x;
+            vertex.aTexCoord.y = -position.y;
+            mState.table->UpdateVertex(vertex, index);
+        }
+    }
+    bool MouseRelease(const QMouseEvent* mickey, const QPoint& pos, const ViewState& view) override
+    {
+        return true;
+    }
+    void PrintHelp(std::vector<std::string>& msg) const override
+    {
+        msg.emplace_back("Drag to move the surface in the X,Y plane.");
+    }
+    void Update(float dt) override
+    {
+        mState.vertex_alpha -= 3.0f * dt;
+        if (mState.vertex_alpha < 0.2f)
+            mState.vertex_alpha = 0.2f;
+    }
 private:
+    ShapeWidget::State& mState;
+    const size_t mCmdIndex = 0;
+    glm::vec2 mLastPixel = {0.0f, 0.0f};
 };
 
 template<typename VertexType>
@@ -1400,6 +1464,331 @@ private:
     QPoint mCurrentPoint;
 };
 
+// Create a new surface by placing points in the perceptual 3D (tile) space.
+// The mouse moves the point on the XY plane (at the current height) and
+// holding shift changes the height (Z). The 2D position of each point is the
+// 3D position projected to the 2D plane so the 2D and 3D data always match.
+// When the tool is completed the points are triangulated into a single surface.
+class ShapeWidget::AddSurface3DTool : public MouseTool {
+public:
+    using VertexType = gfx::Perceptual3DVertex;
+    using BuilderType = gfx::tool::PolygonBuilder<VertexType>;
+
+    explicit AddSurface3DTool(State& state)
+        : mState(state)
+    {
+        mState.vertex_alpha = 0.2f;
+    }
+
+    bool KeyPress(int key) override
+    {
+        int axis = -1;
+        if (key == Qt::Key_X)
+            axis = 0;
+        else if (key == Qt::Key_Y)
+            axis = 1;
+        else if (key == Qt::Key_Z)
+            axis = 2;
+        if (axis == -1)
+            return false;
+        // the locked axis keeps the value that it has at the time of locking.
+        mLocked[axis] = !mLocked[axis];
+        return true;
+    }
+
+    void MouseMove(const QMouseEvent* mickey, const QPoint& pos, const ViewState& view) override
+    {
+        if (!mState.axonometric_projection)
+            return;
+        const auto& projection = mState.axonometric_projection.value();
+        const auto pixel = ToVec2(pos);
+
+        if (!AnyAxisLocked() && (mickey->modifiers() & Qt::ShiftModifier))
+        {
+            // adjust the height. The point follows the mouse vertically.
+            if (mHaveHover && std::abs(projection.ez.y) > 0.001f)
+                mRaw.z += (pixel.y - mLastPixel.y) / projection.ez.y;
+        }
+        else
+        {
+            mRaw = SolveForPixel(pixel, mRaw);
+        }
+        mRaw = Clamp(mRaw);
+        mLastPixel = pixel;
+        mHaveHover = true;
+
+        // the hover position moves smoothly. The snapping only applies to the points that are set.
+        mCurrent = mRaw;
+    }
+
+    bool MouseRelease(const QMouseEvent* mickey, const QPoint& pos, const ViewState& view) override
+    {
+        if (mickey->button() != Qt::LeftButton || !mHaveHover)
+            return false;
+        const auto point = SnapPoint(mCurrent, view);
+        // ignore a click on the previous point.
+        if (!mPoints.empty() && mPoints.back() == point)
+            return false;
+        mPoints.push_back(point);
+        return false;
+    }
+
+    void CompleteTool(const ViewState& view) override
+    {
+        if (mPoints.empty())
+            return;
+        if (mPoints.size() < 3)
+        {
+            NOTE("A surface needs at least 3 points.");
+            return;
+        }
+        if (!mState.axonometric_projection)
+            return;
+        const auto& projection = mState.axonometric_projection.value();
+
+        // the 2D positions are the projected 3D positions. Position is in the normalized
+        // space where Y grows up.
+        std::vector<glm::vec2> positions;
+        for (const auto& point : mPoints)
+        {
+            const auto pixel = Project(projection, point);
+            positions.push_back(glm::vec2 { pixel.x / view.width, -pixel.y / view.height });
+        }
+
+        // triangulate in the 2D space. The triangles are counter-clockwise
+        // which is what the renderer expects.
+        std::vector<uint32_t> indices;
+        if (!base::TriangulatePolygon(positions, indices))
+        {
+            NOTE("Failed to triangulate the surface. Check that the points form a simple polygon in order.");
+            return;
+        }
+
+        // compute the surface normal from the triangles. (the tile space is uniformly scaled
+        // so the normal can be computed from the normalized coordinates.)
+        glm::vec3 normal(0.0f);
+        for (size_t i=0; i<indices.size(); i+=3)
+        {
+            const auto& p0 = mPoints[indices[i+0]];
+            const auto& p1 = mPoints[indices[i+1]];
+            const auto& p2 = mPoints[indices[i+2]];
+            normal += glm::cross(p1 - p0, p2 - p0);
+        }
+        if (glm::length(normal) < 1e-6f)
+        {
+            NOTE("The surface has no area in the 3D space.");
+            return;
+        }
+        normal = glm::normalize(normal);
+        // the surface that is visible faces the viewer.
+        if (glm::dot(normal, projection.toward_viewer) < 0.0f)
+            normal = -normal;
+
+        // warn about non-planar surfaces.
+        for (const auto& point : mPoints)
+        {
+            if (std::abs(glm::dot(point - mPoints[0], normal)) > 0.01f)
+            {
+                NOTE("The surface points are not on the same plane. The surface normal is an average.");
+                break;
+            }
+        }
+
+        std::vector<VertexType> vertices;
+        for (const auto index : indices)
+        {
+            VertexType vertex;
+            vertex.aPosition     = gfx::ToVec(positions[index]);
+            vertex.aTexCoord     = gfx::ToVec(positions[index].x, -positions[index].y);
+            vertex.aLocalOffset  = gfx::ToVec(mPoints[index]);
+            vertex.aWorldNormal  = gfx::ToVec(normal);
+            vertices.push_back(vertex);
+        }
+
+        gfx::Geometry::DrawCommand cmd;
+        cmd.type   = gfx::Geometry::DrawType::Triangles;
+        cmd.count  = vertices.size();
+        cmd.offset = mState.builder->GetVertexCount();
+
+        mState.table->AddVertices(std::move(vertices));
+        mState.builder->AddDrawCommand(cmd);
+        mPoints.clear();
+    }
+
+    void DrawTool(gfx::Painter& painter, const ViewState& view) const override
+    {
+        if (!mState.axonometric_projection)
+            return;
+        const auto& projection = mState.axonometric_projection.value();
+
+        auto DrawPoint = [&painter](const glm::vec2& pixel, gfx::Color color) {
+            gfx::Transform model;
+            model.Resize(15.0f, 15.0f);
+            model.MoveTo(pixel.x, pixel.y);
+            model.Translate(-7.5f, -7.5f);
+            painter.Draw(gfx::Circle(), model, gfx::CreateMaterialFromColor(color));
+        };
+
+        // the outline of the surface so far.
+        for (size_t i=0; i<mPoints.size(); ++i)
+        {
+            const auto pixel = Project(projection, mPoints[i]);
+            if (i > 0)
+                gfx::DebugDrawLine(painter, ToGfx(Project(projection, mPoints[i-1])), ToGfx(pixel), gfx::Color::Green, 2.0f);
+            DrawPoint(pixel, gfx::Color::HotPink);
+        }
+        if (!mHaveHover)
+            return;
+
+        const auto hover = Project(projection, mCurrent);
+        if (!mPoints.empty())
+        {
+            gfx::DebugDrawLine(painter, ToGfx(Project(projection, mPoints.back())), ToGfx(hover), gfx::Color::Green, 1.0f);
+            if (mPoints.size() > 1)
+                gfx::DebugDrawLine(painter, ToGfx(hover), ToGfx(Project(projection, mPoints.front())), gfx::Color::DarkGreen, 1.0f);
+        }
+        // guide lines along the X, Y and Z axis through the hover point.
+        // (same as in the vertex mapping tool). A locked axis is drawn with a different color.
+        const auto ColorOf = [this](int axis, gfx::Color color) {
+            return mLocked[axis] ? gfx::Color::Gold : color;
+        };
+        const auto WidthOf = [this](int axis) { return mLocked[axis] ? 4.0f : 2.0f; };
+        gfx::DebugDrawLine(painter, ToGfx(Project(projection, glm::vec3 { 0.0f, mCurrent.y, mCurrent.z })),
+                           ToGfx(Project(projection, glm::vec3 { 1.0f, mCurrent.y, mCurrent.z })), ColorOf(0, gfx::Color::Red), WidthOf(0));
+        gfx::DebugDrawLine(painter, ToGfx(Project(projection, glm::vec3 { mCurrent.x, 0.0f, mCurrent.z })),
+                           ToGfx(Project(projection, glm::vec3 { mCurrent.x, 1.0f, mCurrent.z })), ColorOf(1, gfx::Color::Green), WidthOf(1));
+        gfx::DebugDrawLine(painter, ToGfx(Project(projection, glm::vec3 { mCurrent.x, mCurrent.y, 0.0f })),
+                           ToGfx(Project(projection, glm::vec3 { mCurrent.x, mCurrent.y, -2.0f })), ColorOf(2, gfx::Color::Blue), WidthOf(2));
+        DrawPoint(hover, gfx::Color::HotPink);
+    }
+
+    void PrintHelp(std::vector<std::string>& msg) const override
+    {
+        msg.emplace_back("Click to place a point on the XY plane. Press 'Shift' to adjust the height.");
+        msg.emplace_back("Place the surface outline points in order and press 'Esc' to create the surface.");
+        msg.emplace_back("Press 'x', 'y' or 'z' to lock/unlock an axis.");
+        if (AnyAxisLocked())
+        {
+            std::string locked;
+            if (mLocked[0]) locked += "X ";
+            if (mLocked[1]) locked += "Y ";
+            if (mLocked[2]) locked += "Z ";
+            msg.emplace_back(base::FormatString("Locked axis: %1", locked));
+        }
+        if (mHaveHover)
+            msg.emplace_back(base::FormatString("Position X=%1 Y=%2 Z=%3", mCurrent.x, mCurrent.y, mCurrent.z));
+    }
+private:
+    bool AnyAxisLocked() const
+    { return mLocked[0] || mLocked[1] || mLocked[2]; }
+
+    // Find the point that projects to the pixel when the fixed axes keep the values
+    // of the reference point. The fixed axes are the locked axes or if none are locked,
+    // the height (Z) i.e. the point is on the XY plane at the height of the reference.
+    glm::vec3 SolveForPixel(const glm::vec2& pixel, const glm::vec3& reference) const
+    {
+        const auto& projection = mState.axonometric_projection.value();
+        const glm::vec2 axes[3] = { projection.ex, projection.ey, projection.ez };
+
+        bool fixed[3] = { mLocked[0], mLocked[1], mLocked[2] };
+        if (!AnyAxisLocked())
+            fixed[2] = true;
+
+        auto point = reference;
+        auto d = pixel - projection.origin;
+        int free_axes[3];
+        int num_free = 0;
+        for (int i=0; i<3; ++i)
+        {
+            if (fixed[i])
+                d -= reference[i] * axes[i];
+            else free_axes[num_free++] = i;
+        }
+        if (num_free == 2)
+        {
+            const auto& a = axes[free_axes[0]];
+            const auto& b = axes[free_axes[1]];
+            const auto det = a.x * b.y - a.y * b.x;
+            // the axes are parallel on screen, can't solve.
+            if (std::abs(det) < 1e-6f)
+                return point;
+            point[free_axes[0]] = (d.x * b.y - d.y * b.x) / det;
+            point[free_axes[1]] = (d.y * a.x - d.x * a.y) / det;
+        }
+        else if (num_free == 1)
+        {
+            const auto& a = axes[free_axes[0]];
+            const auto len = glm::dot(a, a);
+            if (len < 1e-6f)
+                return point;
+            point[free_axes[0]] = glm::dot(d, a) / len;
+        }
+        return point;
+    }
+
+    // snap the point that is about to be set to the grid and/or to existing vertices.
+    glm::vec3 SnapPoint(glm::vec3 point, const ViewState& view) const
+    {
+        const auto& projection = mState.axonometric_projection.value();
+        if (view.snap_to_grid)
+        {
+            // the grid is the 2D grid that is visible in the view so snap in the 2D space,
+            // but only when the point is close to a grid intersection. Then map the snapped
+            // 2D position back to the tile plane at the height of the point.
+            const auto num_cells = static_cast<float>(view.grid);
+            const auto cell = glm::vec2 { view.width / num_cells, view.height / num_cells };
+            const auto pixel = Project(projection, point);
+            const auto node = glm::vec2 { std::round(pixel.x / cell.x) * cell.x,
+                                          std::round(pixel.y / cell.y) * cell.y };
+            if (glm::distance(pixel, node) <= 10.0f)
+            {
+                point = Clamp(SolveForPixel(node, point));
+            }
+        }
+        if (view.snap_to_vertex)
+        {
+            // snap to the 3D position of an existing vertex when it's close in the 2D projection.
+            const auto here = Project(projection, point);
+            float closest = 10.0f;
+            glm::vec3 snapped = point;
+            const auto snap = [&](const glm::vec3& candidate) {
+                // the locked axes must stay where they are.
+                for (int i=0; i<3; ++i)
+                {
+                    if (mLocked[i] && std::abs(candidate[i] - point[i]) > 0.001f)
+                        return;
+                }
+                const auto distance = glm::distance(here, Project(projection, candidate));
+                if (distance < closest)
+                {
+                    closest = distance;
+                    snapped = candidate;
+                }
+            };
+            const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
+            for (size_t i=0; i<builder->GetVertexCount(); ++i)
+                snap(gfx::ToVec(builder->GetVertex(i).aLocalOffset));
+            for (const auto& other : mPoints)
+                snap(other);
+            point = snapped;
+        }
+        return point;
+    }
+
+private:
+    ShapeWidget::State& mState;
+    // the points of the surface in the normalized tile space.
+    std::vector<glm::vec3> mPoints;
+    // the mouse position in the tile space
+    glm::vec3 mRaw = {0.5f, 0.5f, 0.0f};
+    // the current (hover) position
+    glm::vec3 mCurrent = {0.5f, 0.5f, 0.0f};
+    glm::vec2 mLastPixel = {0.0f, 0.0f};
+    bool mHaveHover = false;
+    // axis lock state for X, Y and Z.
+    bool mLocked[3] = {false, false, false};
+};
+
 ShapeWidget::ShapeWidget(app::Workspace* workspace)
 {
     DEBUG("Create PolygonWidget");
@@ -1586,6 +1975,7 @@ void ShapeWidget::AddActions(QToolBar& bar)
     bar.addSeparator();
     bar.addAction(mUI.actionNewTriangleFan);
     bar.addAction(mUI.actionNewTriangleStrip);
+    bar.addAction(mUI.actionNewSurface3D);
     bar.addSeparator();
     bar.addAction(mUI.actionClear);
 }
@@ -1600,6 +1990,7 @@ void ShapeWidget::AddActions(QMenu& menu)
     menu.addSeparator();
     menu.addAction(mUI.actionNewTriangleFan);
     menu.addAction(mUI.actionNewTriangleStrip);
+    menu.addAction(mUI.actionNewSurface3D);
     menu.addSeparator();
     menu.addAction(mUI.actionClear);
 }
@@ -1850,6 +2241,7 @@ void ShapeWidget::on_actionNewTriangleFan_triggered()
     StartTriangleTool(TriangleMode::TriangleFan);
     SetValue(mUI.actionNewTriangleFan, true);
     SetValue(mUI.actionNewTriangleStrip, false);
+    SetValue(mUI.actionNewSurface3D, false);
 }
 
 void ShapeWidget::on_actionNewTriangleStrip_triggered()
@@ -1857,6 +2249,15 @@ void ShapeWidget::on_actionNewTriangleStrip_triggered()
     StartTriangleTool(TriangleMode::TriangleStrip);
     SetValue(mUI.actionNewTriangleFan, false);
     SetValue(mUI.actionNewTriangleStrip, true);
+    SetValue(mUI.actionNewSurface3D, false);
+}
+
+void ShapeWidget::on_actionNewSurface3D_triggered()
+{
+    StartSurface3DTool();
+    SetValue(mUI.actionNewTriangleFan, false);
+    SetValue(mUI.actionNewTriangleStrip, false);
+    SetValue(mUI.actionNewSurface3D, true);
 }
 
 void ShapeWidget::on_actionShowShader_triggered()
@@ -2126,6 +2527,7 @@ bool ShapeWidget::OnEscape()
 
         mUI.actionNewTriangleFan->setChecked(false);
         mUI.actionNewTriangleStrip->setChecked(false);
+        mUI.actionNewSurface3D->setChecked(false);
         mUI.actionClear->setEnabled(true);
 
         mState.vertex_alpha = 1.0f;
@@ -2256,6 +2658,11 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
     painter.SetProjectionMatrix(gfx::MakeOrthographicProjection(width, height));
 
     mState.axonometric_vertex_pixel_data.reset();
+    mState.axonometric_projection.reset();
+    // the 2.5D meshes are built with the 3D surface tool only.
+    SetEnabled(mUI.actionNewSurface3D, IsPerceptualMeshType(mesh_type));
+    SetEnabled(mUI.actionNewTriangleFan, !IsPerceptualMeshType(mesh_type));
+    SetEnabled(mUI.actionNewTriangleStrip, !IsPerceptualMeshType(mesh_type));
 
     if (IsPerceptualMeshType(mesh_type))
     {
@@ -2315,6 +2722,29 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
 
             checkerboard.SetUniform("kBaseColor", gfx::Color::White);
             tile_painter.Draw(gfx::Cube(), tile, checkerboard);
+        }
+
+        // the projection from the tile 3D space to the pixels in the edit view.
+        {
+            const auto& projection_matrix_3d = tile_painter.GetProjMatrix();
+            const auto& view_matrix_3d = tile_painter.GetViewMatrix();
+            auto FromTileToPixel = [&](float x, float y, float z) {
+                const auto clip = projection_matrix_3d * view_matrix_3d * glm::vec4 {
+                    -tile_base_size.x + x * tile_base_size.x,
+                    -tile_base_size.y + y * tile_base_size.y,
+                                        z * tile_base_size.z, 1.0f };
+                return glm::vec2 { (clip.x + 1.0f) * width * 0.5f,
+                                    height - (clip.y + 1.0f) * height * 0.5f };
+            };
+            AxonometricProjectionData data;
+            data.origin = FromTileToPixel(0.0f, 0.0f, 0.0f);
+            data.ex = FromTileToPixel(1.0f, 0.0f, 0.0f) - data.origin;
+            data.ey = FromTileToPixel(0.0f, 1.0f, 0.0f) - data.origin;
+            data.ez = FromTileToPixel(0.0f, 0.0f, 1.0f) - data.origin;
+            // the third row of the rotation in the view matrix is the view space Z axis
+            // (towards the viewer) in the tile space.
+            data.toward_viewer = glm::normalize(glm::vec3 { view_matrix_3d[0][2], view_matrix_3d[1][2], view_matrix_3d[2][2] });
+            mState.axonometric_projection = data;
         }
 
         // putting this computation here since conveniently we have the matrices
@@ -2404,12 +2834,8 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
         }
     }
 
-    // when mapping a vertex to the perceptual 3D space only the vertex indicator
-    // and the tool are drawn to keep the view uncluttered. The surfaces are skipped.
-    const auto mapping_vertex = dynamic_cast<const MapAxonometric25DVertexTool<gfx::Perceptual3DVertex>*>(mMouseTool.get()) != nullptr;
-
     // draw the polygon we're working on
-    if (GetValue(mUI.chkShowSurfaces) && mMainView == ViewType::EditView && !mapping_vertex)
+    if (GetValue(mUI.chkShowSurfaces) && mMainView == ViewType::EditView)
     {
         const auto alpha = 0.87f * mState.vertex_alpha;
         static gfx::MaterialClass color(gfx::MaterialClass::Type::Color);
@@ -2484,13 +2910,12 @@ void ShapeWidget::PaintEditScene(const QRect& rect, const PolygonClassHandle& po
         {
             if (mSelectedVertex != InvalidIndex)
             {
-                mMessages.emplace_back("Click and drag vertex to adjust 2D position.");
-
-                if (mState.axonometric_vertex_pixel_data)
+                if (IsPerceptualMeshType(GetMeshType()))
                 {
-                    mMessages.emplace_back("Click and drag pink point to adjust the perceptual 3D coordinate.");
+                    mMessages.emplace_back("Click and drag vertex to move it in the 3D tile space. Hold 'Shift' to adjust height.");
                     mMessages.emplace_back("Scroll mouse wheel and press 'x', 'y' and 'z' keys to adjust perceptual 3D coordinate.");
                 }
+                else mMessages.emplace_back("Click and drag vertex to adjust 2D position.");
             }
             else if (mSelectedCommand != InvalidIndex)
             {
@@ -2794,23 +3219,6 @@ void ShapeWidget::OnMousePress(QMouseEvent* mickey)
         {
             if (btn == Qt::MouseButton::LeftButton && !mMouseTool)
             {
-                // try to pick the vertex 3D mapping point. if we hit that  picking point
-                // then start the mapping tool.
-                if (mSelectedVertex != InvalidIndex)
-                {
-                    if (IsPerceptualMeshType(mesh_type))
-                    {
-                        const auto& pixel_data = mState.axonometric_vertex_pixel_data.value();
-                        const auto point_diff = point - pixel_data.pixel_position;
-                        const auto point_dist = std::sqrt(point_diff.x()*point_diff.x() + point_diff.y()*point_diff.y());
-                        if (point_dist < 10.0f)
-                        {
-                            using VertexMappingTool = MapAxonometric25DVertexTool<gfx::Perceptual3DVertex>;
-                            mMouseTool = std::make_unique<VertexMappingTool>(mState, mSelectedVertex);
-                        }
-                    }
-                }
-
                 // try secondary picking.
                 if (!mMouseTool)
                 {
@@ -3070,12 +3478,21 @@ void ShapeWidget::OnMouseRelease(QMouseEvent* mickey)
             }
             else
             {
-                menu.AddAction("Start New Triangle Fan", QIcon("icons32:triangle_fan.png"), [this]() {
-                    QTimer::singleShot(0, this, &ShapeWidget::on_actionNewTriangleFan_triggered);
-                });
-                menu.AddAction("Start New Triangle Strip", QIcon("icons32:triangle_fan.png"), [this]() {
-                    QTimer::singleShot(0, this, &ShapeWidget::on_actionNewTriangleStrip_triggered);
-                });
+                if (IsPerceptualMeshType(mesh_type))
+                {
+                    menu.AddAction("Start New 3D Surface", QIcon("icons32:cube.png"), [this]() {
+                        QTimer::singleShot(0, this, &ShapeWidget::on_actionNewSurface3D_triggered);
+                    });
+                }
+                else
+                {
+                    menu.AddAction("Start New Triangle Fan", QIcon("icons32:triangle_fan.png"), [this]() {
+                        QTimer::singleShot(0, this, &ShapeWidget::on_actionNewTriangleFan_triggered);
+                    });
+                    menu.AddAction("Start New Triangle Strip", QIcon("icons32:triangle_fan.png"), [this]() {
+                        QTimer::singleShot(0, this, &ShapeWidget::on_actionNewTriangleStrip_triggered);
+                    });
+                }
                 menu.AddSeparator();
                 menu.AddAction("Clear Vertices", QIcon("icons:clear.png"), [this]() {
                     on_actionClear_triggered();
@@ -3212,6 +3629,10 @@ bool ShapeWidget::OnKeyPressEvent(QKeyEvent* key)
         else mLightType = light;
     };
 
+    // let the active tool have the key first.
+    if (mMouseTool && !key->isAutoRepeat() && mMouseTool->KeyPress(key->key()))
+        return true;
+
     if (key->key() == Qt::Key_Escape)
     {
         OnEscape();
@@ -3275,6 +3696,20 @@ bool ShapeWidget::OnKeyReleaseEvent(QKeyEvent* key)
     else return false;
 
     return true;
+}
+
+void ShapeWidget::StartSurface3DTool()
+{
+    if (!IsPerceptualMeshType(GetMeshType()))
+    {
+        NOTE("3D surfaces are only available for the axonometric render meshes.");
+        SetValue(mUI.actionNewSurface3D, false);
+        return;
+    }
+    mMouseTool = std::make_unique<AddSurface3DTool>(mState);
+    // the tool uses the keyboard (axis lock). Starting the tool from the toolbar or the menu
+    // leaves the keyboard focus elsewhere so move it to the view.
+    mUI.widget->SetFocus();
 }
 
 void ShapeWidget::StartTriangleTool(TriangleMode mode)
@@ -3355,10 +3790,7 @@ void ShapeWidget::PaintVertices25D(gfx::Painter& painter) const
     const auto& rect = GetViewRect(ViewType::EditView);
     const float width  = rect.width();
     const float height = rect.height();
-    // when mapping a vertex to the perceptual 3D space draw only the active vertex
-    // (indicator) and no normals. The tool itself is drawn elsewhere.
-    const bool mapping_vertex = dynamic_cast<const MapAxonometric25DVertexTool<VertexType>*>(mMouseTool.get()) != nullptr;
-    const bool show_normals = GetValue(mUI.chkShowNormals) && !mapping_vertex;
+    const bool show_normals = GetValue(mUI.chkShowNormals);
 
     const auto* builder = dynamic_cast<const BuilderType*>(mState.builder.get());
 
@@ -3372,9 +3804,6 @@ void ShapeWidget::PaintVertices25D(gfx::Painter& painter) const
 
     for (size_t i = 0; i < mState.builder->GetVertexCount(); ++i)
     {
-        if (mapping_vertex && !IsSelected(i))
-            continue;
-
         const auto& vertex = builder->GetVertex(i);
         const auto x = width * vertex.aPosition.x;
         const auto y = height * -vertex.aPosition.y;
@@ -3523,7 +3952,11 @@ void ShapeWidget::PickVertex2D(const QPoint& pick_point, float width, float heig
     ASSERT(mSelectedVertex != InvalidIndex);
     ASSERT(mSelectedVertex < builder->GetVertexCount());
 
-    mMouseTool = std::make_unique<ToolType>(mState, mSelectedVertex);
+    // for the perceptual meshes the 3D coordinate is always what's manipulated.
+    // the 2D position is derived from the 3D coordinate.
+    if constexpr (std::is_same_v<VertexType, gfx::Perceptual3DVertex>)
+        mMouseTool = std::make_unique<MapAxonometric25DVertexTool<VertexType>>(mState, mSelectedVertex);
+    else mMouseTool = std::make_unique<ToolType>(mState, mSelectedVertex);
     SelectRow(mUI.tableView, mSelectedVertex);
 }
 
@@ -3602,7 +4035,9 @@ void ShapeWidget::PickSurface2D(const QPoint& pick_point, float width, float hei
     if (mSelectedCommand != InvalidIndex)
     {
         DEBUG("Picked surface cmd %1", mSelectedCommand);
-        mMouseTool = std::make_unique<MoveSurface2DTool<VertexType>>(mState, mSelectedCommand);
+        if constexpr (std::is_same_v<VertexType, gfx::Perceptual3DVertex>)
+            mMouseTool = std::make_unique<MoveSurface3DTool>(mState, mSelectedCommand);
+        else mMouseTool = std::make_unique<MoveSurface2DTool<VertexType>>(mState, mSelectedCommand);
     }
 }
 
@@ -3743,8 +4178,22 @@ void ShapeWidget::ScrollAxonometricVertex(const QWheelEvent* wheel)
 
     vertex.aLocalOffset.x = math::clamp(0.0f, 1.0f, vertex.aLocalOffset.x);
     vertex.aLocalOffset.y = math::clamp(0.0f, 1.0f, vertex.aLocalOffset.y);
-    if (vertex.aLocalOffset.z > 0.0f)
-        vertex.aLocalOffset.z = 0.0f;
+    vertex.aLocalOffset.z = math::clamp(-2.0f, 0.0f, vertex.aLocalOffset.z);
+
+    // the 2D position is always the projection of the 3D coordinate.
+    if (mState.axonometric_projection)
+    {
+        const auto& rect = GetViewRect(ViewType::EditView);
+        MouseTool::ViewState view;
+        view.width  = rect.width();
+        view.height = rect.height();
+        const auto position = MouseTool::ProjectToVertexPosition(mState.axonometric_projection.value(),
+            glm::vec3 { vertex.aLocalOffset.x, vertex.aLocalOffset.y, vertex.aLocalOffset.z }, view);
+        vertex.aPosition.x = position.x;
+        vertex.aPosition.y = position.y;
+        vertex.aTexCoord.x =  position.x;
+        vertex.aTexCoord.y = -position.y;
+    }
 
     mState.table->RefreshVertex(mSelectedVertex);
 }

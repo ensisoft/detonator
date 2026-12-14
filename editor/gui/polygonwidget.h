@@ -88,6 +88,7 @@ namespace gui
         void on_actionSave_triggered();
         void on_actionNewTriangleFan_triggered();
         void on_actionNewTriangleStrip_triggered();
+        void on_actionNewSurface3D_triggered();
         void on_actionClear_triggered();
         void on_actionShowShader_triggered();
         void on_actionCustomizeShader_triggered();
@@ -119,6 +120,7 @@ namespace gui
             TriangleFan, TriangleStrip
         };
         void StartTriangleTool(TriangleMode mode);
+        void StartSurface3DTool();
 
         template<typename Vertex>
         void PaintVertices2D(gfx::Painter& painter) const;
@@ -185,6 +187,8 @@ namespace gui
         template<typename T> class MoveVertex2DTool;
         template<typename T> class MoveSurface2DTool;
         template<typename T> class MapAxonometric25DVertexTool;
+        class AddSurface3DTool;
+        class MoveSurface3DTool;
 
         enum class Hotkey {
             None, KeyX, KeyY, KeyZ
@@ -221,6 +225,19 @@ namespace gui
             Point2Df tile_point_top_floor_pixel_position;
         };
 
+        // The (affine) projection from the tile 3D space to the edit view pixels.
+        // pixel = origin + x * ex + y * ey + z * ez
+        // where x, y, z are in the normalized tile coordinates
+        // (the same as the aLocalOffset in the perceptual 3D vertex)
+        struct AxonometricProjectionData {
+            glm::vec2 origin = {0.0f, 0.0f};
+            glm::vec2 ex = {0.0f, 0.0f};
+            glm::vec2 ey = {0.0f, 0.0f};
+            glm::vec2 ez = {0.0f, 0.0f};
+            // unit vector in the tile 3D space that points towards the viewer.
+            glm::vec3 toward_viewer = {0.0f, 0.0f, 0.0f};
+        };
+
         struct State {
             // the current workspace.
             app::Workspace* workspace = nullptr;
@@ -232,6 +249,8 @@ namespace gui
             std::unique_ptr<VertexDataTable> table;
 
             std::optional<AxonometricVertexPixelData> axonometric_vertex_pixel_data;
+
+            std::optional<AxonometricProjectionData> axonometric_projection;
 
             std::optional<AxonometricLightPixelData> axonometric_light_pixel_data;
 
