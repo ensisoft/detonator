@@ -30,105 +30,38 @@
 #include <unordered_map>
 
 #include "base/utility.h"
+#include "editor/app/code-parser.h"
 
 namespace app
 {
-    enum class LuaSyntax {
-        Keyword,
-        Literal,
-        BuiltIn,
-        Comment,
-        Property,
-        FunctionBody,
-        FunctionCall,
-        MethodCall,
-        Punctuation,
-        Bracket,
-        Operator,
-        Other
-    };
-
-    enum class LuaSymbol {
-        Function,
-        LocalVariable
-    };
-
-    class LuaTheme
+    class LuaParser final : public CodeParser
     {
     public:
-        enum class Theme {
-            Monokai,
-            EngineDark,
-            SlateMono,
-            SolarFlare,
-            PastelDream,
-            DarkMirage,
-            CyberFlux,
-            OrangeCrush
-        };
-        using Key = LuaSyntax;
-
-        void SetTheme(Theme theme);
-
-        const QColor* GetColor(Key key) const noexcept;
-    private:
-        std::unordered_map<Key, QColor> mTable;
-    };
-
-    class LuaParser
-    {
-    public:
-        using LuaSyntax = app::LuaSyntax;
-        using LuaSymbol = app::LuaSymbol;
-
-        struct SyntaxBlock {
-            LuaSyntax type = LuaSyntax::Other;
-            // character position of the syntax highlight in the current document.
-            uint32_t start = 0;
-            // length of the syntax highlight in characters
-            uint32_t length = 0;
-        };
-
-        struct Symbol {
-            LuaSymbol type = LuaSymbol::Function;
-            // character position of the highlight in the current document.
-            uint32_t start  = 0;
-            // length of the symbol name in characters
-            uint32_t length = 0;
-        };
+        using LuaSyntax = app::CodeKeyword;
+        using LuaSymbol = app::CodeSymbol;
 
         LuaParser(const LuaParser&) = delete;
         LuaParser();
-       ~LuaParser();
+       ~LuaParser() override;
 
-        void ClearParseState();
+        void ClearParseState() override;
 
-        bool ParseSource(const QString& source);
+        bool ParseSource(const QString& source) override;
 
-        struct Edit {
-            QString* old_source = nullptr;
-            QString* new_source = nullptr;
-            uint32_t position   = 0;
-            uint32_t characters_added = 0;
-            uint32_t characters_removed = 0;
-        };
+        void EditSource(const Edit& edit) override;
 
-        void EditSource(const Edit& edit);
+        const SyntaxBlock* FindBlock(uint32_t text_position) const noexcept override;
 
-        const SyntaxBlock* FindBlock(uint32_t text_position) const noexcept;
-
-        const Symbol* FindSymbol(const QString& key) const noexcept
+        const Symbol* FindSymbol(const QString& key) const noexcept override
         { return base::SafeFind(mSymbols, key); }
-
-        using BlockList = std::vector<SyntaxBlock>;
 
         BlockList FindBlocks(uint32_t text_position, uint32_t text_length) const noexcept;
 
-        inline size_t GetNumBlocks() const noexcept
+        size_t GetNumBlocks() const noexcept override
         { return mBlocks.size(); }
-        inline const SyntaxBlock& GetBlock(size_t index) const noexcept
+        const SyntaxBlock& GetBlock(size_t index) const noexcept override
         { return base::SafeIndex(mBlocks, index); }
-        inline const bool HasParseState() const noexcept
+        const bool HasParseState() const noexcept override
         { return mTree != nullptr; }
 
         LuaParser& operator=(const LuaParser&) = delete;

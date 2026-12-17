@@ -627,6 +627,7 @@ if (BUILD_QT_STUFF)
         editor/app/resource_cache.cpp
         editor/app/lua-tools.cpp
         editor/app/lua-doc.cpp
+        editor/app/code-theme.cpp
         editor/app/code-tools.cpp
         editor/gui/audiowidget.h
         editor/gui/audiowidget.ui

@@ -44,7 +44,7 @@ public:
     {
         DEBUG("Destroy CodeAssistant::SyntaxHighlightImpl");
     }
-    void SetLuaTheme(app::LuaTheme* theme)
+    void SetLuaTheme(app::CodeColorTheme* theme)
     { mTheme = theme; }
     void SetLuaParser(app::LuaParser* parser)
     { mParser = parser; }
@@ -63,7 +63,7 @@ protected:
         const auto text_block_start = text_block.position();
         const auto text_block_length = text_block.length();
 
-        if (const auto* color = mTheme->GetColor(app::LuaTheme::Key::Other))
+        if (const auto* color = mTheme->GetColor(app::CodeColorTheme::Key::Other))
         {
             QTextCharFormat format;
             format.setForeground(*color);
@@ -85,14 +85,14 @@ protected:
         }
     }
 private:
-    app::LuaTheme* mTheme = nullptr;
+    app::CodeColorTheme* mTheme = nullptr;
     app::LuaParser* mParser = nullptr;
 };
 
 CodeAssistant::CodeAssistant(app::Workspace* workspace)
   : mWorkspace(workspace)
 {
-    mTheme.SetTheme(app::LuaTheme::Theme::Monokai);
+    mTheme.SetTheme(app::CodeColorTheme::Theme::Monokai);
     mModel.SetMode(app::LuaDocTableModel::Mode::CodeCompletion);
     mProxy.SetTableModel(&mModel);
 }
@@ -105,21 +105,21 @@ CodeAssistant::~CodeAssistant()
 void CodeAssistant::SetTheme(const QString& theme)
 {
     if (theme == "Monokai")
-        mTheme.SetTheme(app::LuaTheme::Theme::Monokai);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::Monokai);
     else if (theme == "Engine Dark")
-        mTheme.SetTheme(app::LuaTheme::Theme::EngineDark);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::EngineDark);
     else if (theme == "Slate Mono")
-        mTheme.SetTheme(app::LuaTheme::Theme::SlateMono);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::SlateMono);
     else if (theme == "Solar Flare")
-        mTheme.SetTheme(app::LuaTheme::Theme::SolarFlare);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::SolarFlare);
     else if (theme == "Pastel Dream")
-        mTheme.SetTheme(app::LuaTheme::Theme::PastelDream);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::PastelDream);
     else if (theme == "Dark Mirage")
-        mTheme.SetTheme(app::LuaTheme::Theme::DarkMirage);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::DarkMirage);
     else if (theme == "Cyber Flux")
-        mTheme.SetTheme(app::LuaTheme::Theme::CyberFlux);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::CyberFlux);
     else if (theme == "Orange Crush")
-        mTheme.SetTheme(app::LuaTheme::Theme::OrangeCrush);
+        mTheme.SetTheme(app::CodeColorTheme::Theme::OrangeCrush);
 }
 
 const LuaParser::Symbol* CodeAssistant::FindSymbol(const QString& name) const
@@ -176,8 +176,8 @@ bool CodeAssistant::StartCompletion(const QKeyEvent* event,
 
         if (const auto* block = mParser.FindBlock(cursor.position()))
         {
-            if (block->type == app::LuaSyntax::Comment ||
-                block->type == app::LuaSyntax::Literal)
+            if (block->type == app::CodeKeyword::Comment ||
+                block->type == app::CodeKeyword::Literal)
                 return false;
         }
 

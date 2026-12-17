@@ -22,10 +22,10 @@
 
 #include "base/test_minimal.h"
 #include "editor/app/lua-tools.h"
+#include "editor/app/code-theme.h"
 
-
-const char* Str(app::LuaTheme::Key key) {
-    using K = app::LuaTheme::Key;
+const char* Str(app::CodeColorTheme::Key key) {
+    using K = app::CodeColorTheme::Key;
     if (key == K::MethodCall)
         return "MethodCall";
     else if (key == K::FunctionCall)
@@ -61,7 +61,7 @@ const app::LuaParser::SyntaxBlock* FindBlock(const app::LuaParser& p, const QStr
             return &block;
     }
     static app::LuaParser::SyntaxBlock fallback;
-    fallback.type = app::LuaSyntax::Other;
+    fallback.type = app::CodeKeyword::Other;
     return &fallback;
 }
 
@@ -149,47 +149,47 @@ end
     }
      */
 
-    TEST_CHECK(FindBlock(p, code, "require")->type == app::LuaSyntax::BuiltIn);
-    TEST_CHECK(FindBlock(p, code, "'kek'")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "-- comment line")->type == app::LuaSyntax::Comment);
-    TEST_CHECK(FindBlock(p, code, "--[[ a comment ]]")->type == app::LuaSyntax::Comment);
-    TEST_CHECK(FindBlock(p, code, "SomeFunction")->type == app::LuaSyntax::FunctionBody);
-    TEST_CHECK(FindBlock(p, code, "local")->type == app::LuaSyntax::Keyword); // multiple
-    TEST_CHECK(FindBlock(p, code, "123")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "'jeesus ajaa mopolla'")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "1.0")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "true")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "nil")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "property")->type == app::LuaSyntax::Property);
-    TEST_CHECK(FindBlock(p, code, "45")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "other_prop")->type == app::LuaSyntax::Property);
+    TEST_CHECK(FindBlock(p, code, "require")->type == app::CodeKeyword::BuiltIn);
+    TEST_CHECK(FindBlock(p, code, "'kek'")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "-- comment line")->type == app::CodeKeyword::Comment);
+    TEST_CHECK(FindBlock(p, code, "--[[ a comment ]]")->type == app::CodeKeyword::Comment);
+    TEST_CHECK(FindBlock(p, code, "SomeFunction")->type == app::CodeKeyword::FunctionBody);
+    TEST_CHECK(FindBlock(p, code, "local")->type == app::CodeKeyword::Keyword); // multiple
+    TEST_CHECK(FindBlock(p, code, "123")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "'jeesus ajaa mopolla'")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "1.0")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "true")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "nil")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "property")->type == app::CodeKeyword::Property);
+    TEST_CHECK(FindBlock(p, code, "45")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "other_prop")->type == app::CodeKeyword::Property);
     // todo fix this
     //TEST_REQUIRE(FindBlock(p, code, "property2")->type == app::LuaSyntax::Property);
-    TEST_CHECK(FindBlock(p, code, "if")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "and")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "then")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "print")->type == app::LuaSyntax::BuiltIn);
-    TEST_CHECK(FindBlock(p, code, "'a+b'")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "elseif")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "else")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "end")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "while")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "do")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "break")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "for")->type == app::LuaSyntax::Keyword);
-    TEST_CHECK(FindBlock(p, code, "assert")->type == app::LuaSyntax::BuiltIn);
-    TEST_CHECK(FindBlock(p, code, "MyFunction1")->type == app::LuaSyntax::FunctionCall);
-    TEST_CHECK(FindBlock(p, code, "MyFunction2")->type == app::LuaSyntax::FunctionCall);
-    TEST_CHECK(FindBlock(p, code, "MyTableMethod3")->type == app::LuaSyntax::FunctionCall);
-    TEST_CHECK(FindBlock(p, code, "MyTableMethod4")->type == app::LuaSyntax::FunctionCall);
-    TEST_CHECK(FindBlock(p, code, "333")->type == app::LuaSyntax::Literal);
-    TEST_CHECK(FindBlock(p, code, "Method5_1")->type == app::LuaSyntax::FunctionCall);
-    TEST_CHECK(FindBlock(p, code, "Method5_2")->type == app::LuaSyntax::FunctionCall);
-    TEST_CHECK(FindBlock(p, code, "Method6_1")->type == app::LuaSyntax::MethodCall);
-    TEST_CHECK(FindBlock(p, code, "Method6_2")->type == app::LuaSyntax::MethodCall);
-    TEST_CHECK(FindBlock(p, code, "MyObjectMethod7")->type == app::LuaSyntax::MethodCall);
-    TEST_CHECK(FindBlock(p, code, "MyObjectMethod8")->type == app::LuaSyntax::MethodCall);
-    TEST_CHECK(FindBlock(p, code, "return")->type == app::LuaSyntax::Keyword);
+    TEST_CHECK(FindBlock(p, code, "if")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "and")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "then")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "print")->type == app::CodeKeyword::BuiltIn);
+    TEST_CHECK(FindBlock(p, code, "'a+b'")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "elseif")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "else")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "end")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "while")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "do")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "break")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "for")->type == app::CodeKeyword::Keyword);
+    TEST_CHECK(FindBlock(p, code, "assert")->type == app::CodeKeyword::BuiltIn);
+    TEST_CHECK(FindBlock(p, code, "MyFunction1")->type == app::CodeKeyword::FunctionCall);
+    TEST_CHECK(FindBlock(p, code, "MyFunction2")->type == app::CodeKeyword::FunctionCall);
+    TEST_CHECK(FindBlock(p, code, "MyTableMethod3")->type == app::CodeKeyword::FunctionCall);
+    TEST_CHECK(FindBlock(p, code, "MyTableMethod4")->type == app::CodeKeyword::FunctionCall);
+    TEST_CHECK(FindBlock(p, code, "333")->type == app::CodeKeyword::Literal);
+    TEST_CHECK(FindBlock(p, code, "Method5_1")->type == app::CodeKeyword::FunctionCall);
+    TEST_CHECK(FindBlock(p, code, "Method5_2")->type == app::CodeKeyword::FunctionCall);
+    TEST_CHECK(FindBlock(p, code, "Method6_1")->type == app::CodeKeyword::MethodCall);
+    TEST_CHECK(FindBlock(p, code, "Method6_2")->type == app::CodeKeyword::MethodCall);
+    TEST_CHECK(FindBlock(p, code, "MyObjectMethod7")->type == app::CodeKeyword::MethodCall);
+    TEST_CHECK(FindBlock(p, code, "MyObjectMethod8")->type == app::CodeKeyword::MethodCall);
+    TEST_CHECK(FindBlock(p, code, "return")->type == app::CodeKeyword::Keyword);
 }
 
 void unit_test_symbols()
@@ -213,11 +213,11 @@ end
     TEST_CHECK(p.FindSymbol("foo"));
 
     if (const auto* s = p.FindSymbol("bleh"))
-        TEST_REQUIRE(s->type == app::LuaSymbol::LocalVariable);
+        TEST_REQUIRE(s->type == app::CodeSymbol::LocalVariable);
     if (const auto* s = p.FindSymbol("something"))
-        TEST_REQUIRE(s->type == app::LuaSymbol::LocalVariable);
+        TEST_REQUIRE(s->type == app::CodeSymbol::LocalVariable);
     if (const auto* s = p.FindSymbol("foo"))
-        TEST_REQUIRE(s->type == app::LuaSymbol::LocalVariable);
+        TEST_REQUIRE(s->type == app::CodeSymbol::LocalVariable);
 }
 
 EXPORT_TEST_MAIN(

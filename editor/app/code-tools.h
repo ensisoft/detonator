@@ -28,6 +28,7 @@ class QTextDocument;
 class QTextCursor;
 class QKeyEvent;
 
+#include "editor/app/code-theme.h"
 #include "editor/app/lua-tools.h"
 #include "editor/app/lua-doc.h"
 
@@ -86,6 +87,7 @@ namespace app
     class CodeHighlighter
     {
     public:
+        virtual ~CodeHighlighter() = default;
         // Apply code highlight on the given document.
         virtual void ApplyHighlight(QTextDocument& document) = 0;
         virtual void RemoveHighlight(QTextDocument& document) = 0;
@@ -99,25 +101,25 @@ namespace app
         using Symbol = app::LuaParser::Symbol;
 
         explicit CodeAssistant(app::Workspace* workspace);
-        virtual ~CodeAssistant();
+        ~CodeAssistant() override;
 
         void SetTheme(const QString& theme);
 
         const Symbol* FindSymbol(const QString& name) const;
 
-        virtual bool StartCompletion(const QKeyEvent* event,
-                                     const QTextDocument& document,
-                                     const QTextCursor& cursor)  override;
-        virtual void FilterPossibleCompletions(const QString& input) override;
-        virtual bool FinishCompletion(const QString& input,
-                                      const QModelIndex& index,
-                                      const QTextDocument& document,
-                                      QTextCursor& cursor)  override;
-        virtual ApiHelp GetCompletionHelp(const QModelIndex& index) const override;
-        virtual QAbstractItemModel* GetCompletionModel() override;
+        bool StartCompletion(const QKeyEvent* event,
+                             const QTextDocument& document,
+                             const QTextCursor& cursor)  override;
+        void FilterPossibleCompletions(const QString& input) override;
+        bool FinishCompletion(const QString& input,
+                              const QModelIndex& index,
+                              const QTextDocument& document,
+                              QTextCursor& cursor)  override;
+        ApiHelp GetCompletionHelp(const QModelIndex& index) const override;
+        QAbstractItemModel* GetCompletionModel() override;
 
-        virtual void ApplyHighlight(QTextDocument& document) override;
-        virtual void RemoveHighlight(QTextDocument& document) override;
+        void ApplyHighlight(QTextDocument& document) override;
+        void RemoveHighlight(QTextDocument& document) override;
 
         void SetScriptId(const std::string& id)
         { mScriptId = id; }
@@ -135,7 +137,7 @@ namespace app
     private:
         class SyntaxHighlightImpl;
         SyntaxHighlightImpl* mHilight = nullptr;
-        app::LuaTheme mTheme;
+        app::CodeColorTheme mTheme;
         app::LuaParser mParser;
         app::LuaDocTableModel mModel;
         app::LuaDocModelProxy mProxy;
