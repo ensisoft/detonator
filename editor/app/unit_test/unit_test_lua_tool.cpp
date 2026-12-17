@@ -67,6 +67,8 @@ const app::LuaParser::SyntaxBlock* FindBlock(const app::LuaParser& p, const QStr
 
 void unit_test_syntax()
 {
+    TEST_CASE(test::Type::Other)
+
     app::LuaParser p;
 
     const QString code = R"(
@@ -192,6 +194,8 @@ end
 
 void unit_test_symbols()
 {
+    TEST_CASE(test::Type::Other)
+
 const QString code = R"(
 local bleh = true
 
@@ -216,9 +220,11 @@ end
         TEST_REQUIRE(s->type == app::LuaSymbol::LocalVariable);
 }
 
+EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
     unit_test_syntax();
     unit_test_symbols();
     return 0;
-} //
+}
+) // TEST_MAIN

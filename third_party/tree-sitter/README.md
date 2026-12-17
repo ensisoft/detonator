@@ -1,6 +1,5 @@
-Treesitter 0.20.7
+Treesitter 0.27.3
+https://github.com/tree-sitter/tree-sitter
 
-https://github.com/tree-sitter/tree-sitter-json
-
-Treesitter-lua 2.1.3
-https://github.com/Azganoth/tree-sitter-lua
+Treesitter-lua 0.5.0 (ABI 15)
+https://github.com/tree-sitter-grammars/tree-sitter-lua

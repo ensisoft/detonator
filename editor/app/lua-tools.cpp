@@ -437,7 +437,7 @@ void LuaParser::QuerySyntax(const QByteArray& source, TSTree* ast)
 
     // a good place to try and see how/what type of S expressions to create
     // to query the tree is the Lua grammar tests for tree-sitter.
-    // https://github.com/Azganoth/tree-sitter-lua/tree/master/test/corpus
+    // https://github.com/tree-sitter-grammars/tree-sitter-lua/tree/master/test/corpus
 
     // alternative is to use the test app under third_party/tree-sitter and
     // print the S expression to stdout and see what expression some Lua code maps to.
@@ -487,27 +487,25 @@ void LuaParser::QuerySyntax(const QByteArray& source, TSTree* ast)
 ;; pattern 3
 ;; match MyFunction()  or MyFunction(123)
 
-(call
-   function:  (variable name: (identifier) @function_name )
-   arguments: (argument_list)
+(function_call
+   name:      (identifier) @function_name
+   arguments: (arguments)
 )
 
 ;; pattern 4
 ;; match table.SomeFunction() or table.SomeFunction(123)
 
-(call
-   function:  (variable table: (_)
-                        field: (identifier) @function_name)
-   arguments: (argument_list)
+(function_call
+   name:      (dot_index_expression field: (identifier) @function_name)
+   arguments: (arguments)
 )
 
 ;; pattern 5
 ;; match object:SomeMethod() or object::SomeMethod(123)
 
-(call
-    function: (variable table:   (_)
-                         method: (identifier) @function_name)
-    arguments: (argument_list)
+(function_call
+    name:      (method_index_expression method: (identifier) @function_name)
+    arguments: (arguments)
 )
 
 ;; pattern 6
@@ -518,12 +516,12 @@ void LuaParser::QuerySyntax(const QByteArray& source, TSTree* ast)
 ;; but this is actually fine since the previous matches
 ;; capture just the method/function names.
 
-(variable table: (identifier)
-          field: (identifier) @field_name)
+(dot_index_expression table: (identifier)
+                      field: (identifier) @field_name)
 
 ;; pattern 7
 ;; match function MyFunction() ... end
-(function_definition_statement name: (identifier) @function_def_name)
+(function_declaration name: (identifier) @function_def_name)
 
 ;; pattern 8
 [
@@ -670,12 +668,13 @@ void LuaParser::QuerySymbols(const QByteArray& source, TSTree* ast)
     {
 const char* q = R"foo(
 ;; pattern 0
-(local_variable_declaration
-    (variable_list (variable name: (identifier) @var_name ))
-    (expression_list)
+(variable_declaration
+    (assignment_statement
+        (variable_list name: (identifier) @var_name)
+        (expression_list))
 )
 ;; pattern 1
-(function_definition_statement name: (identifier) @function_def_name)
+(function_declaration name: (identifier) @function_def_name)
 
 )foo";
         uint32_t error_offset;
