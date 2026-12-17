@@ -387,6 +387,8 @@ add_library(GameLib
     game/timeline_transform_animator.cpp)
 add_library(EngineLib
     engine/audio.cpp
+    engine/c4_game_runtime.cpp
+    engine/c4_glue.cpp
     engine/camera.cpp
     engine/context.cpp
     engine/cpp_game_runtime.cpp
@@ -412,6 +414,16 @@ add_library(UiLib
     uikit/layout.cpp
     uikit/widget.cpp
     uikit/window.cpp)
+add_library(ScriptLib
+    script/assembler.cpp
+    script/builtin/math.cpp
+    script/ast.cpp
+    script/compiler.cpp
+    script/lexer.cpp
+    script/opcode.cpp
+    script/parser.cpp
+    script/verify.cpp
+    script/vm.cpp)
 
 target_include_directories(AudioLib  PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
 target_include_directories(BaseLib   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
@@ -420,6 +432,9 @@ target_include_directories(GameLib   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
 target_include_directories(GfxLib    PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
 target_include_directories(EngineLib PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
 target_include_directories(UiLib     PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
+target_include_directories(ScriptLib PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
+# the engine runs C4 scripts
+target_link_libraries(EngineLib PUBLIC ScriptLib)
 if (UNIX)
     target_compile_options(AudioLib  PRIVATE -fPIC)
     target_compile_options(DataLib   PRIVATE -fPIC)
@@ -428,6 +443,7 @@ if (UNIX)
     target_compile_options(GfxLib    PRIVATE -fPIC)
     target_compile_options(EngineLib PRIVATE -fPIC)
     target_compile_options(UiLib     PRIVATE -fPIC)
+    target_compile_options(ScriptLib PRIVATE -fPIC)
 
     target_link_libraries(AudioLib INTERFACE pulse)
     target_link_libraries(AudioLib INTERFACE pthread)
@@ -1210,6 +1226,7 @@ add_executable(unit_test_tilemap   game/unit_test/unit_test_tilemap.cpp)
 
 # engine tests
 add_executable(unit_test_settings engine/unit_test/unit_test_settings.cpp)
+add_executable(unit_test_c4       engine/unit_test/unit_test_c4.cpp)
 add_executable(unit_test_lua      engine/unit_test/unit_test_lua.cpp)
 add_executable(unit_test_renderer engine/unit_test/unit_test_renderer.cpp)
 add_executable(unit_test_ui       engine/unit_test/unit_test_ui.cpp)
@@ -1224,6 +1241,10 @@ target_link_libraries(unit_test_anim      GameLib DataLib BaseLib ${CONAN_LIBS})
 target_link_libraries(unit_test_tree      GameLib DataLib BaseLib)
 target_link_libraries(unit_test_lua       EngineLib GameLib GfxLib DataLib UiLib AudioLib BaseLib wdk_system Lua ${CONAN_LIBS})
 target_link_libraries(unit_test_settings  EngineLib DataLib BaseLib UiLib)
+target_link_libraries(unit_test_c4        EngineLib GameLib GfxLib DataLib UiLib AudioLib BaseLib wdk_system Lua ${CONAN_LIBS})
+target_include_directories(unit_test_c4   PRIVATE "${CMAKE_CURRENT_LIST_DIR}/engine/unit_test")
+target_compile_definitions(unit_test_c4   PRIVATE SCRIPT_EXAMPLES_DIR="${CMAKE_CURRENT_LIST_DIR}/script/examples")
+add_test(NAME unit_test_c4        COMMAND unit_test_c4)
 target_link_libraries(unit_test_renderer  EngineLib GameLib GfxLib DataLib BaseLib UiLib wdk_system wdk_desktop_gl ${CONAN_LIBS})
 target_link_libraries(unit_test_ui        EngineLib GameLib GfxLib DataLib BaseLib UiLib wdk_system wdk_desktop_gl ${CONAN_LIBS})
 
@@ -1237,6 +1258,28 @@ target_include_directories(unit_test_settings  PRIVATE "${CMAKE_CURRENT_LIST_DIR
 target_include_directories(unit_test_lua       PRIVATE "${CMAKE_CURRENT_LIST_DIR}/engine/unit_test")
 target_include_directories(unit_test_renderer  PRIVATE "${CMAKE_CURRENT_LIST_DIR}/engine/unit_test")
 target_include_directories(unit_test_ui        PRIVATE "${CMAKE_CURRENT_LIST_DIR}/engine/unit_test")
+# script (C4) tests and benchmark
+add_executable(unit_test_script script/unit_test/unit_test_vm.cpp)
+target_link_libraries(unit_test_script ScriptLib BaseLib)
+target_include_directories(unit_test_script PRIVATE "${CMAKE_CURRENT_LIST_DIR}/script/unit_test")
+add_test(NAME unit_test_script COMMAND unit_test_script)
+
+add_executable(unit_test_script_parser script/unit_test/unit_test_parser.cpp)
+target_link_libraries(unit_test_script_parser ScriptLib BaseLib)
+target_include_directories(unit_test_script_parser PRIVATE "${CMAKE_CURRENT_LIST_DIR}/script/unit_test")
+target_compile_definitions(unit_test_script_parser PRIVATE SCRIPT_EXAMPLES_DIR="${CMAKE_CURRENT_LIST_DIR}/script/examples")
+add_test(NAME unit_test_script_parser COMMAND unit_test_script_parser)
+
+add_executable(unit_test_script_compiler script/unit_test/unit_test_compiler.cpp)
+target_link_libraries(unit_test_script_compiler ScriptLib BaseLib)
+target_include_directories(unit_test_script_compiler PRIVATE "${CMAKE_CURRENT_LIST_DIR}/script/unit_test")
+target_compile_definitions(unit_test_script_compiler PRIVATE SCRIPT_EXAMPLES_DIR="${CMAKE_CURRENT_LIST_DIR}/script/examples")
+add_test(NAME unit_test_script_compiler COMMAND unit_test_script_compiler)
+
+add_executable(bench_script script/bench/bench_script.cpp)
+target_link_libraries(bench_script ScriptLib BaseLib Lua)
+target_include_directories(bench_script PRIVATE "${CMAKE_CURRENT_LIST_DIR}/config")
+
 add_test(NAME unit_test_tree      COMMAND unit_test_tree)
 add_test(NAME unit_test_anim      COMMAND unit_test_anim)
 add_test(NAME unit_test_settings  COMMAND unit_test_settings)

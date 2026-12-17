@@ -9,7 +9,7 @@ The repository contains multiple independent libraries for game play, audio, gra
 The engine then contains the "subsystems" that make use of those libraries to implement engine functionality.
 
 ### Libraries
-
+Click here for details about the [Script](script/README.md "Audio readme") library.<br>
 Click here for details about the [Audio](audio/README.md "Audio readme") library.  
 Click here for details about the [Graphics](graphics/README.md "Graphics readme") library.  
 Click here for details about the [Game play](game/README.md "Game readme") library. (TODO)  

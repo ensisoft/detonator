@@ -1,0 +1,742 @@
+// Copyright (C) 2020-2026 Sami Väisänen
+// Copyright (C) 2020-2026 Ensisoft http://www.ensisoft.com
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "config.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "script/parser.h"
+
+namespace script
+{
+namespace {
+
+using namespace ast;
+
+// Thrown by the parser on the first syntax error. It never leaves this file,
+// Parse() turns it into the error result.
+struct SyntaxError {
+    Error error;
+};
+
+class Parser
+{
+public:
+    explicit Parser(std::vector<Token> tokens)
+      : mTokens(std::move(tokens))
+    {}
+
+    void ParseModule(Module& module)
+    {
+        for (;;)
+        {
+            while (Match(Tok::Semicolon)) {}
+            if (Check(Tok::Eof))
+                break;
+
+            if (Check(Tok::Include))
+            {
+                module.includes.push_back(ParseInclude());
+            }
+            else if (Check(Tok::Import))
+            {
+                module.imports.push_back(ParseImport());
+            }
+            else if (Check(Tok::Export))
+            {
+                Advance();
+                if (!Check(Tok::Function))
+                    Fail(Cur(), "expected 'function' after 'export' but found " + Describe(Cur()));
+                auto fn = ParseFunction();
+                fn.exported = true;
+                module.functions.push_back(std::move(fn));
+            }
+            else if (Check(Tok::Function))
+            {
+                module.functions.push_back(ParseFunction());
+            }
+            else if (IsDeclarationStart())
+            {
+                module.variables.push_back(ParseVarDecl());
+            }
+            else
+            {
+                Fail(Cur(), "expected a function, an include('...'), an import('...') or a variable declaration at the top level but found " + Describe(Cur()));
+            }
+        }
+    }
+private:
+    // Limits the recursion of the parser. The parser is a recursive descent
+    // parser so the input decides how deep the call stack gets. Parentheses,
+    // unary operators and blocks can be nested only so deep.
+    class Nesting
+    {
+    public:
+        Nesting(Parser& parser, SourceLoc loc)
+          : mParser(parser)
+        {
+            if (++mParser.mNesting > kMaxNesting)
+                Fail(loc, "the code is nested too deeply");
+        }
+        ~Nesting()
+        { --mParser.mNesting; }
+        Nesting(const Nesting&) = delete;
+        Nesting& operator=(const Nesting&) = delete;
+    private:
+        Parser& mParser;
+    };
+
+    // Set the depth of the expression from its operands and make sure that
+    // the tree doesn't get too deep. A long chain like a + b + c + ... is
+    // parsed with a loop but it still produces a tree that is as deep as
+    // the chain is long.
+    static void SetDepth(Expr& expr)
+    {
+        uint32_t depth = 0;
+        for (const auto& operand : expr.operands)
+            depth = std::max(depth, operand->depth);
+        expr.depth = depth + 1;
+        if (expr.depth > kMaxExpressionDepth)
+            Fail(expr.loc, "the expression is too long or too complex");
+    }
+
+    // --- tokens ---
+    const Token& Cur() const
+    { return mTokens[mPos]; }
+
+    const Token& Peek(size_t offset) const
+    { return mTokens[std::min(mPos + offset, mTokens.size() - 1)]; }
+
+    bool Check(Tok kind) const
+    { return Cur().kind == kind; }
+
+    const Token& Advance()
+    {
+        const auto& token = mTokens[mPos];
+        if (mPos + 1 < mTokens.size())
+            ++mPos;
+        return token;
+    }
+
+    bool Match(Tok kind)
+    {
+        if (!Check(kind))
+            return false;
+        Advance();
+        return true;
+    }
+
+    const Token& Expect(Tok kind, const char* context = nullptr)
+    {
+        if (!Check(kind))
+        {
+            std::string message = std::string("expected ") + TokenName(kind);
+            if (context)
+                message += std::string(" ") + context;
+            message += " but found " + Describe(Cur());
+            Fail(Cur(), std::move(message));
+        }
+        return Advance();
+    }
+
+    static std::string Describe(const Token& token)
+    {
+        if (token.kind == Tok::Identifier)
+            return "the name '" + token.text + "'";
+        if (token.kind == Tok::TypeName)
+            return "the type name '" + token.text + "'";
+        return TokenName(token.kind);
+    }
+
+    [[noreturn]]
+    static void Fail(const Token& at, std::string message)
+    {
+        throw SyntaxError{Error{std::move(message), at.loc}};
+    }
+
+    [[noreturn]]
+    static void Fail(SourceLoc loc, std::string message)
+    {
+        throw SyntaxError{Error{std::move(message), loc}};
+    }
+
+    // --- declarations ---
+    Include ParseInclude()
+    {
+        Include include;
+        // include('path') as in Lua. Unlike in Lua it is resolved when the
+        // script is compiled, the included script becomes part of this one.
+        include.loc = Advance().loc;
+        Expect(Tok::LParen, "after 'include'");
+        include.path = Expect(Tok::String, "(the path of the script to include)").text;
+        Expect(Tok::RParen, "to close 'include'");
+        return include;
+    }
+
+    // import('Class') as Alias
+    Import ParseImport()
+    {
+        Import import;
+        import.loc = Advance().loc;
+        Expect(Tok::LParen, "after 'import'");
+        import.module = Expect(Tok::String, "(the name of the class whose script to import)").text;
+        Expect(Tok::RParen, "to close 'import'");
+        if (Match(Tok::As))
+        {
+            import.alias_loc = Cur().loc;
+            import.alias = Expect(Tok::Identifier, "(the name to call the script's functions with)").text;
+        }
+        return import;
+    }
+
+    bool IsDeclarationStart() const
+    {
+        // A declaration starts with a type, either a built-in type name
+        // or the name of a host class. A class name is an identifier
+        // so the only way to tell it from an expression is that it is
+        // followed by the name of the thing that's being declared.
+        if (Check(Tok::TypeName))
+            return true;
+        return Check(Tok::Identifier) && Peek(1).kind == Tok::Identifier;
+    }
+
+    TypeSpec ParseTypeSpec()
+    {
+        TypeSpec spec;
+        spec.loc = Cur().loc;
+        if (Check(Tok::TypeName))
+        {
+            spec.builtin = true;
+            spec.type    = Advance().type;
+        }
+        else if (Check(Tok::Identifier))
+        {
+            spec.builtin = false;
+            spec.name    = Advance().text;
+        }
+        else Fail(Cur(), "expected a type but found " + Describe(Cur()));
+        return spec;
+    }
+
+    StmtPtr ParseVarDecl()
+    {
+        auto stmt = std::make_unique<Stmt>();
+        stmt->kind = StmtKind::VarDecl;
+        stmt->loc  = Cur().loc;
+        stmt->type = ParseTypeSpec();
+        stmt->name = Expect(Tok::Identifier, "(the name of the variable)").text;
+        if (Match(Tok::Assign))
+            stmt->value = ParseExpr();
+        return stmt;
+    }
+
+    Function ParseFunction()
+    {
+        Function fn;
+        fn.loc  = Advance().loc;
+        fn.name = Expect(Tok::Identifier, "(the name of the function)").text;
+        Expect(Tok::LParen, "after the function name");
+        if (!Check(Tok::RParen))
+        {
+            do
+            {
+                Param param;
+                param.loc  = Cur().loc;
+                param.type = ParseTypeSpec();
+                param.name = Expect(Tok::Identifier, "(the name of the parameter)").text;
+                fn.params.push_back(std::move(param));
+            }
+            while (Match(Tok::Comma));
+        }
+        Expect(Tok::RParen, "to close the parameter list");
+        if (Match(Tok::Colon))
+            fn.ret = ParseTypeSpec();
+        fn.body = ParseBlock();
+        Expect(Tok::End, "to close the function");
+        return fn;
+    }
+
+    // --- statements ---
+    static bool IsBlockEnd(Tok kind)
+    { return kind == Tok::End || kind == Tok::Else || kind == Tok::Elseif || kind == Tok::Eof; }
+
+    Block ParseBlock()
+    {
+        Nesting nesting(*this, Cur().loc);
+        Block block;
+        for (;;)
+        {
+            while (Match(Tok::Semicolon)) {}
+            if (IsBlockEnd(Cur().kind))
+                break;
+            const bool is_return = Check(Tok::Return);
+            block.statements.push_back(ParseStatement());
+            if (is_return)
+            {
+                while (Match(Tok::Semicolon)) {}
+                if (!IsBlockEnd(Cur().kind))
+                    Fail(Cur(), "'return' must be the last statement in a block");
+                break;
+            }
+        }
+        return block;
+    }
+
+    StmtPtr ParseStatement()
+    {
+        switch (Cur().kind)
+        {
+            case Tok::If:     return ParseIf();
+            case Tok::While:  return ParseWhile();
+            case Tok::For:    return ParseFor();
+            case Tok::Return: return ParseReturn();
+            case Tok::Break: {
+                auto stmt = std::make_unique<Stmt>();
+                stmt->kind = StmtKind::Break;
+                stmt->loc  = Advance().loc;
+                return stmt;
+            }
+            case Tok::Continue: {
+                auto stmt = std::make_unique<Stmt>();
+                stmt->kind = StmtKind::Continue;
+                stmt->loc  = Advance().loc;
+                return stmt;
+            }
+            case Tok::Function:
+                Fail(Cur(), "functions can only be declared at the top level");
+            case Tok::Include:
+                Fail(Cur(), "'include' can only be written at the top level");
+            case Tok::Import:
+                Fail(Cur(), "'import' can only be written at the top level");
+            case Tok::Export:
+                Fail(Cur(), "'export' can only be written in front of a function at the top level");
+            default:
+                break;
+        }
+        if (IsDeclarationStart())
+            return ParseVarDecl();
+        return ParseAssignOrCall();
+    }
+
+    // A name, or a field of a plain target: v, v.x, e.velocity.x
+    static bool IsPlainTarget(const Expr& expr)
+    {
+        if (expr.kind == ExprKind::Name)
+            return true;
+        return expr.kind == ExprKind::Field && IsPlainTarget(*expr.operands[0]);
+    }
+
+    static ExprPtr CloneTarget(const Expr& expr)
+    {
+        auto copy = std::make_unique<Expr>();
+        copy->kind  = expr.kind;
+        copy->loc   = expr.loc;
+        copy->text  = expr.text;
+        copy->depth = expr.depth;
+        if (expr.kind == ExprKind::Field)
+            copy->operands.push_back(CloneTarget(*expr.operands[0]));
+        return copy;
+    }
+
+    StmtPtr ParseAssignOrCall()
+    {
+        auto stmt = std::make_unique<Stmt>();
+        stmt->loc = Cur().loc;
+        auto expr = ParsePostfix();
+        if (Match(Tok::Assign))
+        {
+            if (expr->kind != ExprKind::Name && expr->kind != ExprKind::Field)
+                Fail(stmt->loc, "cannot assign to this expression, only variables and fields can be assigned");
+            stmt->kind   = StmtKind::Assign;
+            stmt->target = std::move(expr);
+            stmt->value  = ParseExpr();
+            return stmt;
+        }
+        if (Check(Tok::PlusAssign) || Check(Tok::MinusAssign) || Check(Tok::StarAssign) || Check(Tok::SlashAssign))
+        {
+            // a += b is the same as a = a + (b). The target is written twice
+            // so it can only be a name or a field of a name: nothing that is
+            // called, so that it is evaluated only once.
+            const auto kind = Cur().kind;
+            const auto op = kind == Tok::PlusAssign  ? BinaryOp::Add :
+                            kind == Tok::MinusAssign ? BinaryOp::Sub :
+                            kind == Tok::StarAssign  ? BinaryOp::Mul : BinaryOp::Div;
+            const auto op_loc = Advance().loc;
+            if (!IsPlainTarget(*expr))
+                Fail(stmt->loc, std::string("the target of ") + TokenName(kind) +
+                     " must be a variable or a field of a variable, it cannot be a call or have one inside");
+            auto target = CloneTarget(*expr);
+            stmt->kind   = StmtKind::Assign;
+            stmt->target = std::move(expr);
+            stmt->value  = MakeBinary(op, op_loc, std::move(target), ParseExpr());
+            return stmt;
+        }
+        if (expr->kind != ExprKind::Call && expr->kind != ExprKind::MethodCall)
+            Fail(stmt->loc, "this expression is not a statement, only function calls and assignments are");
+        stmt->kind  = StmtKind::Expression;
+        stmt->value = std::move(expr);
+        return stmt;
+    }
+
+    StmtPtr ParseIf()
+    {
+        auto stmt = std::make_unique<Stmt>();
+        stmt->kind = StmtKind::If;
+        stmt->loc  = Advance().loc;
+        stmt->conditions.push_back(ParseExpr());
+        Expect(Tok::Then, "after the condition");
+        stmt->blocks.push_back(ParseBlock());
+        while (Check(Tok::Elseif))
+        {
+            Advance();
+            stmt->conditions.push_back(ParseExpr());
+            Expect(Tok::Then, "after the condition");
+            stmt->blocks.push_back(ParseBlock());
+        }
+        if (Match(Tok::Else))
+        {
+            stmt->has_else = true;
+            stmt->blocks.push_back(ParseBlock());
+        }
+        Expect(Tok::End, "to close the 'if'");
+        return stmt;
+    }
+
+    StmtPtr ParseWhile()
+    {
+        auto stmt = std::make_unique<Stmt>();
+        stmt->kind = StmtKind::While;
+        stmt->loc  = Advance().loc;
+        stmt->conditions.push_back(ParseExpr());
+        Expect(Tok::Do, "after the condition");
+        stmt->blocks.push_back(ParseBlock());
+        Expect(Tok::End, "to close the 'while'");
+        return stmt;
+    }
+
+    StmtPtr ParseFor()
+    {
+        auto stmt = std::make_unique<Stmt>();
+        stmt->kind = StmtKind::For;
+        stmt->loc  = Advance().loc;
+        stmt->type = ParseTypeSpec();
+        stmt->name = Expect(Tok::Identifier, "(the name of the loop variable)").text;
+        if (Match(Tok::In))
+        {
+            // for Entity e in list do ... end
+            stmt->kind  = StmtKind::ForIn;
+            stmt->value = ParseExpr();
+            Expect(Tok::Do, "after the object that the loop goes through");
+            stmt->blocks.push_back(ParseBlock());
+            Expect(Tok::End, "to close the 'for'");
+            return stmt;
+        }
+        Expect(Tok::Assign, "after the loop variable (or 'in' to go through an object)");
+        stmt->value = ParseExpr();
+        Expect(Tok::Comma, "after the start value of the loop");
+        stmt->limit = ParseExpr();
+        if (Match(Tok::Comma))
+            stmt->step = ParseExpr();
+        Expect(Tok::Do, "after the loop range");
+        stmt->blocks.push_back(ParseBlock());
+        Expect(Tok::End, "to close the 'for'");
+        return stmt;
+    }
+
+    StmtPtr ParseReturn()
+    {
+        auto stmt = std::make_unique<Stmt>();
+        stmt->kind = StmtKind::Return;
+        stmt->loc  = Advance().loc;
+        if (!IsBlockEnd(Cur().kind) && !Check(Tok::Semicolon))
+            stmt->value = ParseExpr();
+        return stmt;
+    }
+
+    // --- expressions ---
+    static ExprPtr MakeBinary(BinaryOp op, SourceLoc loc, ExprPtr lhs, ExprPtr rhs)
+    {
+        auto expr = std::make_unique<Expr>();
+        expr->kind      = ExprKind::Binary;
+        expr->loc       = loc;
+        expr->binary_op = op;
+        expr->operands.push_back(std::move(lhs));
+        expr->operands.push_back(std::move(rhs));
+        SetDepth(*expr);
+        return expr;
+    }
+
+    ExprPtr ParseExpr()
+    {
+        Nesting nesting(*this, Cur().loc);
+        return ParseOr();
+    }
+
+    ExprPtr ParseOr()
+    {
+        auto lhs = ParseAnd();
+        while (Check(Tok::Or))
+        {
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(BinaryOp::Or, loc, std::move(lhs), ParseAnd());
+        }
+        return lhs;
+    }
+
+    ExprPtr ParseAnd()
+    {
+        auto lhs = ParseComparison();
+        while (Check(Tok::And))
+        {
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(BinaryOp::And, loc, std::move(lhs), ParseComparison());
+        }
+        return lhs;
+    }
+
+    ExprPtr ParseComparison()
+    {
+        auto lhs = ParseConcat();
+        for (;;)
+        {
+            BinaryOp op;
+            switch (Cur().kind)
+            {
+                case Tok::Eq: op = BinaryOp::Eq; break;
+                case Tok::Ne: op = BinaryOp::Ne; break;
+                case Tok::Lt: op = BinaryOp::Lt; break;
+                case Tok::Le: op = BinaryOp::Le; break;
+                case Tok::Gt: op = BinaryOp::Gt; break;
+                case Tok::Ge: op = BinaryOp::Ge; break;
+                default: return lhs;
+            }
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(op, loc, std::move(lhs), ParseConcat());
+        }
+    }
+
+    // The concatenation is right associative, and binds looser than the
+    // arithmetic like in Lua. The chain is parsed with a loop and the tree is
+    // made from the end so that a long chain doesn't need a deep recursion.
+    ExprPtr ParseConcat()
+    {
+        auto first = ParseAdditive();
+        if (!Check(Tok::Concat))
+            return first;
+        std::vector<ExprPtr> operands;
+        std::vector<SourceLoc> locs;
+        operands.push_back(std::move(first));
+        while (Check(Tok::Concat))
+        {
+            locs.push_back(Advance().loc);
+            operands.push_back(ParseAdditive());
+        }
+        auto rhs = std::move(operands.back());
+        operands.pop_back();
+        while (!operands.empty())
+        {
+            rhs = MakeBinary(BinaryOp::Concat, locs.back(), std::move(operands.back()), std::move(rhs));
+            operands.pop_back();
+            locs.pop_back();
+        }
+        return rhs;
+    }
+
+    ExprPtr ParseAdditive()
+    {
+        auto lhs = ParseMultiplicative();
+        while (Check(Tok::Plus) || Check(Tok::Minus))
+        {
+            const auto op  = Check(Tok::Plus) ? BinaryOp::Add : BinaryOp::Sub;
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(op, loc, std::move(lhs), ParseMultiplicative());
+        }
+        return lhs;
+    }
+
+    ExprPtr ParseMultiplicative()
+    {
+        auto lhs = ParseUnary();
+        while (Check(Tok::Star) || Check(Tok::Slash) || Check(Tok::Percent))
+        {
+            const auto op = Check(Tok::Star)  ? BinaryOp::Mul :
+                            Check(Tok::Slash) ? BinaryOp::Div : BinaryOp::Mod;
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(op, loc, std::move(lhs), ParseUnary());
+        }
+        return lhs;
+    }
+
+    ExprPtr ParseUnary()
+    {
+        if (Check(Tok::Minus) || Check(Tok::Not))
+        {
+            auto expr = std::make_unique<Expr>();
+            expr->kind     = ExprKind::Unary;
+            expr->unary_op = Check(Tok::Minus) ? UnaryOp::Negate : UnaryOp::Not;
+            expr->loc      = Advance().loc;
+            {
+                Nesting nesting(*this, expr->loc);
+                expr->operands.push_back(ParseUnary());
+            }
+            SetDepth(*expr);
+            return expr;
+        }
+        return ParsePostfix();
+    }
+
+    ExprPtr ParsePostfix()
+    {
+        auto expr = ParsePrimary();
+        for (;;)
+        {
+            if (Check(Tok::Dot))
+            {
+                const auto loc = Advance().loc;
+                auto field = std::make_unique<Expr>();
+                field->kind = ExprKind::Field;
+                field->loc  = loc;
+                field->text = Expect(Tok::Identifier, "after '.' (the name of the field)").text;
+                field->operands.push_back(std::move(expr));
+                SetDepth(*field);
+                expr = std::move(field);
+            }
+            else if (Check(Tok::Colon))
+            {
+                const auto loc = Advance().loc;
+                auto call = std::make_unique<Expr>();
+                call->kind = ExprKind::MethodCall;
+                call->loc  = loc;
+                call->text = Expect(Tok::Identifier, "after ':' (the name of the method)").text;
+                call->operands.push_back(std::move(expr));
+                Expect(Tok::LParen, "after the method name");
+                ParseArguments(*call);
+                SetDepth(*call);
+                expr = std::move(call);
+            }
+            else if (Check(Tok::LParen))
+            {
+                const auto loc = Advance().loc;
+                auto call = std::make_unique<Expr>();
+                call->kind = ExprKind::Call;
+                call->loc  = loc;
+                call->operands.push_back(std::move(expr));
+                ParseArguments(*call);
+                SetDepth(*call);
+                expr = std::move(call);
+            }
+            else return expr;
+        }
+    }
+
+    // The opening parenthesis has been consumed.
+    void ParseArguments(Expr& call)
+    {
+        if (!Check(Tok::RParen))
+        {
+            do
+            {
+                call.operands.push_back(ParseExpr());
+            }
+            while (Match(Tok::Comma));
+        }
+        Expect(Tok::RParen, "to close the argument list");
+    }
+
+    ExprPtr ParsePrimary()
+    {
+        auto expr = std::make_unique<Expr>();
+        expr->loc = Cur().loc;
+        switch (Cur().kind)
+        {
+            case Tok::Int:
+                expr->kind = ExprKind::Int;
+                expr->int_value = Advance().int_value;
+                return expr;
+            case Tok::Unsigned:
+                expr->kind = ExprKind::Unsigned;
+                expr->int_value = Advance().int_value;
+                return expr;
+            case Tok::Float:
+                expr->kind = ExprKind::Float;
+                expr->float_value = Advance().float_value;
+                return expr;
+            case Tok::String:
+                expr->kind = ExprKind::String;
+                expr->text = Advance().text;
+                return expr;
+            case Tok::Nil:
+                Advance();
+                expr->kind = ExprKind::Nil;
+                return expr;
+            case Tok::True:
+            case Tok::False:
+                expr->kind = ExprKind::Bool;
+                expr->bool_value = Advance().kind == Tok::True;
+                return expr;
+            case Tok::Identifier:
+                expr->kind = ExprKind::Name;
+                expr->text = Advance().text;
+                return expr;
+            case Tok::TypeName:
+                // A type name in an expression is a constructor or a
+                // conversion, for example vec2(1.0, 2.0) or float(i).
+                if (Peek(1).kind != Tok::LParen)
+                    Fail(Cur(), "expected '(' after the type name '" + Cur().text + "' in an expression");
+                expr->kind = ExprKind::Name;
+                expr->text = Advance().text;
+                return expr;
+            case Tok::LParen: {
+                Advance();
+                auto inner = ParseExpr();
+                Expect(Tok::RParen, "to close the parenthesis");
+                return inner;
+            }
+            default:
+                break;
+        }
+        Fail(Cur(), "expected an expression but found " + Describe(Cur()));
+    }
+private:
+    std::vector<Token> mTokens;
+    size_t mPos = 0;
+    uint32_t mNesting = 0;
+};
+
+} // namespace
+
+bool Parse(std::string_view source, ast::Module* module, Error* error)
+{
+    std::vector<Token> tokens;
+    if (!Tokenize(source, &tokens, error))
+        return false;
+
+    Parser parser(std::move(tokens));
+    try
+    {
+        parser.ParseModule(*module);
+    }
+    catch (const SyntaxError& err)
+    {
+        if (error)
+            *error = err.error;
+        return false;
+    }
+    return true;
+}
+
+} // namespace

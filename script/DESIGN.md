@@ -1,0 +1,776 @@
+# C4: design notes
+
+C4 (the Detonator scripting language) is a small statically typed scripting
+language with a bytecode VM for the engine. This file records design decisions
+and open questions. Nothing here is implemented yet.
+
+## Naming
+
+- The language is called **C4**, or "Detonator scripting language, C4". It only
+  lives inside this project.
+- Code uses generic names, like the rest of the project (`engine`, `gfx`, ...):
+  the directory is `script/` and the C++ namespace is `script` (with
+  sub-namespaces as needed). The runtime class that plugs into the engine is
+  named after the role, not the language.
+
+## Goals
+
+- **Performance first.** When a feature costs speed, the feature loses.
+- Clearly faster than Lua (target ~2-5x on arithmetic/vector-heavy code,
+  unmeasured), and no GC stalls.
+- **Predictable latency.** The variation is what hurts a game, more than a
+  slow average: Lua scripts that normally take a few hundred microseconds
+  occasionally stall for a millisecond or more (seen in Blast, attributed to
+  the garbage collector but not yet proven). C4 calls must cost only what they
+  execute: no stop-the-world pauses, no allocation in the VM's hot path, no
+  collector. Judge changes by p99.9 and max latency per call and per frame,
+  not only by the mean.
+- No C++ toolchain needed by the game author: no recompiles, no custom engine
+  build, no CMake integration, no compiler on the end user's machine.
+- Must run on all platforms including WASM, so no JIT and no native codegen.
+
+Benchmarks to build the case on:
+- 2D racing game, vehicle physics written in script, 6 cars (1 human, 5 AI).
+- Blast demo: `editor/dist/demos/blast/cpp/enemy.cpp` (C++), the Lua motion
+  script `lua/IlR7Jl84BY.lua` and the new language, side by side.
+  (The 2025 `trace.json` is stale: the hot code has since moved to C++.)
+
+## Settled
+
+### Execution
+- Source is compiled to bytecode at resource load time and run in our own VM.
+- Typed register VM with untagged value slots and typed opcodes (`ADD_F32`,
+  `MUL_V3_F32`, ...). No runtime type checks.
+- Bytecode is verified once at load (register indices, jump targets, native
+  indices, arg counts) so the dispatch loop does no per-instruction checks.
+- Computed-goto dispatch (switch fallback for MSVC). Superinstructions later,
+  driven by profiling. Preallocated, fixed-size stack; script-to-script calls
+  allocate nothing.
+- The functions of the math library (`sin`, `cos`, `atan2`, `sqrt`, `pow`, `abs`,
+  `min`, `max`, `dot`, `cross`, `length`, `normalize`, ...) are opcodes, not native
+  calls (see "Libraries").
+
+### C++ interop
+- Native functions live in an indexed table. A call instruction names the
+  index; the compiler resolves `"Entity.GetName"` to an index at load and
+  checks the signature against the static types.
+- Each native function has a template-generated thunk that unpacks arguments
+  straight from the registers and calls the C++ code. No runtime reflection or
+  string lookup.
+- The binding registry can be dumped to JSON, for the compiler and for editor
+  tooling (completion, hover) so there is one source of truth for the API.
+- Hot getters/setters may later be fused into dedicated opcodes. Measure first.
+
+### Language
+- Lua-like syntax with typed declarations: `int foo = 123`. Types are required
+  on declarations, function parameters and return values.
+- Types: bool, int, unsigned, float, double, string, vec2/3/4, mat2/3/4 and
+  their operations. There is no `color` type in the language (decided
+  2026-12-17): a color is a host defined type like `Entity` (for example a
+  class that wraps `Color4f`, with fields `r g b a`), so the language needs no
+  special cases for it. Until the host defines it, the name is an unknown type.
+- Strings: immutable, interned, refcounted. No GC.
+- Statements: `break` and `continue` (the next round of the innermost loop: the
+  condition of a `while`, the counter step of a `for`, the next element of a
+  `for ... in`). The compound assignments `+= -= *= /=` are not a new operation:
+  the parser rewrites `a += b` as `a = a + (b)`, so they work on every type that
+  has the operator and the compiler and the VM don't know about them. The target
+  is written twice, so it can only be a name or a field of a name (`v.x`,
+  `e.pos.y`), never anything that has a call in it. No `%=`, `..=`, `++`.
+- First prototype supports value types only.
+- Planned after the prototype, in this order: nullable values (already needed
+  for lookups), typed arrays, structs, enums, then dictionaries.
+  - Enums are named integer constants checked by the compiler as distinct
+    types; the VM only sees ints. Included only if the implementation stays
+    cheap.
+- Out of scope for now: higher-order functions, function references, lambdas
+  and closures (closures would force heap allocation).
+- No hot reload. The editor restarts the engine for every preview/run.
+
+### Tooling
+- Editor: tree-sitter grammar for highlighting, queries plus a small resolver
+  (backed by the binding registry JSON) for completion and hover. Editor
+  tooling is advisory.
+- Compiler front end is separate and fail-fast: it handles complete programs
+  and reports the first error. It needs no error recovery.
+- Keep the grammar LL(1)-friendly (the one exception is `Type name = ...` vs
+  an expression statement, which needs two tokens of lookahead). A test should
+  feed a corpus of scripts through both the tree-sitter grammar and the
+  compiler parser and check that they agree on accept/reject.
+
+### Integration with the engine and the other runtimes
+
+- The script runtime is a third implementation of `engine::GameRuntime`
+  (`engine/runtime.h`), alongside the Lua and C++ runtimes. It takes part in
+  `BeginLoop`, `Update`, `Tick`, `PostUpdate` and `EndLoop` in the same way.
+- **Callbacks keep the same signatures as the C++ and Lua APIs**, so behaviour
+  is consistent across all three. A game can mix runtimes (as the Blast demo
+  already does) and implement different entities in different ones.
+- **API surface is bound case by case.** The first binding is a minimal set of
+  selected entity methods, to see how it goes. The long-term aim is to keep the
+  script API 1:1 with the Lua API wherever possible; deviations are decided
+  one at a time.
+- **Racing game track data lives in engine data**, not in the script: spatial
+  query trees and tilemap data (the track at tile granularity), queried through
+  the bound native API. Arrays in the language are still needed for per-car and
+  per-wheel state, but not for the track. Because the physics loop will call
+  these queries per wheel per step, the query calls must be cheap (candidates
+  for fused opcodes once measured).
+
+### Runtime errors
+
+Decided 2026-12-17. The engine and the scripts have different rules:
+
+- **The engine's own mistakes** (a bug in the script integration, in the VM, in
+  the compiler's output) are `BUG`/`ASSERT`, offensive programming, as everywhere
+  in the engine. The caller of the engine's API is expected to be right.
+- **A script is content**, the game programmer's code, and it is expected to be wrong
+  sometimes: it uses a nil object, asks for a node that doesn't exist, recurses
+  forever, divides by zero, makes strings until the memory is gone, gives a native a
+  value that its C++ type can't hold. That is not a mistake of the engine, so it
+  must never abort the engine. Nothing that a script can cause is an `ASSERT`.
+
+A script error stops the call of the script (it is a C++ exception inside the VM,
+like the Lua runtime's `GameError`, so the script terminates like it does there).
+`VM::TryCall` returns false and the error text: the message and the script's call
+stack, one line per frame with the function, the script and the line
+(`at Update (enemy.c4:42)`), also across the scripts that called each other with
+imports. The VM works after an error and so does everything else. What the script
+had done before the error stays done (its variables, the entities it changed);
+the objects it made are destroyed like after any call. `C4Runtime` logs the error
+like the Lua runtime does (two `ERROR` lines: where, and the message with the
+call stack) and then throws it (`std::runtime_error`, the `GameError` of Lua), so
+the script halts and the error with its stack trace propagates to the top level (the
+editor's play window or the main app) where the game programmer sees it. It is like a
+native application that hits a SIGSEGV and is killed by the OS. An error in the initial
+values of a script's variables is an error when the script is loaded, like a
+compile error. `VM::Call` is the variant that treats a script error as a `BUG`
+(the tests and the hosts that don't expect one).
+
+**The natives raise script errors.** What a script gives to a native is checked in
+the native, in the glue, and a mistake is `script::RaiseError("...")` (throws
+`script::RuntimeError`), never `ASSERT`. The VM adds the native's name and the call
+stack. The binder does the checks that every native needs: a value that doesn't fit
+the narrower C++ integer, an object that is passed by reference and is nil
+(`const Foo&`; a pointer parameter accepts nil), running out of the memory of the
+call. A native must not change anything that it can't leave as it is before it raises.
+`ASSERT` stays for the glue's own invariants (for example the accessors of the
+properties, whose indices the compiler has already checked).
+
+Legitimate absence (a lookup that finds nothing, a dead ref) is expressed as
+`nil` and checked by the program, not as an error.
+
+#### Summary of the error handling strategy
+
+| Class of error | Example | Who is at fault | Mechanism | Result |
+|---|---|---|---|---|
+| **Engine or glue bug** | A broken binder invariant, an invalid VM state, a property accessor type mismatch in the glue | Engine programmer | `ASSERT()` / `BUG()` (offensive programming) | Abort with a C++ stack trace. Never handled. |
+| **Script compile error** | Syntax error, unknown type, type mismatch, constant too large | Content (script author) | `Compile` returns an error with `file:line` | `C4Runtime` throws on load, the editor shows it. |
+| **Verifier rejection** | Malformed bytecode | Compiler or assembler bug | `BUG()` | Abort. |
+| **Variable initializer error** | `int bad = 1 / zero()` | Content | `VM::TryInitialize` returns the text, `C4Runtime` logs it and throws | Load fails with the trace, e.g. `c4_failing_init2.c4:2`. |
+| **Script runtime error in the VM** | Division by zero, nil method call or field access, stack or recursion limit, arena exhausted, too many objects | Content | `VM::Fail` throws an internal `Failure`; `TryCall` catches it and returns false plus the text | The call stops. The VM stays reusable. The objects the call made are destroyed. |
+| **Script error raised by a native** | Index out of range, nil passed by reference, value that doesn't fit the C++ narrow int | Content | The native calls `script::RaiseError(msg)` (`RuntimeError`); `CallNative` turns it into `Fail("<Native>: msg")` | Same as above. |
+| **Binder checks** | Narrow-int range, nil for a `const T&` argument, arena exhaustion in `MakeOwned`/`StoreString` | Content | Done once in the binder, so every native gets them. Pointer arguments still accept nil. | Same as above. |
+| **Glue validation** | `GetNode(i)`, `EntityList.Get(i)`, `Scene.GetEntity(i)` out of range | Content | `RaiseError` (these used to be `ASSERT`) | Same as above. |
+| **Failed operation (valid request, content missing)** | `FindEntityByInstanceName` finds nothing, `SpawnEntity` of a class that is not in the content | Game content | The native returns `nil` (and the engine logs an `ERROR` where useful) | **Not an error.** The script ran correctly and decides what to do with the `nil`. Like `open()` of a missing file. |
+| **Out of bounds** | `GetEntity(i)`, `GetNode(i)`, `EntityList.Get(i)` with a bad index | Content | Any indexed access has the contract that the index is valid, so `RaiseError`. There is nothing sensible to return. | Fault: the script halts with a trace. Never a nil or a clamped value. |
+| **Cross-script call error** | A failure in an imported script | Content | `CALL_EXT` runs the target with `TryCall` and rethrows `Failure` | One trace across all scripts: `at fn (file:line)` per frame. |
+| **Link error** | Import of a missing or non-exported function, signature mismatch, self import | Content | `LinkExternal` returns an error, `C4Runtime` fails the load | Load fails with the message. |
+| **Fault at the top level** | Any script runtime error in a callback (`BeginPlay`/`Update`/`Tick`/...) | Content | `EntityScript::Call` logs two `ERROR` lines, then throws `std::runtime_error` (the `GameError` equivalent) | The script halts. The error with its trace goes up to the editor's play window or the main app, like a SIGSEGV. |
+| **Direct host use** | Tests and benchmarks | Host | `VM::Call` / `Initialize` (aborting wrappers over `TryCall`) | `BUG` on a script error. Not for the engine path. |
+
+Rules behind the table:
+
+1. **Engine and glue bugs** are never handled. They `ASSERT` or `BUG`.
+2. **Nothing a script can cause may `ASSERT`.** The glue and binder must validate. This is stricter than the Lua integration.
+3. **A script error is a C++ exception** inside the VM and natives. It is caught only at the `TryCall` boundary.
+4. **The trace is built as the error unwinds.** One frame per function with the script name and line, following the call chain across scripts.
+5. **The error is not swallowed.** It is logged and rethrown to the top level, where the game programmer sees it. The script halts.
+6. **There is no rollback.** What the script did before the fault stays (variables, entity changes).
+
+Known gaps:
+
+- `C4Runtime` is not wired into `engine.cpp` yet. The editor's play window still needs the same handling Lua errors get.
+- A native must not leave state it can't recover from before it raises.
+- **A VM that has halted on a script error can only be destroyed** (decided 2026-12-17). Calling it
+  again is not supported and the result is undefined: nothing stops it and nothing is promised, and
+  the engine does not do it (the error goes to the top and the game stops). What must hold is that
+  the VM and its state are safe to destroy after the fault, with everything the script allocated:
+  the arena and the destructors of the objects it made, the strings, the script variables.
+
+### Script lifecycle and per-instance state
+
+Same model as the Lua runtime today:
+
+- One script per entity class. The script runtime creates **one VM instance
+  and one state per class**. During play every entity of that class is
+  dispatched to the same script instance, with a different entity passed to
+  each callback.
+- Script-level variables are therefore **shared by all instances** of the class.
+- Per-instance data lives in **entity variables** (`game::ScriptVar`) declared
+  on the entity class in the editor: typed (string, int, float, vec2/3/4,
+  color, bool, entity/node/material reference, optionally arrays), with
+  `ReadOnly` (shared across instances) and `Private` flags. Each instance has
+  its own mutable copy of the non-read-only ones.
+- The language needs a **property** mechanism and syntax (`e.velocity`) for
+  entity variables. Because the script is bound to one class, the compiler
+  resolves each property at load time against that class's declared variables:
+  unknown names and type mismatches are compile errors, writes to read-only
+  variables are compile errors, and access compiles to a typed slot access
+  instead of Lua's string-keyed lookup through C++.
+- **Own class: static.** The first callback parameter is implicitly typed to
+  the script's own entity class, so `e.velocity` is a typed, compile-time
+  checked direct slot access.
+- **Other entities: dynamic with inline caches.** Lookups return the generic
+  `Entity` type. Property access on it, e.g. `float h = other.health`, is
+  resolved at runtime; the expected type comes from the use site. The opcode
+  carries the property name id and the expected type, plus a one-entry inline
+  cache (class pointer + slot). On a hit it is a load, a compare and the slot
+  access; on a miss it looks the name up in the class's property table, checks
+  the type and refills the cache. A missing property or a type mismatch is a
+  runtime error. Editor classes are NOT registered as types in the script type
+  system (their names such as `Enemy/Demo` are not identifiers, and it would
+  couple the type checker to editor content). Typed casts to specific classes
+  may be added later as a purely additive feature.
+- Mismatch rule (wrong type, missing property, write to a read-only variable):
+  own class is a **compile error**; another entity is a **runtime error**,
+  raised on an inline-cache miss only (a hit has already passed the check).
+  There is no implicit conversion: `float v = e.count` with an int variable is
+  an error. `ScriptVar` types map to script types directly (`Integer`->int, `Float`->float,
+  `Boolean`->bool, `String`->string, `Vec2/3/4`->vec2/3/4; `Color` will map to the
+  host defined color type).
+  Array variables, and the entity/node/material reference types, still need a
+  script-side mapping.
+- Pointers stay thin (8 bytes). Per-class metadata is reached through the
+  entity's class pointer, not carried in the pointer.
+- Entity/node reference variables hold ids (not pointers), so they already
+  follow the "look it up again" rule: reading one yields a nullable raw
+  reference.
+- Once dictionaries exist, scripts can also keep per-instance data in a
+  `dict<id, ...>` held in script-level state.
+
+### Engine object references
+
+Scripts mostly work on the object passed into the callback (e.g.
+`Update(Entity e, ...)`). Anything else comes from a lookup that may return
+`nil`.
+
+Two kinds of reference type:
+
+| | Raw (`Entity`) | Safe (`EntityRef`, name TBD) |
+|---|---|---|
+| Representation | raw pointer | index (+ generation) into the script runtime's ref table |
+| Comes from | callback parameters, engine lookups | explicit conversion from a raw reference |
+| Where it may live | locals, parameters, return values only | anywhere (fields, structs, ...) |
+| Use | method calls directly, no checks | `Get()` returns a nullable raw reference |
+
+- The **compiler enforces** that raw engine object types are never stored in
+  fields/structs/arrays/etc. Violations are compile errors.
+- `Get()` returns a nullable type and the compiler requires a null check
+  before use. Resolve once per callback, then use the raw pointer.
+- The ref table lives in the script runtime, not the engine. It is expected to
+  be small.
+- Refs to *entities* only for now. Nodes always go through their entity.
+
+#### Lifetime (verified against `game/scene.cpp`, `engine/engine.cpp`)
+
+Per iteration the order is:
+
+1. `Scene::BeginLoop`: sets `Killed` on entities in the kill set (propagated
+   to children through the render tree).
+2. Runtime `BeginLoop`.
+3. `Scene::Update`, runtime `Update`: scripts run and can observe `Killed`
+   entities (to react to their death).
+4. Runtime `EndLoop`, which **sweeps the ref table**: every ref whose entity
+   has `Killed` set is nulled. No user code runs here.
+5. `Scene::EndLoop`: deletes `Killed` entities.
+
+An entity dies like this: `Die()` sets `WantsToDie` in iteration N, the scene
+moves it to the kill set in `EndLoop(N)`, `Killed` is set in `BeginLoop(N+1)`,
+it is visible as killed to scripts during iteration N+1, the sweep nulls refs
+and the scene deletes it at the end of N+1. A script sees a dying entity for
+exactly one iteration and then `nil`.
+
+Consequences:
+- `Get()` still returns an entity that is `Killed`. Scripts check
+  `HasBeenKilled()` if they want to treat it as gone.
+- Any raw pointer obtained during a callback is valid until the end of that
+  callback (and in fact the iteration), because deletion only happens in
+  `Scene::EndLoop`.
+
+**HARD CONSTRAINT.** The sweep must test exactly the same predicate that
+`Scene::EndLoop` uses to decide an entity is deleted (the `Killed` flag, via
+`HasBeenKilled()`). If the two ever diverge, a ref dangles and nothing reports
+it. Share the predicate and keep both sides in step whenever either changes.
+
+Also: clear the whole ref table on scene teardown/change.
+
+### Host types (the binder's type system)
+
+`script/` knows nothing about the engine. The glue (`engine/c4_glue.cpp`)
+registers the host's classes with the `Registry`, and everything below works for
+any class, so a new `Foo` and `FooRef` are bound with a few lines in the glue and
+no change to `script/` (the tests in `unit_test_compiler.cpp`,
+`unit_test_compile_object_types`, do exactly that with made up classes).
+
+Every class bound to the registry has a **kind** (decided 2026-12-17):
+
+| Kind | Meaning | Binder call |
+|---|---|---|
+| `Borrowed` | A raw pointer to an object that the engine owns. Valid for the call. Not storable (no script variable can hold it). Can be `nil`; using a nil object is a script error ("the object is nil", the call is stopped with the script's call stack). | `BindClass<T>("Entity")` |
+| `Owned` | An object that the script runtime owns, made by the script with the name of the class, `EntityArgs()`. Lives until the next outermost `VM::Call`, so it can't be kept, and natives must copy what they need instead of keeping the pointer. The class has an **allocation strategy**; the only one now is `Allocation::Arena`. | `BindOwnedClass<T>("EntityArgs", Allocation::Arena)`, `BindConstructor<T, Args...>()` |
+| `Weak` | A safe reference to an engine owned object that can go away (`EntityRef`). Storable in script variables. The only thing that can be done with it is `ref:Get()`, which returns the Borrowed object or `nil`. Made with `EntityRef(entity)`. The host supplies a predicate "is this object gone" and calls `VM::ClearDeadReferences()` (the C4 runtime does it in `EndLoop`, after `EndPlay` and before the scene deletes the killed entities) which stores `nil` into the variables that hold dead objects. | `BindWeakClass<T, &Dead>("EntityRef")` |
+
+- Fields of an object, `args.name = 'x'`, are registered with
+  `BindField<&Getter, &Setter>("Class.field")` (no setter: read only). They are
+  natives (`Class.@get:field`) that the compiler calls, nothing special in
+  the VM. The properties of the script's own entity still use the `SelfDesc`
+  mechanism.
+- `nil` is a keyword. `==`/`~=` compare objects (`EQ_P`, `NE_P`, a pointer
+  compare), also against `nil`. nil can be assigned to Borrowed and Weak
+  variables, not to Owned.
+- `NILCHECK` is emitted before a method call or a field access on a Borrowed
+  object. It is not emitted for the script's own object (the engine never passes
+  nil for it).
+- Arena objects: `Arena::Create<T>` aligns the object and, if `T` has a
+  non trivial destructor, records it. `Arena::Reset` destroys the objects in the
+  reverse order. A call can make at most 65536 objects with destructors, and the
+  arena's byte limit applies, otherwise it is an error (`ASSERT`). A runtime
+  error that stops the call still destroys the objects in the next call or when
+  the VM is destroyed.
+- Class names are reserved: a function or a variable cannot have the name of a
+  type.
+
+- **Host globals** (2026-12-17): `registry.BindGlobal<T>("Scene")` names a
+  read-only Borrowed object that every script has by name (it may share the
+  name of its class: `Scene` is both the type and the object). The values are a
+  table that the host owns and gives to the VMs with `VM::SetHostGlobals`; all
+  the VMs of the runtime share one table. Reading is the single instruction
+  `LOADH`; a global that the host has not set is `nil`. The C4 glue provides
+  `Scene`, `Tilemap` and `Game` (an object whose methods are the engine's free
+  functions: `Game:SpawnEntity(args, 'Class')`, `Game:PostEvent(event)`,
+  `Game:DebugPrint(text)`). The syntax is the same as for any object.
+- **Objects returned by value:** a native can return an Owned class by value,
+  the binder moves it into the arena (`Scene:ListEntitiesByClassName` returns
+  an `EntityList`). The class must have been bound as Owned before the function.
+- **Loops over objects** `for Entity e in list do ... end`: works over any object
+  that has the methods `Count()` (an unsigned) and `Get(index)` (an unsigned
+  index, 0 based). The count is asked once, so an empty list has no iterations and
+  there is no "count - 1"; the loop variable is read only; `break` works. A
+  Borrowed list that is nil is the nil runtime error. `in` is a keyword.
+- **Owned engine types in the glue:** `EntityArgs` (fields `name`, `position`,
+  `scale`, `rotation`, `delay`, `render_layer`, `async_spawn`, `enable_logging`,
+  methods `SetVarInt/Float/Bool/String/Vec2`) and `GameEvent` (fields `from`,
+  `to`, `message`, methods `SetInt/Float/Bool/String/Vec2`). The real C++ structs
+  are used (with their destructors run at the arena reset); `SpawnEntity` and
+  `PostEvent` copy what they need.
+
+Not done yet: weak references stored in containers (the sweep only knows about
+script variables), `script::RaiseError` for natives (both done since),
+`Self`-typed fields of other entities, cross-script `import`/`export`.
+
+### Cross-script calls (`import` / `export`)
+
+Implemented 2026-12-17. `include('x')` pulls the source of `x` into this script
+(static, the state is duplicated per includer). `import('Class') as Alias`
+says that this script calls the exported functions of the script of that entity
+class, which runs in its own VM with its own state, and
+`export function Heal(Entity e, int amount)` marks a function that the other
+scripts can call. The call is `Alias.Heal(e, 5)`. The alias can be left out when the
+class name is a name that can be written in a script (`import('Bar')` is `Bar`);
+a name like `Bullet/Player` needs `as Bullet`. Only the functions of the
+script itself are exported (not the ones of an included script) and not
+the callbacks of the engine.
+
+- **Compile time** needs only the exported signatures of the other script, got by
+  parsing its source (the host gives it with `CompileOptions::import_loader`;
+  declarations only, nothing is compiled), so scripts that import each other
+  compile fine. The imported function becomes an entry of `Program::externals`
+  (one for every function that is called, not for every call) and a call is the
+  instruction `CALL_EXT`.
+- **Types:** the parameters and the return value are the types of the host,
+  never `Self` (the script's own object is only known in the script itself).
+  Owned objects (arena) can be passed in but not returned, strings are
+  copied into the caller's arena on return. The class of the objects is part of
+  the signature.
+- **Linking** is done by the host after the VMs have been loaded:
+  `VM::LinkExternal(index, other_vm, &error)` checks that the function exists, is
+  exported, and has the signature that this script was compiled against, so a
+  changed script is an error at load and not a corrupt call. A script cannot import
+  itself. `C4Runtime` loads the scripts of the imported classes on demand
+  and links them; a script is registered before it is linked so scripts that
+  import each other work. A failed load drops all the loaded scripts.
+- **Initialization:** the variables of a script are initialized after its imports have
+  been linked. An initializer cannot call an imported function (compile error);
+  of two scripts that import each other the one that was loaded first
+  is initialized first.
+- **Running:** a call into a VM that is already running (A calls B calls A) is
+  a runtime error. The call stack of an error shows the frames of the whole
+  chain of scripts. Calling an import that is not linked is a runtime error.
+  (The VM could be made re-entrant later: the nested frame would start above the
+  current stack top and the arena would be reset only for the outermost call.)
+
+## Settled details (formerly open)
+
+- **Dictionary:** typed `dict<K,V>` with insertion-ordered iteration. It comes
+  after arrays and structs. No dynamic `any` values.
+- **ScriptVar storage:** the prototype reads through the existing variant. Flat
+  per-instance storage is revisited later as an optimisation. Variable types
+  with no script equivalent yet (`unsigned`, matrices, anything unmapped) cause
+  a compile or runtime error when a script uses them.
+- **Numeric strictness:** no implicit int-to-float conversion. `/` follows the
+  operand types (integer division on ints); there is no `//`.
+- **Syntax:** return type goes after the parameter list
+  (`function f(...) : float`). Method calls keep the `obj:Method()` form.
+- **Ref table slots:** indices are reused with a generation counter, so a stale
+  `EntityRef` resolves to `nil` and short-lived entities (bullets) are safe.
+- **Ref naming and scope:** `EntityRef`; entities only for now. Nodes resolve
+  through their entity.
+- **Slot layout:** 16-byte slots for vec2/3/4. A matrix is N
+  consecutive slots, one per column (see "Matrices" below).
+- **Known entities:** resolve once through an `EntityRef` per callback and use
+  the raw pointer for the rest of it. Id-based lookups are added to the API.
+
+- **Strings and natives:** string arguments are passed to natives as a
+  pointer plus length into the interned script string (no copy, no ownership
+  transfer). Strings returned by natives are interned on return, which costs a
+  hash, so hot natives should avoid returning strings.
+- **Sharing code:** `include('common')` is resolved statically at compile time
+  (it was `require` until 2026-12-17; `import` now means something else, see
+  "Cross-script calls").
+  The module is compiled into every script that includes it, so if entity types
+  `Foo` and `Bar` both include `common`, the code and its state are duplicated
+  into both script environments. Module state is therefore **private to each
+  importing environment** and is not shared between them; data that must be
+  shared goes through engine state (`State`). Module-level initializers run in
+  the importing environment when it loads. Import cycles are not allowed.
+- **Engine globals:** `Scene`, `Game`, `Audio`, `State` and flags such as
+  `PreviewMode` are predeclared globals with fixed types, bound through the same
+  native registry as everything else. They are set once and are immutable:
+  they cannot be reassigned or shadowed.
+- **Line info:** each instruction maps to a source line through a side table
+  next to the bytecode, so there is no per-instruction cost, and stack traces
+  can name the script line.
+
+## Open decisions
+
+None at present.
+
+## Prototype status (2026-12-15)
+
+Built: `ScriptLib` (static library, `script/`): 16-byte `Slot`, the X-macro
+opcode table (about 100 typed opcodes), program format, bytecode verifier,
+assembler, disassembler, the VM (computed goto with a portable switch
+fallback) and the template based native binder (`Registry::BindMethod<&Class::Method>`).
+Tests: `unit_test_script` (in ctest). It also passes under ASAN+UBSAN with
+both dispatch variants, and deliberately broken VMs are caught by the tests
+(mutation checked). Benchmark: `bench_script` (build with `make bench_script`).
+
+Compiler (first slice): lexer, syntax tree, parser and a single pass type
+checker and code generator (`compiler.h`: `script::Compile`), with tests
+(`unit_test_script_parser`, `unit_test_script_compiler`). `script/examples/*.c4`
+show the language; the tests compile and run them. The compiler stops at the
+first error and reports `line:column: message` (with the script name for
+errors in an included script). Every program it makes is verified, so a
+compiler bug is a BUG abort and never a bad program in the VM.
+
+How the code is generated: locals live in fixed registers, temporaries come
+from the top of the frame, and calls build their arguments in a register
+window at the top of the frame, which becomes the callee's frame. Constant
+expressions are folded (also vector constructors with constant arguments),
+conditions become the fused compare-and-branch instructions (with the right
+NaN behaviour for floats) and `and`, `or` and `not` become jumps. Small int
+constants use `ADDI_I`.
+
+Supported in this slice: bool, int, unsigned, float, vec2, vec3, vec4;
+functions with typed parameters and return values (any order, recursion);
+if/elseif/else, while, for (int and float counters, constant step), break,
+return; script variables (stored in the VM, initialized by a hidden function
+that `VM::Initialize` runs, `include`d scripts first); the `math.*`
+functions that are instructions; `v.x` reads and writes; native functions and
+methods (`node:GetX()`), class types in parameters and locals; `include`.
+
+Not built yet: a host defined color type, arrays, structs, enums, dictionaries,
+`EntityRef`, dynamic property access to other entities, the tree-shitter
+grammar and editor support.
+
+### Engine integration (first slice)
+
+The runtime and the glue are in `engine/`, they are built into `EngineLib`
+(which links `ScriptLib`):
+- `c4_game_runtime.h/.cpp`: `engine::C4Runtime`, a `GameRuntime` for the entity
+  class scripts. It compiles the script of an entity class when it is needed,
+  one VM per class, and calls `BeginPlay`, `EndPlay`, `Update`, `Tick` and
+  `PostUpdate` with the same flags and timing as the Lua runtime. A script is
+  a C4 script when its file name ends in `.c4`. Compile errors are thrown as
+  `std::runtime_error` with the file and position, like the Lua errors.
+- `c4_glue.h/.cpp`: binds the game's API (`Entity`, `EntityNode`, `Scene`,
+  `Tilemap`; so far a small set of methods) and describes an entity class to
+  the compiler.
+- Tests: `unit_test_c4` (a real `Scene`, entity classes with script variables,
+  the runtime, and `vehicle.c4` against a C++ reference) and the
+  `unit_test_compile_self_properties` group of `unit_test_script_compiler`.
+
+Entity properties (the script variables of the entity class):
+- In an entity script the first parameter of a callback is the entity that the
+  script runs for. It is declared as `Entity` and its type is the script's own
+  class, whose properties the compiler knows (from `SelfDesc`). In the other
+  functions of the script the same type is written `Self`. `Self` can be used
+  where `Entity` is expected but not the other way around, because the other
+  entities have properties that are not known.
+- The callbacks must be declared as the engine calls them,
+  `Update(Entity e, float game_time, float dt)`, otherwise it's a compile error.
+- `e.velocity` reads, `e.velocity = v` writes and `e.velocity.x = 1.0` writes a
+  component. The compiler checks the name, the type and read-only. The code
+  calls the host's accessor natives `Entity.GetProperty_<type>` and
+  `Entity.SetProperty_<type>` with the index of the variable in the class.
+  The VM and the instructions did not change.
+- Supported types: bool, int, float, vec2, vec3, vec4. The other kinds of
+  variables (strings, colors, references, arrays) can be declared but using
+  them is a compile error that says what the type is.
+
+Not done yet, in this order of importance:
+- The runtime is not connected to the engine. `engine/engine.cpp` has to have a
+  third runtime next to `lua_rt` and `cpp_rt` (about one line in each of the
+  places that call them) and `LuaRuntime::GetTypeEnv` has to leave the `.c4`
+  scripts alone. The editor needs to know about the script type.
+- A property access finds the variable by its name (`Entity::FindScriptVarByName`)
+  so it's as slow as in Lua. An indexed accessor in `Entity` (a purely additive
+  change in `game/entity.h/.cpp`) would make it a plain array access.
+- The scripts for the scene, the tilemap, the game and the UI, the entity
+  state controller (animator) and the callbacks for events, input and
+  collisions. The Lua API methods are bound case by case (see above).
+- Properties of other entities (dynamic access with inline caches).
+
+Decisions made while building it:
+- No implicit conversions between variables. (Literals are about to adapt to
+  the type that the context wants, see "Numbers" below. Until that is built
+  `vec2(1, 2)`, `float x = 1` and `GetNode(0)` for an unsigned parameter need
+  `1.0`, `float(1)` or `0u`.)
+- A variable without a value is zero (an engine object variable needs a value).
+- Redeclaring a name in the same block is an error. A new block, a parameter
+  or a local can hide a script variable or an outer local.
+- The loop counter of a for loop is the loop variable itself, it cannot be
+  assigned to. The last value is evaluated once. The step must be a constant
+  (so the direction of the loop is known). A loop does not protect against
+  the counter overflowing when the last value is the largest int.
+- `%` on floats is `fmod`. `/` on ints truncates. Integer arithmetic wraps
+  around. `math.floor` returns a float.
+- The names of the libraries that the host has bound (`math`, ...) cannot be used as names.
+- A script variable cannot hold an engine object.
+
+Quality of the generated code (see the measurements): the entity update
+compiles to exactly as many instructions as the hand assembled version.
+In loops it is 12-18% slower because constants are loaded where they are used
+instead of once before the loop. Hoisting them (and inverting loops so that a
+loop has one branch per iteration) are optimizations for later.
+
+How it was tested: unit tests for every feature and about 100 error messages
+with their positions; 1500 random programs (arithmetic, comparisons with NaN,
+conditions, loops, calls) run through the compiler and the VM and compared
+with a C++ evaluator; ASAN+UBSAN; 200k mutated scripts through the compiler
+(no crash, no invalid program); and mutation testing of the code generator
+(14 of 15 deliberate bugs caught, the 15th is equivalent).
+
+### Indices
+
+All indices are 0-based, like in C++, so an index maps straight to the engine's
+own indexing (`Entity.GetNode(0)` is the first node). This is a deliberate
+difference from Lua, which is 1-based. It applies to everything that is indexed
+later: arrays, lists, string positions and the `for` loops that walk them. An
+index is an `unsigned` (the C++ `size_t`), so the loop over a list is
+`for unsigned i = 0, n - 1`, and the count is a separate `unsigned`. (Watch the
+empty list: `n - 1` is a huge number when `n` is 0. The containers will get an
+iteration form that doesn't have this problem.)
+
+### Numbers
+
+The language has two integer types, `int` and `unsigned`, both 32 bits, and
+`float`. Decisions (2026-12-16):
+- No other integer types. `bool` is not an integer.
+- The C++ API is bound with its own types, they are not turned into int just
+  because that is convenient. An index or a count that is `size_t` in C++ is
+  an `unsigned` in the script (`Entity.GetNode(unsigned)`).
+- The binder maps C++ integers by signedness: the signed ones (int8 ... int64,
+  short, long, long long) are `int`, the unsigned ones (uint8 ... uint64,
+  size_t, ...) are `unsigned`. The script's 32 bit value goes to a wider C++
+  integer without loss. A C++ value that doesn't fit in 32 bits, or a script's
+  value that doesn't fit in a narrower C++ integer, is an `ASSERT` (a
+  programming error, like the other contract violations of a native).
+- `ScriptVar` has no unsigned (and no double) yet, so the entity properties are
+  `int` and `float`. Adding the types is a change to the existing game code and
+  is postponed.
+
+DONE (2026-12-16):
+1. Literals adapt to the type that the context wants. A number that is written
+   in the program has no type until it is used: an integer is an `int` or an
+   `unsigned` (if it fits), a float is a `float` or a `double`. Variables never
+   convert. An integer literal never becomes a float (the error says
+   `float(...)`). The adaptation points are: assignment/initializer, argument,
+   return, for-loop step, an operand of a binary operator (the other operand
+   decides), arguments of the intrinsics and of the vector constructors. When
+   nothing decides (`tostring(5)`) an integer is an `int`, or an `unsigned`
+   if it's too large for that, and a float is a `float`.
+   Constant expressions are exact: they are computed in 64 bit integers and in
+   doubles, and the result is converted once, so `2147483647 + 1` is the
+   unsigned 2147483648 where an unsigned is wanted, and an error ("does not fit
+   in an int") where an int is wanted. Overflow of the exact computation and
+   division by zero are compile errors. The literals can be as large as
+   4294967295 (`0xFFFFFFFF` too). `math.pi` is an untyped float.
+   `int(x)`, `float(x)`, `unsigned(x)` and `double(x)` make a typed value.
+2. `double`, a scalar only (the vectors stay float like in the engine). It
+   mirrors the float instructions (arithmetic, comparisons, the fused
+   compare-and-branch, math functions, `for` loops, conversions `F2D D2F I2D
+   U2D D2I`). The time parameters of the callbacks are double like in the
+   other runtimes: `Update(Entity, double game_time, double dt)`.
+   A float loses the milliseconds after about 10 hours of game time.
+3. Strings. `string` is an immutable (data, size) value: not null terminated,
+   the empty string is the null string. Literals live in the program
+   (`Program::strings`, so a `Program` can't be copied, only moved). `..`
+   concatenates (right associative, between the additive operators and the
+   comparisons, as in Lua), `==`, `~=`, `<`, `<=`, `>`, `>=` compare the bytes,
+   `s:len()` is an `unsigned`, `tostring(x)` for int, unsigned, float, double,
+   bool (a real number always has a `.` or an exponent: `5.0`, `0.1`, `1e+20`;
+   the shortest text that reads back as the same number). A number is never
+   turned into a string implicitly. Constant strings are folded.
+   Memory: the VM has a per-call arena (a bump allocator, limit 4 MB, chunked).
+   Everything that a script makes during a call (concatenations, `tostring`,
+   the strings that the natives return) is in it and the arena is reset when
+   the next outermost `VM::Call` begins, so a string must not be kept from one
+   call to the next by the C++ side. The strings that are stored in the script's
+   variables are copied to memory that stays (`STOREG_S`, the old copy is kept
+   until the next call in case it is still read). The entity string properties
+   are copied by the `ScriptVar` setter. There is no garbage collector and
+   no allocation per string. Natives receive the arena as the 3rd argument and
+   the binder copies the returned `std::string`/`std::string_view` to it
+   (return a string by value from a binding wrapper, never a reference to
+   something that can be a temporary).
+   Not done: strings in containers (a store must copy then), `string.format`,
+   `sub`, `find` and the other library functions, a script `string` property in
+   the editor UI beyond what `ScriptVar` already has.
+
+4. Unsigned completed (2026-12-16): `math.min`/`math.max` (`MIN_U`, `MAX_U`),
+   `math.abs` (the identity), fused unsigned compare-and-branch (`JLT_U`,
+   `JLE_U`, used by conditions and loops), `for unsigned` (the step is a
+   positive constant, there is no negative unsigned). Integer `for` loops no
+   longer wrap around at the end of the type's range: before the counter is
+   incremented the loop ends if the distance to the limit is smaller than the
+   step (`for unsigned i = 0, 4294967295` and `for int i = 1, 2147483647` end).
+
+Planned:
+5. Bitwise operators for int and unsigned, spelled as in Lua: `&`, `|`, `~`
+   (xor and not), `<<`, `>>`. A shift of 32 or more gives 0. `>>` is logical for
+   unsigned and arithmetic for int.
+
+### Libraries
+
+Implemented 2026-12-17. A library is a group of functions that a script calls with the
+name of the library, `math.max(a, b)`. The libraries are not a part of the compiler: the
+host binds them to the `Registry` with the same kind of calls as everything else, and a script
+can only use the libraries that the host has bound (without `BindMathLibrary` there is no
+`math`, and the script can use the name for its own).
+
+- **Binder:** `registry.BindFunction<&Fn>("physics", "Raycast")` binds a free C++ function (the
+  parameter and result types are the C++ types, with the same checks as any native) and
+  `registry.BindConstant("physics", "gravity", 9.81)` a number (a number without a type in the
+  script, it becomes a float or a double where it's used). The same name can be bound many times
+  with different parameter types (overloads) and the host can add to a library that
+  someone else made (a function in `math`). The name of a library cannot be the name of a class
+  or of a global object, and a script cannot use it as a name for a variable, function, parameter or import.
+- **Overloads:** the call is resolved when the script is compiled: the overload that all the
+  arguments fit. A number written in the program that has no type yet fits the types it can be
+  and fits best the one it is when nothing decides (an integer is an `int`, a float is a `float`), so
+  `math.max(1, 2)` is the ints and `math.max(x, 0.0)` is the type of `x`. When nothing fits the error
+  names the first argument that has a type and what it expects of the others; when more than one overload
+  fits equally (a `nil` for two object types) the call is ambiguous and an error.
+- **No overloading in scripts** (decided 2026-12-17): overloads are a feature of the native interface
+  only (host libraries and natives). A script cannot declare two functions with the same name, it is
+  a compile error, and that stays. The native overloads are enough for what the language needs
+  (`math.max` on ints and floats) and the scripts get a simple rule: a name is one function.
+- **Instructions:** `BindFunction` takes an optional instruction (`Op`) that does what the function
+  does (up to two arguments in registers and the result in a register). The compiler emits the instruction
+  and doesn't call the native: a call of a native is about 6 ns and an instruction about 1 ns. The
+  function is still bound, it gives the types and it is the definition of what the instruction
+  does. `unit_test_math_library_functions_match_instructions` runs every function of the math library
+  both ways with the same (random and edge case) arguments and compares them.
+- **The math library** (`script/builtin/math.{h,cpp}`, `script::BindMathLibrary(registry)`, called by
+  the host's glue, for the engine by `BindC4Game`): `sin cos tan asin acos atan2 exp log pow sqrt floor
+  ceil round abs fmod min max` for float and double (`abs`, `min`, `max` also for int and unsigned),
+  `math.pi`, `round` (half way cases away from zero), `min`/`max` (`std::min`/`std::max`, the instructions
+  too), `dot cross normalize length lerp` for the vectors (`lerp` is `glm::mix`, a native call: a, b, t) and
+  `transpose inverse determinant` for the matrices. The vectors and the matrices are the types of the language so a script does not need to know
+  that glm is behind them (there is no `glm` library any more). The functions are the ones of glm
+  (`length` and `normalize` call glm too).
+- **Transforms:** `translate(m, v)`, `scale(m, v)`, `rotate(m, angle, axis)` for a `mat4` and
+  `translate(m, v2)`, `scale(m, v2)`, `rotate(m, angle)` for a `mat3` (2D), `ortho(l, r, b, t)` and
+  `ortho(l, r, b, t, near, far)`, `perspective(fovy, aspect, near, far)` (a zero aspect is a script error,
+  glm would assert). Angles are radians. They are calls of the native (more than two arguments).
+- **Decompose:** the language has no values with parts and no multiple results, so `math.decompose(m)`
+  gives a `Decomposition`, a class that the math library binds like any host type (an Owned class in the arena of
+  the call, returned by value from the native, read only fields from `BindField`): `translation` (vec3),
+  `scaling` (vec3), `rotation` (a mat3, there are no quaternions), `skew` (vec3), `perspective` (vec4) and `ok` (false for
+  a matrix that is not a transform, the other fields are then the defaults). This needed nothing in the
+  compiler: it is the host type machinery that already existed. A script cannot keep one in a variable or
+  make one, and a script that makes more than the arena holds is stopped with the usual error.
+- **Errors:** a native of a library that raises a script error or gets a nil or an out of range value
+  is reported like any native, with the name that has the library: `math.foo: ...`, `physics.Narrow: the value 300
+  is out of range`.
+- **Not done:** libraries of the language that are not bound by the host (the math library is the only
+  one), a function of a library as a value, the functions of the instructions with more than two arguments (they are
+  calls of the native).
+
+### Matrices
+
+Implemented 2026-12-17. `mat2`, `mat3` and `mat4` are float matrices with the
+layout of `glm::mat2/3/4`. A matrix is N consecutive registers (slots), one per
+column, and a column is a vector of N floats in its slot (the lanes that a
+vector doesn't use are zero, as always). It is a value: a local, a parameter,
+a return value, a script variable and an argument of a native all take N
+registers (N slots for a variable), and an assignment copies the columns.
+That keeps one value one place with no pointers and no lifetime, and the
+columns map straight to glm for the natives (the binder maps `glm::mat2/3/4`).
+
+- **Calls:** a parameter takes N registers so the arguments are at the sum of
+  the widths of the ones before them (`Function::num_params` is the number of
+  registers). A matrix is returned in registers 0 ... N-1 of the callee, which
+  are the first registers of the caller's window (`Function::num_results`,
+  `VM::TryCall` copies them to the result array that the host gives). The
+  binder reads the arguments of a native at their offsets (`SlotOffsets`)
+  and the verifier checks the windows of the natives with the widths.
+- **Instructions:** the operations of a matrix come as a block for each size
+  (`M_ADD_2 ... M_COL_4`, from `SCRIPT_MATRIX_OPCODES`): add, sub, mul
+  (matrix * matrix), mulf and divf (by a float), neg, mulv (matrix * vector),
+  transpose, inverse, determinant, diag (a float on the diagonal) and col
+  (a column by an index). Operands are windows (`Operand::Reg2/3/4`). The
+  operations are done with glm, and all the inputs are read before the
+  result is written so the result can overlap them (`m = m * m`,
+  `m = math.inverse(m)`); the compiler relies on that and gives the result
+  window of a variable as the destination.
+- **Language:** `mat4()` is the identity, `mat4(2.0)` has 2.0 on the diagonal,
+  `mat4(c0, c1, c2, c3)` is made from the columns (vectors of the matrix's size, in
+  the order of the columns). Operators: `+ -` on two matrices, `*` on two
+  matrices, on a matrix and a float (also `float * matrix`) and on a matrix and
+  a vector (`m * v`, the vector has the size of the matrix), `/` by a float and unary
+  `-`. `math.transpose`, `math.inverse` and `math.determinant`. `m:Column(i)` is a
+  column, 0 based: a constant index that is not in the matrix is a compile error,
+  one that is only known when the script runs is a script error ("the column index 4
+  is out of range, the matrix has 4 columns"); a constant index is the register of the
+  column and costs nothing. An uninitialized matrix is zero. The inverse of a
+  matrix that has none is what glm gives (inf/nan), like a float division by zero.
+- **Not done:** `==` on matrices (vectors don't have it either), `vec * matrix`,
+  element access by row, setting a column or an element, conversions between sizes, constant matrices (the compiler
+  doesn't fold them), exported functions that take or return a matrix (the
+  calls between scripts pass one register per argument), matrices as properties
+  or in containers.
+
+## Plan
+
+1. DONE: Prototype in `script/`: VM, typed opcodes, native thunk binder, a hand
+   assembled bytecode benchmark compared to sol2 calling the same functions.
+2. DONE (first slice): Lexer, parser, type checker and bytecode compiler for
+   the value types plus math intrinsics. Tree-shitter grammar alongside: TODO.
+3. DONE (first slice): entity properties, the `C4Runtime` and the glue in
+   `engine/`. Next: connect it to the engine (`engine.cpp`, the Lua runtime),
+   then `EntityRef`, more of the game's API, strings and matrices, a host defined color type,
+   arrays and structs, enums, dictionaries.
+4. Port the benchmark scripts and measure against Lua and C++.

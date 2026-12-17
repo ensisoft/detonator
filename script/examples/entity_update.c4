@@ -1,0 +1,13 @@
+-- The Blast-like entity update that the benchmark uses, in C4.
+-- A script is a set of functions plus variables. The variables at the top
+-- level are the script's own state, shared by all the entities that use it.
+
+function Update(Node node, float game_time, float dt)
+    float t = math.fmod(game_time, 20.0) / 20.0
+    float x = math.sin(t * 6.2831853)
+    float angle = node:GetAngle() + 2.0 * dt * x
+    vec2 pos = vec2(0.0, 0.0) + vec2(math.cos(angle), math.sin(angle)) * 250.0
+    node:SetAngle(angle)
+    node:SetTranslation(pos)
+    node:SetRotation(angle - 1.5707963)
+end

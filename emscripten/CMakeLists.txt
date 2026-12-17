@@ -53,6 +53,18 @@ add_executable(UnitTest
     ../game/unit_test/unit_test_scene.cpp
     ../game/unit_test/unit_test_animation.cpp
     ../engine/unit_test/unit_test_lua.cpp
+    ../script/unit_test/unit_test_vm.cpp
+    ../script/unit_test/unit_test_parser.cpp
+    ../script/unit_test/unit_test_compiler.cpp
+    ../script/assembler.cpp
+    ../script/ast.cpp
+    ../script/builtin/math.cpp
+    ../script/compiler.cpp
+    ../script/lexer.cpp
+    ../script/opcode.cpp
+    ../script/parser.cpp
+    ../script/verify.cpp
+    ../script/vm.cpp
     ../audio/element.cpp
     ../audio/elements/delay.cpp
     ../audio/elements/effect.cpp
@@ -156,6 +168,10 @@ add_executable(UnitTest
 target_include_directories(UnitTest PRIVATE "${CMAKE_CURRENT_LIST_DIR}/test")
 target_compile_definitions(UnitTest PRIVATE UNIT_TEST_BUNDLE)
 target_compile_definitions(UnitTest PRIVATE DETONATOR_UNIT_TEST_WASM_BUILD)
+# The script (C4) unit tests that read the example scripts and the user guide from the
+# source tree are skipped in the browser: there is no such file system. (See the
+# DETONATOR_UNIT_TEST_WASM_BUILD checks in script/unit_test.)
+target_compile_definitions(UnitTest PRIVATE SCRIPT_EXAMPLES_DIR="")
 target_compile_options(UnitTest PRIVATE -O3)
 target_compile_options(UnitTest PRIVATE -fexceptions)
 target_compile_options(UnitTest PRIVATE -fbracket-depth=1024)

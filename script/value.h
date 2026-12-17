@@ -1,0 +1,186 @@
+// Copyright (C) 2020-2026 Sami Väisänen
+// Copyright (C) 2020-2026 Ensisoft http://www.ensisoft.com
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+#include <cstdint>
+
+namespace script
+{
+    // The static types of the language. The VM itself never looks at these
+    // at run time, registers are untagged. The types exist for the compiler
+    // and for describing the native (C++) function signatures.
+    enum class Type : uint8_t {
+        Void,
+        Bool,
+        Int,
+        Unsigned,
+        Float,
+        Double,
+        Vec2,
+        Vec3,
+        Vec4,
+        Mat2,
+        Mat3,
+        Mat4,
+        String,
+        // pointer to an engine owned object. Never stored in script state.
+        Object
+    };
+
+    // The name of the type in the language.
+    inline const char* TypeName(Type type) noexcept
+    {
+        switch (type)
+        {
+            case Type::Void:     return "void";
+            case Type::Bool:     return "bool";
+            case Type::Int:      return "int";
+            case Type::Unsigned: return "unsigned";
+            case Type::Float:    return "float";
+            case Type::Double:   return "double";
+            case Type::Vec2:     return "vec2";
+            case Type::Vec3:     return "vec3";
+            case Type::Vec4:     return "vec4";
+            case Type::Mat2:     return "mat2";
+            case Type::Mat3:     return "mat3";
+            case Type::Mat4:     return "mat4";
+            case Type::String:   return "string";
+            case Type::Object:   return "object";
+        }
+        return "?";
+    }
+
+    // The number of registers (slots) that a value of the type occupies. Everything
+    // takes one except the matrices: a matrix is N consecutive registers, one for every
+    // column, and every column is a vector of N floats (the layout of glm::matN).
+    constexpr unsigned SlotCount(Type type) noexcept
+    {
+        switch (type)
+        {
+            case Type::Mat2: return 2;
+            case Type::Mat3: return 3;
+            case Type::Mat4: return 4;
+            default: break;
+        }
+        return 1;
+    }
+
+    constexpr bool IsMatrixType(Type type) noexcept
+    { return type == Type::Mat2 || type == Type::Mat3 || type == Type::Mat4; }
+
+    // A string: a view of some bytes that someone else owns. A string that
+    // is empty has no bytes and a null pointer (the all zero slot is the empty
+    // string).
+    struct StringRef {
+        const char* data;
+        uint32_t size;
+    };
+
+    // A VM register. All registers have the same size so that vectors can
+    // be moved and operated on as a unit. The slot is untagged, the static
+    // types decide which member is in use.
+    //
+    // Bool is stored as an int (0 or 1). Vectors store their components in
+    // the first N lanes. The unused lanes of a vector are kept at zero by
+    // everything that produces a vector so that the lane-wise arithmetic
+    // never works on garbage (denormals/NaNs would slow things down).
+    //
+    // A string is a pointer to the bytes and the length. The bytes are not
+    // owned by the value and they are not necessarily terminated. They are in
+    // the program (the literals), in the memory of the VM for the temporaries
+    // or in the memory of the host. See StringRef.
+    union alignas(16) Slot
+    {
+        int32_t   i;
+        uint32_t  u;
+        float     f;
+        float     v[4];
+        double    d;
+        void*     p;
+        StringRef s;
+    };
+    static_assert(sizeof(Slot) == 16);
+    static_assert(alignof(Slot) == 16);
+
+    inline void ZeroSlot(Slot& slot) noexcept
+    {
+        slot.v[0] = 0.0f;
+        slot.v[1] = 0.0f;
+        slot.v[2] = 0.0f;
+        slot.v[3] = 0.0f;
+    }
+
+    inline Slot MakeSlot(bool value) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.i = value ? 1 : 0;
+        return slot;
+    }
+    inline Slot MakeSlot(int32_t value) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.i = value;
+        return slot;
+    }
+    inline Slot MakeSlot(uint32_t value) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.u = value;
+        return slot;
+    }
+    inline Slot MakeSlot(double value) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.d = value;
+        return slot;
+    }
+    inline Slot MakeSlot(StringRef value) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.s = value;
+        return slot;
+    }
+    inline Slot MakeSlot(float value) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.f = value;
+        return slot;
+    }
+    inline Slot MakeSlot(float x, float y, float z = 0.0f, float w = 0.0f) noexcept
+    {
+        Slot slot;
+        slot.v[0] = x;
+        slot.v[1] = y;
+        slot.v[2] = z;
+        slot.v[3] = w;
+        return slot;
+    }
+    inline Slot MakeSlot(void* ptr) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.p = ptr;
+        return slot;
+    }
+
+} // namespace

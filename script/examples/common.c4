@@ -1,0 +1,13 @@
+-- A script that other scripts pull in with include('common').
+-- Its variables and functions become part of the script that includes it.
+
+int common_calls = 0
+
+function Square(float x) : float
+    common_calls = common_calls + 1
+    return x * x
+end
+
+function CommonCalls() : int
+    return common_calls
+end

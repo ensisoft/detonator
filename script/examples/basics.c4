@@ -1,0 +1,64 @@
+-- The whole language in one file.
+
+--[[ A block comment
+     over several lines. ]]
+
+include('common')
+
+-- script level variables, shared by all the users of the script
+int counter = 0
+unsigned flags = 0xFFu
+float scale = 2.5
+bool enabled = true
+vec3 axis = vec3(0.0, 1.0, 0.0)
+
+function Fib(int n) : int
+    if n < 2 then
+        return n
+    end
+    return Fib(n - 1) + Fib(n - 2)
+end
+
+function Sum(int n) : int
+    int total = 0
+    for int i = 1, n do
+        total = total + i
+    end
+    return total
+end
+
+function Countdown(float from, float step) : float
+    float t = from
+    while t > 0.0 do
+        t = t - step
+        if t < 0.5 and not enabled then
+            break
+        end
+    end
+    return t
+end
+
+function Evens(int n) : int
+    int count = 0
+    for int i = 0, n, 2 do        -- the optional third value is the step
+        count = count + 1
+    end
+    return count
+end
+
+function Logic(int a, int b, float f) : bool
+    bool both = a ~= b and (a < b or a >= 10)
+    unsigned u = 7u
+    float converted = float(a) + f * 2.0 % 3.0
+    int truncated = int(converted)
+    return both or truncated == 3
+end
+
+function Hypot2(float a, float b) : float
+    return Square(a) + Square(b)         -- from common.c4
+end
+
+function Nothing()
+    int unused           -- a declaration without a value is zero
+    ;                    -- stray semicolons are fine
+end

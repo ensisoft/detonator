@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="C4">
+  <defs>
+    <linearGradient id="c4m-silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+    <linearGradient id="c4m-silver-user" gradientUnits="userSpaceOnUse" x1="0" y1="82" x2="0" y2="196">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="112" height="112" rx="14" fill="#1e1f1f" stroke="#474747" stroke-width="3"/>
+  <g fill="none" stroke="#f2f4fa" stroke-opacity="0.85">
+    <path d="M96.7 52.2 A38 38 0 0 0 69.8 25.3 M50.2 25.3 A38 38 0 0 0 23.3 52.2 M23.3 71.8 A38 38 0 0 0 50.2 98.7 M69.8 98.7 A38 38 0 0 0 96.7 71.8" stroke-width="1.8"/>
+    <path d="M60 14 V30 M60 94 V110 M12 62 H28 M92 62 H108" stroke-width="2.4"/>
+  </g>
+  <g transform="translate(60 62) scale(0.32) translate(-200 -139)">
+    <path d="M179.7 111.3 A40 40 0 1 0 179.7 170.7" transform="translate(14 0)" fill="none" stroke="url(#c4m-silver-user)" stroke-width="23"/>
+    <path transform="translate(14 0)" fill="url(#c4m-silver)" fill-rule="evenodd" d="M240 82 L262 82 L262 150 L276 150 L276 168 L262 168 L262 196 L240 196 L240 168 L194 168 L194 152 Z M240 112 L214 152 L240 152 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,3383 @@
+// Copyright (C) 2020-2026 Sami Väisänen
+// Copyright (C) 2020-2026 Ensisoft http://www.ensisoft.com
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "config.h"
+
+#include <algorithm>
+#include <cctype>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <map>
+#include <set>
+#include <string_view>
+
+#include "base/assert.h"
+#include "script/assembler.h"
+#include "script/compiler.h"
+#include "script/native.h"
+#include "script/parser.h"
+#include "script/verify.h"
+
+// The compiler checks the types and generates the bytecode in a single pass
+// over the syntax tree. The code that it makes is quite direct: the locals
+// live in fixed registers, the temporaries come from the top of the frame and
+// the calls build their arguments in a register window at the top of the
+// frame, which then becomes the callee's frame. Expressions that are known
+// at compile time are folded and conditions turn straight into the fused
+// compare-and-branch instructions.
+namespace script
+{
+namespace {
+
+// Portable checked 64 bit integer arithmetic. (__builtin_*_overflow is a GCC/Clang extension.)
+// Returns true on overflow. The arithmetic is done unsigned to avoid signed overflow UB.
+bool AddOverflow(int64_t x, int64_t y, int64_t* out)
+{
+    *out = static_cast<int64_t>(static_cast<uint64_t>(x) + static_cast<uint64_t>(y));
+    return (y >= 0) ? (*out < x) : (*out >= x);
+}
+bool SubOverflow(int64_t x, int64_t y, int64_t* out)
+{
+    *out = static_cast<int64_t>(static_cast<uint64_t>(x) - static_cast<uint64_t>(y));
+    return (y >= 0) ? (*out > x) : (*out <= x);
+}
+bool MulOverflow(int64_t x, int64_t y, int64_t* out)
+{
+    *out = static_cast<int64_t>(static_cast<uint64_t>(x) * static_cast<uint64_t>(y));
+    if (x == 0 || y == 0)
+        return false;
+    if ((x == -1 && y == std::numeric_limits<int64_t>::min()) ||
+        (y == -1 && x == std::numeric_limits<int64_t>::min()))
+        return true;
+    return (*out / y) != x;
+}
+
+// Thrown at the first error. It never leaves this file.
+struct CompileError {
+    Error error;
+};
+
+// The static type of a value. Objects also have the class they are
+// an instance of.
+struct TypeRef {
+    Type type = Type::Void;
+    const void* cls = nullptr;
+
+    bool operator==(const TypeRef& other) const
+    { return type == other.type && cls == other.cls; }
+    bool operator!=(const TypeRef& other) const
+    { return !(*this == other); }
+};
+
+// The result of compiling an expression. It's either a constant that is not
+// in any register yet, or it's in a register. The register can be the
+// register of a local variable, such values must not be modified.
+struct Value {
+    TypeRef type;
+    bool is_const = false;
+    Slot constant{};
+    uint16_t reg = 0;
+
+    // A number that is written in the script has no type of its own until the
+    // context wants one: an integer is an int or an unsigned, a float is a
+    // float or a double. The arithmetic of such constants is exact. The type
+    // is what the constant is when the context doesn't ask for anything and the
+    // constant slot is the value as that type. An integer that is too large for
+    // an int is an unsigned.
+    bool untyped = false;
+    bool untyped_float = false;
+    int64_t ival = 0;
+    double dval = 0.0;
+};
+
+struct Local {
+    std::string name;
+    TypeRef type;
+    uint16_t reg = 0;
+    // loop variables cannot be assigned to
+    bool read_only = false;
+};
+
+struct GlobalVar {
+    std::string name;
+    TypeRef type;
+    uint32_t index = 0;
+};
+
+struct FunctionInfo {
+    std::string name;
+    std::vector<TypeRef> params;
+    TypeRef ret;
+    uint32_t index = 0;
+    bool exported = false;
+};
+
+Signature MakeSignature(const std::vector<TypeRef>& params, const TypeRef& ret)
+{
+    Signature sig;
+    for (const auto& param : params)
+    {
+        sig.params.push_back(param.type);
+        sig.param_classes.push_back(param.type == Type::Object ? param.cls : nullptr);
+    }
+    sig.ret       = ret.type;
+    sig.ret_class = ret.type == Type::Object ? ret.cls : nullptr;
+    return sig;
+}
+
+// An exported function of another script that this script can call.
+struct ExportInfo {
+    std::string name;
+    std::vector<TypeRef> params;
+    TypeRef ret;
+};
+
+// import('Module') as Alias
+struct ImportInfo {
+    std::string alias;
+    std::string module;
+    std::vector<ExportInfo> functions;
+};
+
+bool IsVector(Type type)
+{ return type == Type::Vec2 || type == Type::Vec3 || type == Type::Vec4; }
+
+unsigned VectorSize(Type type)
+{
+    switch (type)
+    {
+        case Type::Vec2: return 2;
+        case Type::Vec3: return 3;
+        case Type::Vec4: return 4;
+        default: break;
+    }
+    return 0;
+}
+
+bool IsMatrix(Type type)
+{ return IsMatrixType(type); }
+
+// The type of the columns of a matrix.
+Type ColumnType(Type type)
+{
+    switch (type)
+    {
+        case Type::Mat2: return Type::Vec2;
+        case Type::Mat3: return Type::Vec3;
+        default: break;
+    }
+    return Type::Vec4;
+}
+
+// The matrix of the columns that are the given vector type.
+Type MatrixOfColumns(Type type)
+{
+    switch (type)
+    {
+        case Type::Vec2: return Type::Mat2;
+        case Type::Vec3: return Type::Mat3;
+        default: break;
+    }
+    return Type::Mat4;
+}
+
+// The instructions of the matrices come in blocks for the sizes 2, 3 and 4 with the same
+// instructions in the same order. The instruction of the 2x2 matrix is given.
+constexpr int kMatrixOps = 12;
+static_assert(static_cast<int>(Op::M_ADD_3) - static_cast<int>(Op::M_ADD_2) == kMatrixOps);
+static_assert(static_cast<int>(Op::M_ADD_4) - static_cast<int>(Op::M_ADD_3) == kMatrixOps);
+static_assert(static_cast<int>(Op::M_COL_2) - static_cast<int>(Op::M_ADD_2) == kMatrixOps - 1);
+
+Op MatrixOp(Op two, Type matrix)
+{ return static_cast<Op>(static_cast<int>(two) + kMatrixOps * (static_cast<int>(SlotCount(matrix)) - 2)); }
+
+enum class Fold {
+    // the result is in the output
+    Done,
+    // the operation is a division by zero
+    DivideByZero,
+    // not an operation on scalars, the VM has to do it
+    NotFoldable
+};
+
+// Evaluate a binary operation on two constants the way the VM would.
+Fold FoldBinary(Op op, const Slot& a, const Slot& b, Slot* out)
+{
+    const auto ua = static_cast<uint32_t>(a.i);
+    const auto ub = static_cast<uint32_t>(b.i);
+    switch (op)
+    {
+        case Op::ADD_I: *out = MakeSlot(static_cast<int32_t>(ua + ub)); return Fold::Done;
+        case Op::SUB_I: *out = MakeSlot(static_cast<int32_t>(ua - ub)); return Fold::Done;
+        case Op::MUL_I: *out = MakeSlot(static_cast<int32_t>(ua * ub)); return Fold::Done;
+        case Op::DIV_I:
+            if (b.i == 0)
+                return Fold::DivideByZero;
+            *out = MakeSlot(b.i == -1 ? static_cast<int32_t>(0u - ua) : a.i / b.i);
+            return Fold::Done;
+        case Op::MOD_I:
+            if (b.i == 0)
+                return Fold::DivideByZero;
+            *out = MakeSlot(b.i == -1 ? 0 : a.i % b.i);
+            return Fold::Done;
+        case Op::ADD_U: *out = MakeSlot(a.u + b.u); return Fold::Done;
+        case Op::SUB_U: *out = MakeSlot(a.u - b.u); return Fold::Done;
+        case Op::MUL_U: *out = MakeSlot(a.u * b.u); return Fold::Done;
+        case Op::DIV_U:
+            if (b.u == 0)
+                return Fold::DivideByZero;
+            *out = MakeSlot(a.u / b.u);
+            return Fold::Done;
+        case Op::MOD_U:
+            if (b.u == 0)
+                return Fold::DivideByZero;
+            *out = MakeSlot(a.u % b.u);
+            return Fold::Done;
+        case Op::ADD_D:  *out = MakeSlot(a.d + b.d); return Fold::Done;
+        case Op::SUB_D:  *out = MakeSlot(a.d - b.d); return Fold::Done;
+        case Op::MUL_D:  *out = MakeSlot(a.d * b.d); return Fold::Done;
+        case Op::DIV_D:  *out = MakeSlot(a.d / b.d); return Fold::Done;
+        case Op::FMOD_D: *out = MakeSlot(std::fmod(a.d, b.d)); return Fold::Done;
+        case Op::EQ_D: *out = MakeSlot(a.d == b.d); return Fold::Done;
+        case Op::NE_D: *out = MakeSlot(a.d != b.d); return Fold::Done;
+        case Op::LT_D: *out = MakeSlot(a.d <  b.d); return Fold::Done;
+        case Op::LE_D: *out = MakeSlot(a.d <= b.d); return Fold::Done;
+        case Op::ADD_F:  *out = MakeSlot(a.f + b.f); return Fold::Done;
+        case Op::SUB_F:  *out = MakeSlot(a.f - b.f); return Fold::Done;
+        case Op::MUL_F:  *out = MakeSlot(a.f * b.f); return Fold::Done;
+        case Op::DIV_F:  *out = MakeSlot(a.f / b.f); return Fold::Done;
+        case Op::FMOD_F: *out = MakeSlot(std::fmod(a.f, b.f)); return Fold::Done;
+        case Op::EQ_I: *out = MakeSlot(a.i == b.i); return Fold::Done;
+        case Op::NE_I: *out = MakeSlot(a.i != b.i); return Fold::Done;
+        case Op::LT_I: *out = MakeSlot(a.i <  b.i); return Fold::Done;
+        case Op::LE_I: *out = MakeSlot(a.i <= b.i); return Fold::Done;
+        case Op::LT_U: *out = MakeSlot(a.u <  b.u); return Fold::Done;
+        case Op::LE_U: *out = MakeSlot(a.u <= b.u); return Fold::Done;
+        case Op::EQ_F: *out = MakeSlot(a.f == b.f); return Fold::Done;
+        case Op::NE_F: *out = MakeSlot(a.f != b.f); return Fold::Done;
+        case Op::LT_F: *out = MakeSlot(a.f <  b.f); return Fold::Done;
+        case Op::LE_F: *out = MakeSlot(a.f <= b.f); return Fold::Done;
+        default: break;
+    }
+    return Fold::NotFoldable;
+}
+
+class Compiler
+{
+public:
+    Compiler(const CompileOptions& options, Program& program)
+      : mOptions(options)
+      , mProgram(program)
+      , mAsm(program)
+    {
+        static const Registry empty;
+        mRegistry = options.registry ? options.registry : &empty;
+        mSelf = options.self;
+        if (mSelf)
+        {
+            mSelfClass = mRegistry->FindClass(mSelf->type_name);
+            // the host must register the class that it describes
+            ASSERT(mSelfClass);
+        }
+    }
+
+    void Run(ast::Module& main)
+    {
+        // First combine the script with all the scripts it includes. The
+        // included scripts come first, so their variables are initialized
+        // before the variables of the scripts that use them.
+        std::vector<ast::StmtPtr> variables;
+        std::vector<std::string> variable_files;
+        std::vector<ast::Function> functions;
+        Collect(main, "", variables, variable_files, functions);
+
+        // Then find the script's variables and the signatures of the functions
+        // so that the functions can be called before they have been defined.
+        for (size_t i=0; i<variables.size(); ++i)
+            DeclareVariable(*variables[i], variable_files[i]);
+        for (const auto& fn : functions)
+            DeclareFunction(fn);
+
+        // Then the code. The functions are compiled in the order that they
+        // were declared in so that the index in the program is known.
+        for (const auto& fn : functions)
+            CompileFunction(fn);
+        CompileInitializer(variables, variable_files);
+
+        mProgram.num_globals = mNumGlobalSlots;
+        mProgram.registry    = mRegistry;
+        mProgram.name        = mOptions.name;
+    }
+private:
+    // --- errors ---
+    [[noreturn]]
+    void Fail(SourceLoc loc, std::string message) const
+    {
+        throw CompileError{Error{std::move(message), loc, mFile}};
+    }
+
+    std::string Describe(const TypeRef& type) const
+    {
+        if (IsSelf(type))
+            return "Self";
+        if (type.type == Type::Object)
+        {
+            if (IsNil(type))
+                return "nil";
+            if (const auto* name = mRegistry->ClassName(type.cls))
+                return *name;
+            return "object";
+        }
+        return TypeName(type.type);
+    }
+
+    // The type of the value nil, an object that isn't there.
+    static bool IsNil(const TypeRef& type)
+    { return type.type == Type::Object && type.cls == nullptr; }
+
+    // The description of the class of an object type. Null for nil. The
+    // type of the script's own object is the host's class.
+    const ClassDesc* ClassOfType(const TypeRef& type) const
+    {
+        if (type.type != Type::Object || IsNil(type))
+            return nullptr;
+        return mRegistry->GetClass(HostClassOf(type));
+    }
+
+    // A method or a field of a borrowed object needs the object to be there.
+    // The script's own object is always there.
+    bool NeedsNilCheck(const TypeRef& type) const
+    {
+        if (IsSelf(type))
+            return false;
+        const auto* cls = ClassOfType(type);
+        return cls && cls->kind == Kind::Borrowed;
+    }
+
+    // --- the object that the script runs for ---
+    const void* SelfTag() const
+    { return &mSelfTagStorage; }
+
+    bool IsSelf(const TypeRef& type) const
+    { return mSelf && type.type == Type::Object && type.cls == SelfTag(); }
+
+    TypeRef SelfType() const
+    { return TypeRef{Type::Object, SelfTag()}; }
+
+    // The type can be used where the other is expected.
+    bool Assignable(const TypeRef& from, const TypeRef& to) const
+    {
+        if (from == to)
+            return true;
+        // nil is an object that isn't there. The objects that the script makes
+        // are always there.
+        if (IsNil(from) && to.type == Type::Object && !IsNil(to))
+        {
+            const auto* cls = mRegistry->GetClass(to.cls);
+            return cls && cls->kind != Kind::Owned;
+        }
+        // the script's object is an object of the host's type
+        return IsSelf(from) && to.type == Type::Object && to.cls == mSelfClass;
+    }
+
+    // The name of the host's class of the object.
+    const std::string* ClassNameOf(const TypeRef& type) const
+    {
+        if (IsSelf(type))
+            return &mSelf->type_name;
+        return mRegistry->ClassName(type.cls);
+    }
+
+    const void* HostClassOf(const TypeRef& type) const
+    { return IsSelf(type) ? mSelfClass : type.cls; }
+
+    // --- combining the scripts ---
+    void Collect(ast::Module& module, const std::string& file,
+                 std::vector<ast::StmtPtr>& variables, std::vector<std::string>& variable_files,
+                 std::vector<ast::Function>& functions)
+    {
+        mFile = file;
+        for (const auto& include : module.includes)
+        {
+            if (std::find(mIncludeStack.begin(), mIncludeStack.end(), include.path) != mIncludeStack.end())
+            {
+                mFile = file;
+                Fail(include.loc, "circular include of '" + include.path + "'");
+            }
+            if (mIncluded.count(include.path))
+                continue;
+            std::string source;
+            if (!mOptions.loader || !mOptions.loader(include.path, &source))
+            {
+                mFile = file;
+                Fail(include.loc, "cannot load the script '" + include.path + "'");
+            }
+            ast::Module included;
+            Error error;
+            if (!Parse(source, &included, &error))
+            {
+                error.file = include.path;
+                throw CompileError{error};
+            }
+            mIncluded.insert(include.path);
+            mIncludeStack.push_back(include.path);
+            Collect(included, include.path, variables, variable_files, functions);
+            mIncludeStack.pop_back();
+            mFile = file;
+        }
+        for (const auto& import : module.imports)
+            ResolveImport(import, file);
+        for (auto& var : module.variables)
+        {
+            variables.push_back(std::move(var));
+            variable_files.push_back(file);
+        }
+        for (auto& fn : module.functions)
+        {
+            fn.file = file;
+            functions.push_back(std::move(fn));
+        }
+    }
+
+    // --- imports ---
+    const ImportInfo* FindImport(const std::string& name) const
+    {
+        for (const auto& import : mImports)
+        {
+            if (import.alias == name)
+                return &import;
+        }
+        return nullptr;
+    }
+
+    static bool IsIdentifier(const std::string& text)
+    {
+        if (text.empty() || std::isdigit(static_cast<unsigned char>(text[0])))
+            return false;
+        for (const char c : text)
+        {
+            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_')
+                return false;
+        }
+        return true;
+    }
+
+    // Find out what the exported functions of the other script are. Only the
+    // declarations are read, the other script is not compiled, so the scripts
+    // can import each other.
+    void ResolveImport(const ast::Import& import, const std::string& file)
+    {
+        mFile = file;
+        const auto alias = import.alias.empty() ? import.module : import.alias;
+        const auto loc   = import.alias.empty() ? import.loc : import.alias_loc;
+        if (!IsIdentifier(alias))
+            Fail(import.loc, "the script '" + import.module + "' cannot be called by that name, write import('" +
+                 import.module + "') as Name");
+        if (mRegistry->IsLibrary(alias))
+            Fail(loc, "'" + alias + "' is the name of a library and cannot be used as a name");
+        if (mRegistry->FindClass(alias))
+            Fail(loc, "'" + alias + "' is the name of a type and cannot be used as a name");
+        uint32_t host = 0;
+        if (mRegistry->FindGlobal(alias, &host))
+            Fail(loc, "'" + alias + "' is the name of an object of the host and cannot be used as a name");
+        if (FindImport(alias))
+            Fail(loc, "'" + alias + "' is already the name of an imported script");
+        for (const auto& other : mImports)
+        {
+            if (other.module == import.module)
+                Fail(import.loc, "the script '" + import.module + "' has already been imported as '" + other.alias + "'");
+        }
+
+        std::string source;
+        if (!mOptions.import_loader || !mOptions.import_loader(import.module, &source))
+            Fail(import.loc, "cannot load the script of '" + import.module + "' to import it");
+        ast::Module other;
+        Error error;
+        if (!Parse(source, &other, &error))
+        {
+            error.file = import.module;
+            throw CompileError{error};
+        }
+
+        ImportInfo info;
+        info.alias  = alias;
+        info.module = import.module;
+        // the errors in the declarations are in the other script
+        mFile = import.module;
+        for (const auto& fn : other.functions)
+        {
+            if (!fn.exported)
+                continue;
+            const auto self_check = [&](const ast::TypeSpec& spec) {
+                if (!spec.builtin && spec.name == "Self")
+                    Fail(spec.loc, "an exported function cannot use Self, use the type of the host");
+            };
+            ExportInfo exported;
+            exported.name = fn.name;
+            for (const auto& param : fn.params)
+            {
+                self_check(param.type);
+                exported.params.push_back(ResolveType(param.type));
+            }
+            self_check(fn.ret);
+            exported.ret = ResolveType(fn.ret);
+            info.functions.push_back(std::move(exported));
+        }
+        mFile = file;
+        mImports.push_back(std::move(info));
+    }
+
+    // The index of the imported function in the program's externals.
+    uint32_t ExternalIndex(const ImportInfo& import, const ExportInfo& fn)
+    {
+        for (size_t i=0; i<mProgram.externals.size(); ++i)
+        {
+            if (mProgram.externals[i].module == import.module && mProgram.externals[i].function == fn.name)
+                return static_cast<uint32_t>(i);
+        }
+        if (mProgram.externals.size() >= 0xffff)
+            Fail(mLoc, "too many imported functions");
+        External external;
+        external.module    = import.module;
+        external.function  = fn.name;
+        external.signature = MakeSignature(fn.params, fn.ret);
+        mProgram.externals.push_back(std::move(external));
+        return static_cast<uint32_t>(mProgram.externals.size() - 1);
+    }
+
+    // Alias.Function(...)
+    Value EvalImportCall(const ast::Expr& call, const ImportInfo& import, const std::string& name, int hint)
+    {
+        const ExportInfo* fn = nullptr;
+        for (const auto& candidate : import.functions)
+        {
+            if (candidate.name == name)
+                fn = &candidate;
+        }
+        if (!fn)
+            Fail(CallLoc(call), "'" + name + "' is not an exported function of '" + import.module + "'");
+        if (mInInitializer)
+            Fail(CallLoc(call), "an imported function cannot be called when the variables of the script are initialized");
+        const auto qualified = import.alias + "." + name;
+        ExpectArgCount(call, qualified, fn->params.size());
+        const auto index = ExternalIndex(import, *fn);
+
+        const auto base = mNextReg;
+        for (size_t i=0; i<fn->params.size(); ++i)
+        {
+            mNextReg = static_cast<uint16_t>(base + i);
+            const auto got = EvalTo(*call.operands[i+1], static_cast<uint16_t>(base + i), &fn->params[i]);
+            ExpectType(call.operands[i+1]->loc, got, fn->params[i], "argument " + std::to_string(i+1) + " of '" + qualified + "'");
+            mNextReg = static_cast<uint16_t>(base + i + 1);
+            NoteReg(mNextReg);
+        }
+        mLoc = call.loc;
+        NoteReg(base + std::max<size_t>(fn->params.size(), 1));
+        mAsm.Emit(Op::CALL_EXT, base, index);
+        return CallResult(fn->ret, base, hint);
+    }
+
+    // --- declarations ---
+    TypeRef ResolveType(const ast::TypeSpec& spec)
+    {
+        TypeRef ret;
+        if (spec.builtin)
+        {
+            switch (spec.type)
+            {
+                case Type::Void:
+                case Type::Bool:
+                case Type::Int:
+                case Type::Unsigned:
+                case Type::Float:
+                case Type::Double:
+                case Type::String:
+                case Type::Vec2:
+                case Type::Vec3:
+                case Type::Vec4:
+                case Type::Mat2:
+                case Type::Mat3:
+                case Type::Mat4:
+                    ret.type = spec.type;
+                    return ret;
+                default:
+                    break;
+            }
+            Fail(spec.loc, std::string("the type '") + TypeName(spec.type) + "' is not supported yet");
+        }
+        if (mSelf && spec.name == "Self")
+            return SelfType();
+        const auto* cls = mRegistry->FindClass(spec.name);
+        if (!cls)
+            Fail(spec.loc, "unknown type '" + spec.name + "'");
+        ret.type = Type::Object;
+        ret.cls  = cls;
+        return ret;
+    }
+
+    void CheckNewName(SourceLoc loc, const std::string& name)
+    {
+        if (mRegistry->IsLibrary(name))
+            Fail(loc, "'" + name + "' is the name of a library and cannot be used as a name");
+        if (mRegistry->FindClass(name))
+            Fail(loc, "'" + name + "' is the name of a type and cannot be used as a name");
+        uint32_t host = 0;
+        if (mRegistry->FindGlobal(name, &host))
+            Fail(loc, "'" + name + "' is the name of an object of the host and cannot be used as a name");
+        if (FindImport(name))
+            Fail(loc, "'" + name + "' is the name of an imported script and cannot be used as a name");
+        for (const auto& var : mGlobals)
+        {
+            if (var.name == name)
+                Fail(loc, "'" + name + "' is already the name of a script variable");
+        }
+        for (const auto& fn : mFunctions)
+        {
+            if (fn.name == name)
+                Fail(loc, "'" + name + "' is already the name of a function");
+        }
+    }
+
+    void DeclareVariable(const ast::Stmt& stmt, const std::string& file)
+    {
+        mFile = file;
+        CheckNewName(stmt.loc, stmt.name);
+        GlobalVar var;
+        var.name = stmt.name;
+        var.type = ResolveType(stmt.type);
+        if (var.type.type == Type::Void)
+            Fail(stmt.type.loc, "a variable needs a type");
+        const ClassDesc* weak = nullptr;
+        if (var.type.type == Type::Object)
+        {
+            const auto* cls = ClassOfType(var.type);
+            if (cls && cls->kind == Kind::Weak)
+                weak = cls;
+            else if (cls && cls->kind == Kind::Owned)
+                Fail(stmt.type.loc, "a script variable cannot hold a " + cls->name + ", the object lives only for the call");
+            else
+            {
+                std::string hint = ", look the object up when you need it";
+                if (cls)
+                {
+                    if (const auto* ref = mRegistry->FindWeakClass(cls->tag))
+                        hint = ", hold a " + ref->name + " instead";
+                }
+                Fail(stmt.type.loc, "a script variable cannot hold " + Describe(var.type) +
+                     ", the object belongs to the engine and is only valid for the call" + hint);
+            }
+        }
+        // (the index is the first of the slots of the variable, a matrix has several)
+        var.index = mNumGlobalSlots;
+        mNumGlobalSlots += SlotCount(var.type.type);
+        if (mNumGlobalSlots > 0xffff)
+            Fail(stmt.loc, "too many script variables");
+        if (weak)
+            mProgram.weak_globals.push_back(Program::WeakGlobal {var.index, weak->tag});
+        mGlobals.push_back(std::move(var));
+    }
+
+    void DeclareFunction(const ast::Function& fn)
+    {
+        mFile = fn.file;
+        CheckNewName(fn.loc, fn.name);
+        if (fn.params.size() > 0xff)
+            Fail(fn.loc, "the function has too many parameters");
+        if (mFunctions.size() >= 0xffff)
+            Fail(fn.loc, "too many functions");
+        FunctionInfo info;
+        info.name  = fn.name;
+        info.index = static_cast<uint32_t>(mFunctions.size());
+        info.ret   = ResolveType(fn.ret);
+
+        // The functions that the host calls have fixed parameters, and the
+        // first one is the object that the script runs for.
+        const auto* callback = FindCallback(fn.name);
+        if (callback)
+            CheckCallback(fn, *callback);
+
+        for (size_t i=0; i<fn.params.size(); ++i)
+        {
+            const auto& param = fn.params[i];
+            auto type = callback && i == 0 ? SelfType() : ResolveType(param.type);
+            if (type.type == Type::Void)
+                Fail(param.loc, "a parameter needs a type");
+            info.params.push_back(type);
+        }
+        if (fn.exported)
+        {
+            // The other scripts call it with the types of the host. The own object of
+            // the script (Self) is only known in the script itself.
+            if (!fn.file.empty())
+                Fail(fn.loc, "only the functions of the script itself can be exported, not the functions of an included script");
+            if (callback)
+                Fail(fn.loc, "'" + fn.name + "' is called by the engine and cannot be exported");
+            for (size_t i=0; i<info.params.size(); ++i)
+            {
+                if (IsSelf(info.params[i]))
+                    Fail(fn.params[i].loc, "an exported function cannot use Self, use " + mSelf->type_name);
+                if (IsMatrix(info.params[i].type))
+                    Fail(fn.params[i].loc, "an exported function cannot take a matrix yet");
+            }
+            if (IsMatrix(info.ret.type))
+                Fail(fn.ret.loc, "an exported function cannot return a matrix yet");
+            if (IsSelf(info.ret))
+                Fail(fn.ret.loc, "an exported function cannot use Self, use " + mSelf->type_name);
+            if (const auto* cls = ClassOfType(info.ret); cls && cls->kind == Kind::Owned)
+                Fail(fn.ret.loc, "an exported function cannot return a " + cls->name + ", the object lives only for the call");
+            info.exported = true;
+        }
+        mFunctions.push_back(std::move(info));
+    }
+
+    const CallbackDesc* FindCallback(const std::string& name) const
+    {
+        if (!mSelf)
+            return nullptr;
+        for (const auto& callback : mSelf->callbacks)
+        {
+            if (callback.name == name)
+                return &callback;
+        }
+        return nullptr;
+    }
+
+    TypeRef TypeFromDesc(const TypeDesc& desc) const
+    {
+        TypeRef type;
+        type.type = desc.type;
+        if (desc.type == Type::Object)
+        {
+            type.cls = mRegistry->FindClass(desc.class_name);
+            // the host describes a class that it hasn't registered
+            ASSERT(type.cls);
+        }
+        return type;
+    }
+
+    // Check that a function that the host calls is declared the way the host
+    // expects it: Update(Entity e, float game_time, float dt)
+    void CheckCallback(const ast::Function& fn, const CallbackDesc& callback)
+    {
+        std::string signature = callback.name + "(";
+        for (size_t i=0; i<callback.params.size(); ++i)
+        {
+            const auto& param = callback.params[i];
+            signature += i ? ", " : "";
+            if (i == 0)
+                signature += mSelf->type_name;
+            else if (param.type == Type::Object)
+                signature += param.class_name;
+            else signature += TypeName(param.type);
+        }
+        signature += ")";
+        const std::string message = "'" + fn.name + "' is called by the engine so it must be declared as " + signature;
+
+        if (fn.params.size() != callback.params.size() || !fn.ret.IsVoid())
+            Fail(fn.loc, message);
+        for (size_t i=0; i<fn.params.size(); ++i)
+        {
+            const auto& spec = fn.params[i].type;
+            if (i == 0)
+            {
+                // The object is written with the name of the host's type, or as Self.
+                if (spec.builtin || (spec.name != mSelf->type_name && spec.name != "Self"))
+                    Fail(fn.params[i].loc, message);
+                continue;
+            }
+            if (ResolveType(spec) != TypeFromDesc(callback.params[i]))
+                Fail(fn.params[i].loc, message);
+        }
+    }
+
+    const FunctionInfo* FindFunction(const std::string& name) const
+    {
+        for (const auto& fn : mFunctions)
+        {
+            if (fn.name == name)
+                return &fn;
+        }
+        return nullptr;
+    }
+
+    const GlobalVar* FindGlobal(const std::string& name) const
+    {
+        for (const auto& var : mGlobals)
+        {
+            if (var.name == name)
+                return &var;
+        }
+        return nullptr;
+    }
+
+    // --- functions ---
+    void EndFunction(SourceLoc loc)
+    {
+        // The end of a function. Needed for the functions that don't end in a
+        // return. If they do, this is unreachable code. It also makes sure that
+        // the last instruction is always a terminator.
+        mAsm.Emit(Op::RET0);
+        mAsm.SetNumRegs(mMaxReg);
+        std::string error;
+        if (!mAsm.TryEndFunction(&error))
+            Fail(loc, error);
+    }
+
+    void CompileFunction(const ast::Function& fn)
+    {
+        mFile = fn.file;
+        const auto* found = FindFunction(fn.name);
+        ASSERT(found);
+        const auto& info = *found;
+        // (a matrix parameter takes several registers)
+        unsigned param_slots = 0;
+        for (const auto& param : info.params)
+            param_slots += SlotCount(param.type);
+        const auto index = mAsm.BeginFunction(fn.name, static_cast<uint16_t>(param_slots), 1);
+        // the functions are compiled in the order that they were declared.
+        ASSERT(index == info.index);
+        mProgram.functions[index].file = fn.file;
+        mProgram.functions[index].num_results = static_cast<uint16_t>(SlotCount(info.ret.type));
+        if (info.exported)
+        {
+            mProgram.functions[index].exported  = true;
+            mProgram.functions[index].signature = MakeSignature(info.params, info.ret);
+        }
+
+        mLocals.clear();
+        mScopeStart = 0;
+        mLoops.clear();
+        mReturnType = info.ret;
+        mNextReg    = 0;
+        mMaxReg     = std::max<size_t>(param_slots, 1);
+
+        unsigned next_param = 0;
+        for (size_t i=0; i<fn.params.size(); ++i)
+        {
+            for (const auto& other : mLocals)
+            {
+                if (other.name == fn.params[i].name)
+                    Fail(fn.params[i].loc, "the parameter '" + other.name + "' is declared twice");
+            }
+            CheckLocalName(fn.params[i].loc, fn.params[i].name);
+            Local local;
+            local.name = fn.params[i].name;
+            local.type = info.params[i];
+            local.reg  = static_cast<uint16_t>(next_param);
+            next_param += SlotCount(local.type.type);
+            mLocals.push_back(std::move(local));
+        }
+        mNextReg   = static_cast<uint16_t>(param_slots);
+        mLocalsTop = mNextReg;
+
+        CompileBlock(fn.body, false);
+
+        if (info.ret.type != Type::Void && !AlwaysReturns(fn.body))
+            Fail(fn.loc, "the function '" + fn.name + "' does not return a value on all paths");
+
+        EndFunction(fn.loc);
+    }
+
+    // The initial values of the script variables.
+    void CompileInitializer(const std::vector<ast::StmtPtr>& variables, const std::vector<std::string>& files)
+    {
+        bool any = false;
+        for (const auto& var : variables)
+            any = any || var->value;
+        if (!any)
+            return;
+
+        mFile = "";
+        mInInitializer = true;
+        const auto index = mAsm.BeginFunction("__init__", 0, 1);
+        ASSERT(index == mFunctions.size());
+        mLocals.clear();
+        mScopeStart = 0;
+        mLoops.clear();
+        mReturnType = TypeRef{};
+        mNextReg    = 0;
+        mLocalsTop  = 0;
+        mMaxReg     = 1;
+
+        for (size_t i=0; i<variables.size(); ++i)
+        {
+            const auto& stmt = *variables[i];
+            if (!stmt.value)
+                continue;
+            mFile = files[i];
+            const auto& var = mGlobals[i];
+            const auto reg = mNextReg;
+            const auto type = EvalTo(*stmt.value, reg, &var.type);
+            ExpectType(stmt.value->loc, type, var.type, "the initial value of '" + var.name + "'");
+            EmitStoreGlobal(var, reg);
+            mNextReg = mLocalsTop;
+        }
+        mFile = "";
+        EndFunction(SourceLoc{});
+        mProgram.has_init      = true;
+        mProgram.init_function = index;
+    }
+
+    // --- registers ---
+    void NoteReg(unsigned count)
+    {
+        if (count > 0xff00)
+            Fail(mLoc, "the function is too complex, it needs too many registers");
+        mMaxReg = std::max(mMaxReg, count);
+    }
+
+    // The store of a script variable, a column at a time for a matrix.
+    void EmitStoreGlobal(const GlobalVar& var, uint16_t reg)
+    {
+        if (var.type.type == Type::String)
+        {
+            mAsm.Emit(Op::STOREG_S, var.index, reg);
+            return;
+        }
+        for (unsigned i=0; i<SlotCount(var.type.type); ++i)
+            mAsm.Emit(Op::STOREG, var.index + i, reg + i);
+    }
+
+    // Move a window of registers. The destination is below the source or the
+    // other way around, the order makes sure that the source isn't written before it's read.
+    void EmitMoveN(uint16_t dest, uint16_t src, unsigned count)
+    {
+        if (dest == src)
+            return;
+        if (dest < src)
+        {
+            for (unsigned i=0; i<count; ++i)
+                mAsm.Emit(Op::MOV, dest + i, src + i);
+        }
+        else
+        {
+            for (unsigned i=count; i>0; --i)
+                mAsm.Emit(Op::MOV, dest + i - 1, src + i - 1);
+        }
+    }
+
+    // The destination of an operation that makes a value of the given number of
+    // registers (a matrix). See FinishDest. The operations of the matrices read all of their
+    // inputs before they write the result so the result can be where an input was.
+    uint16_t FinishDestN(int hint, uint16_t mark, unsigned width)
+    {
+        if (width <= 1)
+            return FinishDest(hint, mark);
+        if (hint >= 0)
+        {
+            NoteReg(hint + width);
+            mNextReg = mark;
+            return static_cast<uint16_t>(hint);
+        }
+        mNextReg = static_cast<uint16_t>(mark + width);
+        NoteReg(mNextReg);
+        return mark;
+    }
+
+    uint16_t Alloc()
+    {
+        const auto reg = mNextReg++;
+        NoteReg(mNextReg);
+        return reg;
+    }
+
+    // The destination of an operation that has used the registers from the
+    // mark upwards. If the caller wanted the result in a specific register that's
+    // where it goes, otherwise the result takes the first free register.
+    uint16_t FinishDest(int hint, uint16_t mark)
+    {
+        if (hint >= 0)
+        {
+            NoteReg(hint + 1u);
+            mNextReg = mark;
+            return static_cast<uint16_t>(hint);
+        }
+        mNextReg = static_cast<uint16_t>(mark + 1);
+        NoteReg(mNextReg);
+        return mark;
+    }
+
+    uint32_t Constant(const Slot& slot)
+    {
+        std::array<uint32_t, 4> key;
+        std::memcpy(key.data(), slot.v, sizeof(key));
+        const auto it = mConstants.find(key);
+        if (it != mConstants.end())
+            return it->second;
+        if (mProgram.constants.size() >= 0xffff)
+            Fail(mLoc, "too many constants");
+        const auto index = mAsm.AddConstant(slot);
+        mConstants[key] = index;
+        return index;
+    }
+
+    void LoadConst(uint16_t dest, const Value& value)
+    {
+        switch (value.type.type)
+        {
+            case Type::Bool:
+            case Type::Int:
+                mAsm.EmitImm(Op::LOADI, dest, value.constant.i);
+                break;
+            case Type::Unsigned:
+                mAsm.EmitImm(Op::LOADI, dest, static_cast<int32_t>(value.constant.u));
+                break;
+            default:
+                mAsm.Emit(Op::LOADK, dest, Constant(value.constant));
+                break;
+        }
+    }
+
+    static Value MakeConst(Type type, const Slot& slot)
+    {
+        Value value;
+        value.type.type  = type;
+        value.is_const   = true;
+        value.constant   = slot;
+        return value;
+    }
+
+    // --- numbers that have no type yet ---
+    Value MakeUntypedInt(SourceLoc loc, int64_t number)
+    {
+        Value value;
+        value.is_const = true;
+        value.untyped  = true;
+        value.ival     = number;
+        if (number >= std::numeric_limits<int32_t>::min() && number <= std::numeric_limits<int32_t>::max())
+        {
+            value.type.type = Type::Int;
+            value.constant  = MakeSlot(static_cast<int32_t>(number));
+        }
+        else if (number >= 0 && number <= static_cast<int64_t>(std::numeric_limits<uint32_t>::max()))
+        {
+            value.type.type = Type::Unsigned;
+            value.constant  = MakeSlot(static_cast<uint32_t>(number));
+        }
+        else Fail(loc, "the constant " + std::to_string(number) + " is out of the range of the integers");
+        return value;
+    }
+
+    static Value MakeUntypedFloat(double number)
+    {
+        Value value;
+        value.is_const      = true;
+        value.untyped       = true;
+        value.untyped_float = true;
+        value.dval          = number;
+        // a float if the number is in its range
+        if (std::fabs(number) <= static_cast<double>(std::numeric_limits<float>::max()) || std::isnan(number))
+        {
+            value.type.type = Type::Float;
+            value.constant  = MakeSlot(static_cast<float>(number));
+        }
+        else
+        {
+            value.type.type = Type::Double;
+            value.constant  = MakeSlot(number);
+        }
+        return value;
+    }
+
+    // A number without a type takes the type that the context wants if it
+    // can. Nothing else is converted. An integer never becomes a float.
+    void Adapt(Value& value, const TypeRef& wanted, SourceLoc loc)
+    {
+        if (!value.is_const || !value.untyped)
+            return;
+        if (value.untyped_float)
+        {
+            if (wanted.type == Type::Float)
+            {
+                const auto number = static_cast<float>(value.dval);
+                if (std::isinf(number) && !std::isinf(value.dval))
+                    Fail(loc, "the number is too large for a float");
+                value = MakeConst(Type::Float, MakeSlot(number));
+            }
+            else if (wanted.type == Type::Double)
+                value = MakeConst(Type::Double, MakeSlot(value.dval));
+            return;
+        }
+        if (wanted.type == Type::Int)
+        {
+            if (value.ival < std::numeric_limits<int32_t>::min() || value.ival > std::numeric_limits<int32_t>::max())
+                Fail(loc, "the value " + std::to_string(value.ival) + " does not fit in an int");
+            value = MakeConst(Type::Int, MakeSlot(static_cast<int32_t>(value.ival)));
+        }
+        else if (wanted.type == Type::Unsigned)
+        {
+            if (value.ival < 0 || value.ival > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()))
+                Fail(loc, "the value " + std::to_string(value.ival) + " cannot be an unsigned");
+            value = MakeConst(Type::Unsigned, MakeSlot(static_cast<uint32_t>(value.ival)));
+        }
+    }
+
+    static Value InReg(TypeRef type, uint16_t reg)
+    {
+        Value value;
+        value.type = type;
+        value.reg  = reg;
+        return value;
+    }
+
+    // Make sure the value is in a register.
+    uint16_t Reg(Value& value)
+    {
+        if (value.is_const)
+        {
+            const auto reg = Alloc();
+            LoadConst(reg, value);
+            value.is_const = false;
+            value.reg      = reg;
+        }
+        return value.reg;
+    }
+
+    void MoveTo(Value& value, uint16_t dest)
+    {
+        if (value.is_const)
+            LoadConst(dest, value);
+        else
+        {
+            const auto width = SlotCount(value.type.type);
+            NoteReg(dest + width);
+            EmitMoveN(dest, value.reg, width);
+        }
+    }
+
+    // Compile the expression so that the result is in the given register.
+    // Returns the type of the expression.
+    //
+    // If the type that the result must have is known it's given. A number that
+    // has no type yet takes that type.
+    TypeRef EvalTo(const ast::Expr& expr, uint16_t dest, const TypeRef* wanted = nullptr)
+    {
+        // the destination is a register of the frame whether the
+        // value ends up there with a move or by being computed there.
+        NoteReg(dest + 1u);
+        auto value = Eval(expr, dest);
+        if (wanted)
+            Adapt(value, *wanted, expr.loc);
+        MoveTo(value, dest);
+        return value.type;
+    }
+
+    void ExpectType(SourceLoc loc, const TypeRef& got, const TypeRef& expected, const std::string& what)
+    {
+        if (!Assignable(got, expected))
+            Fail(loc, what + " must be " + Describe(expected) + " but it is " + Describe(got) +
+                 ConversionHint(got, expected));
+    }
+
+    static std::string ConversionHint(const TypeRef& from, const TypeRef& to)
+    {
+        if ((from.type == Type::Int || from.type == Type::Unsigned || from.type == Type::Double) && to.type == Type::Float)
+            return " (convert it with float(...))";
+        if (from.type == Type::Float && to.type == Type::Int)
+            return " (convert it with int(...))";
+        if ((from.type == Type::Int || from.type == Type::Unsigned || from.type == Type::Float) && to.type == Type::Double)
+            return " (convert it with double(...))";
+        if (from.type == Type::Double && to.type == Type::Float)
+            return " (convert it with float(...))";
+        if (from.type == Type::Double && to.type == Type::Int)
+            return " (convert it with int(...))";
+        if (to.type == Type::String && (from.type == Type::Int || from.type == Type::Unsigned || from.type == Type::Float ||
+                                        from.type == Type::Double || from.type == Type::Bool))
+            return " (convert it with tostring(...))";
+        if (from.type == Type::Float && to.type == Type::Unsigned)
+            return " (convert it with unsigned(int(...)))";
+        if (from.type == Type::Int && to.type == Type::Unsigned)
+            return " (convert it with unsigned(...))";
+        if (from.type == Type::Unsigned && to.type == Type::Int)
+            return " (convert it with int(...))";
+        return "";
+    }
+
+    // --- scopes and locals ---
+    void CheckLocalName(SourceLoc loc, const std::string& name)
+    {
+        if (mRegistry->IsLibrary(name))
+            Fail(loc, "'" + name + "' is the name of a library and cannot be used as a name");
+        if (FindFunction(name))
+            Fail(loc, "'" + name + "' is already the name of a function");
+        if (FindImport(name))
+            Fail(loc, "'" + name + "' is the name of an imported script and cannot be used as a name");
+    }
+
+    Local* FindLocal(const std::string& name)
+    {
+        for (size_t i=mLocals.size(); i>0; --i)
+        {
+            if (mLocals[i-1].name == name)
+                return &mLocals[i-1];
+        }
+        return nullptr;
+    }
+
+    struct Scope {
+        size_t locals;
+        size_t start;
+        uint16_t top;
+    };
+
+    Scope PushScope()
+    {
+        Scope scope {mLocals.size(), mScopeStart, mLocalsTop};
+        mScopeStart = mLocals.size();
+        return scope;
+    }
+
+    void PopScope(const Scope& scope)
+    {
+        mLocals.resize(scope.locals);
+        mScopeStart = scope.start;
+        mLocalsTop  = scope.top;
+        mNextReg    = scope.top;
+    }
+
+    // Declare a local variable that lives in the given register.
+    void AddLocal(SourceLoc loc, const std::string& name, TypeRef type, uint16_t reg, bool read_only)
+    {
+        CheckLocalName(loc, name);
+        for (size_t i=mScopeStart; i<mLocals.size(); ++i)
+        {
+            if (mLocals[i].name == name)
+                Fail(loc, "'" + name + "' is already declared in this block");
+        }
+        Local local;
+        local.name      = name;
+        local.type      = type;
+        local.reg       = reg;
+        local.read_only = read_only;
+        mLocals.push_back(std::move(local));
+        mLocalsTop = static_cast<uint16_t>(std::max<unsigned>(mLocalsTop, reg + SlotCount(type.type)));
+        mNextReg   = mLocalsTop;
+        NoteReg(mNextReg);
+    }
+
+    // --- statements ---
+    // Does every path through the block end in a return?
+    static bool AlwaysReturns(const ast::Block& block)
+    {
+        if (block.statements.empty())
+            return false;
+        const auto& last = *block.statements.back();
+        if (last.kind == ast::StmtKind::Return)
+            return true;
+        if (last.kind == ast::StmtKind::If && last.has_else)
+        {
+            for (const auto& body : last.blocks)
+            {
+                if (!AlwaysReturns(body))
+                    return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    void CompileBlock(const ast::Block& block, bool new_scope = true)
+    {
+        Scope scope {0, 0, 0};
+        if (new_scope)
+            scope = PushScope();
+        for (const auto& stmt : block.statements)
+        {
+            mLoc = stmt->loc;
+            CompileStatement(*stmt);
+            // the temporaries of the statement are dead
+            mNextReg = mLocalsTop;
+        }
+        if (new_scope)
+            PopScope(scope);
+    }
+
+    void CompileStatement(const ast::Stmt& stmt)
+    {
+        switch (stmt.kind)
+        {
+            case ast::StmtKind::VarDecl:    return CompileVarDecl(stmt);
+            case ast::StmtKind::Assign:     return CompileAssign(stmt);
+            case ast::StmtKind::Expression: return CompileExpressionStatement(stmt);
+            case ast::StmtKind::If:         return CompileIf(stmt);
+            case ast::StmtKind::While:      return CompileWhile(stmt);
+            case ast::StmtKind::For:        return CompileFor(stmt);
+            case ast::StmtKind::ForIn:      return CompileForIn(stmt);
+            case ast::StmtKind::Return:     return CompileReturn(stmt);
+            case ast::StmtKind::Break:      return CompileBreak(stmt);
+            case ast::StmtKind::Continue:   return CompileContinue(stmt);
+        }
+    }
+
+    void CompileVarDecl(const ast::Stmt& stmt)
+    {
+        const auto type = ResolveType(stmt.type);
+        if (type.type == Type::Void)
+            Fail(stmt.type.loc, "a variable needs a type");
+
+        // The variable gets the next free register. The value is
+        // computed there too so that for example a call can build its result
+        // straight into the variable. The variable isn't visible in its own
+        // initializer.
+        const auto reg = mNextReg;
+        if (stmt.value)
+        {
+            const auto got = EvalTo(*stmt.value, reg, &type);
+            ExpectType(stmt.value->loc, got, type, "the value of '" + stmt.name + "'");
+        }
+        else
+        {
+            if (type.type == Type::Object)
+                Fail(stmt.loc, "a variable of the type '" + Describe(type) + "' needs a value");
+            NoteReg(reg + SlotCount(type.type));
+            // all the lanes are zero so the same constant works for every type
+            Slot zero;
+            ZeroSlot(zero);
+            for (unsigned i=0; i<SlotCount(type.type); ++i)
+                mAsm.Emit(Op::LOADK, reg + i, Constant(zero));
+        }
+        AddLocal(stmt.loc, stmt.name, type, reg, false);
+    }
+
+    void CompileAssign(const ast::Stmt& stmt)
+    {
+        const auto& target = *stmt.target;
+        if (target.kind == ast::ExprKind::Name)
+        {
+            if (auto* local = FindLocal(target.text))
+            {
+                if (local->read_only)
+                    Fail(target.loc, "cannot assign to the loop variable '" + local->name + "'");
+                const auto got = EvalTo(*stmt.value, local->reg, &local->type);
+                ExpectType(stmt.value->loc, got, local->type, "the value assigned to '" + local->name + "'");
+                return;
+            }
+            if (const auto* global = FindGlobal(target.text))
+            {
+                const auto reg = mNextReg;
+                const auto got = EvalTo(*stmt.value, reg, &global->type);
+                ExpectType(stmt.value->loc, got, global->type, "the value assigned to '" + global->name + "'");
+                EmitStoreGlobal(*global, reg);
+                return;
+            }
+            uint32_t host = 0;
+            if (mRegistry->FindGlobal(target.text, &host))
+                Fail(target.loc, "'" + target.text + "' is an object of the host and cannot be assigned to");
+            Fail(target.loc, "unknown name '" + target.text + "'");
+        }
+
+        // object.property = value
+        const auto& object = *target.operands[0];
+        // object.property.x = value
+        if (object.kind == ast::ExprKind::Field && object.operands[0]->kind == ast::ExprKind::Name)
+        {
+            if (auto* local = FindLocal(object.operands[0]->text))
+            {
+                if (IsSelf(local->type))
+                {
+                    CompileSetPropertyLane(stmt, *local);
+                    return;
+                }
+            }
+        }
+        if (object.kind == ast::ExprKind::Name)
+        {
+            if (auto* local = FindLocal(object.text))
+            {
+                if (local->type.type == Type::Object)
+                {
+                    if (!IsSelf(local->type))
+                        CompileSetObjectField(stmt, *local);
+                    else
+                        CompileSetProperty(stmt, *local);
+                    return;
+                }
+            }
+        }
+        // vector.x = value
+        if (object.kind != ast::ExprKind::Name)
+            Fail(target.loc, "only a component of a variable can be assigned, for example v.x = 1.0");
+        auto* local = FindLocal(object.text);
+        const auto* global = local ? nullptr : FindGlobal(object.text);
+        if (!local && !global)
+            Fail(object.loc, "unknown name '" + object.text + "'");
+        const auto type = local ? local->type : global->type;
+        if (!IsVector(type.type))
+        {
+            if (type.type == Type::Object)
+                Fail(target.loc, "properties of objects are not supported yet");
+            Fail(target.loc, "the type '" + Describe(type) + "' has no field '" + target.text + "'");
+        }
+        const auto lane = Lane(target.loc, type.type, target.text);
+        if (local && local->read_only)
+            Fail(target.loc, "cannot assign to the loop variable '" + local->name + "'");
+
+        const auto value_reg = mNextReg;
+        const TypeRef lane_type = TypeRef{Type::Float, nullptr};
+        const auto got = EvalTo(*stmt.value, value_reg, &lane_type);
+        ExpectType(stmt.value->loc, got, lane_type, "the value assigned to '" + target.text + "'");
+        // keep the value safe from the temporaries that are used from here on
+        mNextReg = static_cast<uint16_t>(value_reg + 1);
+        if (local)
+        {
+            mAsm.Emit(Op::SET_LANE, local->reg, value_reg, lane);
+        }
+        else
+        {
+            const auto vec_reg = Alloc();
+            mAsm.Emit(Op::LOADG, vec_reg, global->index);
+            mAsm.Emit(Op::SET_LANE, vec_reg, value_reg, lane);
+            mAsm.Emit(Op::STOREG, global->index, vec_reg);
+        }
+    }
+
+    void CompileExpressionStatement(const ast::Stmt& stmt)
+    {
+        // the result of the call, if any, is not used
+        Eval(*stmt.value, -1, true);
+    }
+
+    void CompileIf(const ast::Stmt& stmt)
+    {
+        auto done = mAsm.NewLabel();
+        for (size_t i=0; i<stmt.conditions.size(); ++i)
+        {
+            mLoc = stmt.conditions[i]->loc;
+            auto next = mAsm.NewLabel();
+            JumpIf(*stmt.conditions[i], false, next);
+            mNextReg = mLocalsTop;
+            CompileBlock(stmt.blocks[i]);
+            const bool last = i + 1 == stmt.conditions.size() && !stmt.has_else;
+            // after the block skip the other branches, unless the
+            // block ends in a return.
+            if (!last && !AlwaysReturns(stmt.blocks[i]))
+                mAsm.Jump(done);
+            mAsm.Bind(next);
+        }
+        if (stmt.has_else)
+            CompileBlock(stmt.blocks.back());
+        mAsm.Bind(done);
+    }
+
+    struct Loop {
+        // where break goes
+        Assembler::Label end;
+        // where continue goes: the start of the next round
+        Assembler::Label next;
+    };
+
+    void CompileWhile(const ast::Stmt& stmt)
+    {
+        auto top = mAsm.NewLabel();
+        auto end = mAsm.NewLabel();
+        mAsm.Bind(top);
+        mLoc = stmt.conditions[0]->loc;
+        JumpIf(*stmt.conditions[0], false, end);
+        mNextReg = mLocalsTop;
+        mLoops.push_back(Loop{end, top});
+        CompileBlock(stmt.blocks[0]);
+        mLoops.pop_back();
+        mAsm.Jump(top);
+        mAsm.Bind(end);
+    }
+
+    void CompileFor(const ast::Stmt& stmt)
+    {
+        const auto type = ResolveType(stmt.type);
+        if (type.type != Type::Int && type.type != Type::Unsigned && type.type != Type::Float && type.type != Type::Double)
+            Fail(stmt.type.loc, "a for loop counts with an int, an unsigned, a float or a double, not with '" + Describe(type) + "'");
+
+        // The step is a constant so the direction of the loop is known.
+        bool negative = false;
+        const bool integer = type.type == Type::Int || type.type == Type::Unsigned;
+        Value step = MakeConst(type.type, type.type == Type::Int ? MakeSlot(1) : type.type == Type::Unsigned ? MakeSlot(1u) :
+                                          type.type == Type::Float ? MakeSlot(1.0f) : MakeSlot(1.0));
+        if (stmt.step)
+        {
+            step = Eval(*stmt.step);
+            Adapt(step, type, stmt.step->loc);
+            if (!step.is_const)
+                Fail(stmt.step->loc, "the step of a for loop must be a constant");
+            ExpectType(stmt.step->loc, step.type, type, "the step of the loop");
+            const bool zero = integer ? step.constant.i == 0 :
+                              type.type == Type::Float ? (step.constant.f == 0.0f || std::isnan(step.constant.f)) :
+                                                         (step.constant.d == 0.0 || std::isnan(step.constant.d));
+            if (zero)
+                Fail(stmt.step->loc, "the step of a for loop cannot be zero");
+            negative = type.type == Type::Int ? step.constant.i < 0 : type.type == Type::Unsigned ? false :
+                       type.type == Type::Float ? step.constant.f < 0.0f : step.constant.d < 0.0;
+        }
+
+        const auto scope = PushScope();
+        // The counter is the loop variable itself. The limit is evaluated once
+        // and kept in a hidden register.
+        const auto counter = mNextReg;
+        auto got = EvalTo(*stmt.value, counter, &type);
+        ExpectType(stmt.value->loc, got, type, "the first value of the loop");
+        mNextReg = static_cast<uint16_t>(counter + 1);
+        NoteReg(mNextReg);
+        const auto limit = mNextReg;
+        got = EvalTo(*stmt.limit, limit, &type);
+        ExpectType(stmt.limit->loc, got, type, "the last value of the loop");
+        mNextReg = static_cast<uint16_t>(limit + 1);
+        NoteReg(mNextReg);
+        AddLocal(stmt.loc, stmt.name, type, counter, true);
+        mLocalsTop = mNextReg = static_cast<uint16_t>(limit + 1);
+
+        auto top = mAsm.NewLabel();
+        auto end = mAsm.NewLabel();
+        mAsm.Bind(top);
+        if (integer)
+            mAsm.Branch(type.type == Type::Int ? Op::JLT_I : Op::JLT_U, negative ? counter : limit, negative ? limit : counter, end);
+        else
+            mAsm.Branch(type.type == Type::Float ? Op::JNLE_F : Op::JNLE_D,
+                        negative ? limit : counter, negative ? counter : limit, end);
+
+        auto next = mAsm.NewLabel();
+        mLoops.push_back(Loop{end, next});
+        CompileBlock(stmt.blocks[0]);
+        mLoops.pop_back();
+        mAsm.Bind(next);
+
+        // The counter is incremented in place.
+        mLoc = stmt.loc;
+        mNextReg = mLocalsTop;
+        if (integer)
+        {
+            // The next value can be beyond the range of the type (the limit is
+            // 4294967295 for example) and the counter would wrap around and go on
+            // forever. So the loop ends when the distance to the limit is less
+            // than the step. The counter is not beyond the limit here, the test at the
+            // top of the loop has just seen to it.
+            const uint32_t magnitude = negative ? 0u - step.constant.u : step.constant.u;
+            if (magnitude == 1)
+            {
+                mAsm.Branch(Op::JEQ_I, counter, limit, end);
+            }
+            else
+            {
+                const auto distance = Alloc();
+                const auto amount = Alloc();
+                mAsm.Emit(Op::SUB_U, distance, negative ? counter : limit, negative ? limit : counter);
+                LoadConst(amount, MakeConst(Type::Unsigned, MakeSlot(magnitude)));
+                mAsm.Branch(Op::JLT_U, distance, amount, end);
+                mNextReg = mLocalsTop;
+            }
+        }
+        if (integer && step.constant.i >= -32768 && step.constant.i <= 32767 && !(type.type == Type::Unsigned && step.constant.u > 32767))
+        {
+            mAsm.Emit(Op::ADDI_I, counter, counter, static_cast<uint16_t>(static_cast<int16_t>(step.constant.i)));
+        }
+        else
+        {
+            const auto tmp = Alloc();
+            LoadConst(tmp, step);
+            mAsm.Emit(integer ? (type.type == Type::Int ? Op::ADD_I : Op::ADD_U) : type.type == Type::Float ? Op::ADD_F : Op::ADD_D, counter, counter, tmp);
+        }
+        mAsm.Jump(top);
+        mAsm.Bind(end);
+        PopScope(scope);
+    }
+
+    // for Type name in object do ... end
+    //
+    // The object is any object that has the methods Count() (an unsigned)
+    // and Get(index) (index is an unsigned and the first one is 0). The loop
+    // asks the count once and then gets the elements one by one, so a loop over
+    // an empty object has no iterations and there is no need to calculate
+    // "count - 1".
+    void CompileForIn(const ast::Stmt& stmt)
+    {
+        const auto type = ResolveType(stmt.type);
+        if (type.type == Type::Void)
+            Fail(stmt.type.loc, "a loop variable needs a type");
+
+        const auto scope = PushScope();
+        // The hidden variables are the object, the count and the next index.
+        // The loop variable is the next one.
+        const auto list = mNextReg;
+        const auto list_type = EvalTo(*stmt.value, list);
+        mNextReg = static_cast<uint16_t>(list + 1);
+        NoteReg(mNextReg);
+        if (list_type.type != Type::Object || IsNil(list_type))
+            Fail(stmt.value->loc, "a loop goes through an object that has Count() and Get(index), not " + Describe(list_type));
+        const auto* cls = ClassOfType(list_type);
+        ASSERT(cls);
+        if (cls->kind == Kind::Weak)
+            Fail(stmt.value->loc, "a " + cls->name + " only has the method Get(), the object has the others");
+
+        const auto find = [&](const char* method) {
+            uint32_t native = 0;
+            if (!mRegistry->Find(cls->name + "." + method, &native) || mRegistry->Get(native).params.empty() ||
+                mRegistry->Get(native).param_classes[0] != cls->tag)
+                Fail(stmt.value->loc, "a loop goes through an object that has Count() and Get(index), but '" + cls->name +
+                     "' has no " + method + "()");
+            return native;
+        };
+        const auto count_native = find("Count");
+        const auto get_native   = find("Get");
+        const auto& count_desc = mRegistry->Get(count_native);
+        const auto& get_desc   = mRegistry->Get(get_native);
+        if (count_desc.params.size() != 1 || count_desc.ret != Type::Unsigned)
+            Fail(stmt.value->loc, "'" + count_desc.name + "' must take no arguments and return an unsigned to be used in a loop");
+        if (get_desc.params.size() != 2 || get_desc.params[1] != Type::Unsigned || get_desc.ret == Type::Void)
+            Fail(stmt.value->loc, "'" + get_desc.name + "' must take an unsigned index and return the element to be used in a loop");
+        const TypeRef element {get_desc.ret, get_desc.ret_class};
+        ExpectType(stmt.type.loc, element, type, "the elements of the loop");
+
+        const auto count = mNextReg;
+        const auto index = static_cast<uint16_t>(count + 1);
+        const auto var   = static_cast<uint16_t>(count + 2);
+        mNextReg = static_cast<uint16_t>(var + 1);
+        NoteReg(mNextReg);
+        AddLocal(stmt.loc, stmt.name, type, var, true);
+        mLocalsTop = mNextReg;
+
+        mLoc = stmt.value->loc;
+        if (NeedsNilCheck(list_type))
+            mAsm.Emit(Op::NILCHECK, list);
+        // count = object:Count()
+        const auto window = mNextReg;
+        NoteReg(window + 2u);
+        mAsm.Emit(Op::MOV, window, list);
+        mAsm.Emit(Op::CALL_NATIVE, count, count_native, window);
+        mAsm.EmitImm(Op::LOADI, index, 0);
+
+        auto top = mAsm.NewLabel();
+        auto end = mAsm.NewLabel();
+        mAsm.Bind(top);
+        // the loop ends when count <= index
+        mAsm.Branch(Op::JLE_U, count, index, end);
+        // name = object:Get(index)
+        mAsm.Emit(Op::MOV, window, list);
+        mAsm.Emit(Op::MOV, window + 1u, index);
+        mAsm.Emit(Op::CALL_NATIVE, var, get_native, window);
+
+        auto next = mAsm.NewLabel();
+        mLoops.push_back(Loop{end, next});
+        CompileBlock(stmt.blocks[0]);
+        mLoops.pop_back();
+        mAsm.Bind(next);
+
+        mLoc = stmt.loc;
+        mNextReg = mLocalsTop;
+        // index < count here so the index can't wrap around
+        mAsm.Emit(Op::ADDI_I, index, index, 1);
+        mAsm.Jump(top);
+        mAsm.Bind(end);
+        PopScope(scope);
+    }
+
+    void CompileReturn(const ast::Stmt& stmt)
+    {
+        if (mReturnType.type == Type::Void)
+        {
+            if (stmt.value)
+                Fail(stmt.loc, "this function doesn't return a value");
+            mAsm.Emit(Op::RET0);
+            return;
+        }
+        if (!stmt.value)
+            Fail(stmt.loc, "this function must return a " + Describe(mReturnType));
+        auto value = Eval(*stmt.value);
+        Adapt(value, mReturnType, stmt.value->loc);
+        ExpectType(stmt.value->loc, value.type, mReturnType, "the returned value");
+        const auto reg = Reg(value);
+        const auto width = SlotCount(value.type.type);
+        if (width > 1)
+        {
+            // the matrix is returned in the first registers of the frame
+            EmitMoveN(0, reg, width);
+            mAsm.Emit(Op::RET, 0);
+            return;
+        }
+        mAsm.Emit(Op::RET, reg);
+    }
+
+    void CompileBreak(const ast::Stmt& stmt)
+    {
+        if (mLoops.empty())
+            Fail(stmt.loc, "'break' is not inside a loop");
+        mAsm.Jump(mLoops.back().end);
+    }
+
+    void CompileContinue(const ast::Stmt& stmt)
+    {
+        if (mLoops.empty())
+            Fail(stmt.loc, "'continue' is not inside a loop");
+        mAsm.Jump(mLoops.back().next);
+    }
+
+    // --- conditions ---
+    static bool IsComparison(ast::BinaryOp op)
+    {
+        switch (op)
+        {
+            case ast::BinaryOp::Eq: case ast::BinaryOp::Ne: case ast::BinaryOp::Lt:
+            case ast::BinaryOp::Le: case ast::BinaryOp::Gt: case ast::BinaryOp::Ge:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // Generate a jump to the target if the condition is the given value,
+    // otherwise execution continues.
+    void JumpIf(const ast::Expr& expr, bool when, Assembler::Label target)
+    {
+        const auto mark = mNextReg;
+        if (expr.kind == ast::ExprKind::Unary && expr.unary_op == ast::UnaryOp::Not)
+        {
+            JumpIf(*expr.operands[0], !when, target);
+            mNextReg = mark;
+            return;
+        }
+        if (expr.kind == ast::ExprKind::Binary && expr.binary_op == ast::BinaryOp::And)
+        {
+            if (!when)
+            {
+                JumpIf(*expr.operands[0], false, target);
+                JumpIf(*expr.operands[1], false, target);
+            }
+            else
+            {
+                auto skip = mAsm.NewLabel();
+                JumpIf(*expr.operands[0], false, skip);
+                JumpIf(*expr.operands[1], true, target);
+                mAsm.Bind(skip);
+            }
+            mNextReg = mark;
+            return;
+        }
+        if (expr.kind == ast::ExprKind::Binary && expr.binary_op == ast::BinaryOp::Or)
+        {
+            if (when)
+            {
+                JumpIf(*expr.operands[0], true, target);
+                JumpIf(*expr.operands[1], true, target);
+            }
+            else
+            {
+                auto skip = mAsm.NewLabel();
+                JumpIf(*expr.operands[0], true, skip);
+                JumpIf(*expr.operands[1], false, target);
+                mAsm.Bind(skip);
+            }
+            mNextReg = mark;
+            return;
+        }
+        if (expr.kind == ast::ExprKind::Binary && IsComparison(expr.binary_op))
+        {
+            JumpIfCompare(expr, when, target);
+            mNextReg = mark;
+            return;
+        }
+
+        auto value = Eval(expr);
+        if (value.type.type != Type::Bool)
+            Fail(expr.loc, "the condition must be a bool but it is " + Describe(value.type));
+        if (value.is_const)
+        {
+            if ((value.constant.i != 0) == when)
+                mAsm.Jump(target);
+        }
+        else mAsm.Branch(when ? Op::JT : Op::JF, value.reg, target);
+        mNextReg = mark;
+    }
+
+    // Comparisons of ints and floats become a single compare and branch.
+    // The other comparisons produce a bool that is then tested.
+    void JumpIfCompare(const ast::Expr& expr, bool when, Assembler::Label target)
+    {
+        const auto mark = mNextReg;
+        auto lhs = Eval(*expr.operands[0]);
+        auto rhs = Eval(*expr.operands[1]);
+
+        // numbers without a type, and the constants that are computed here
+        Value folded;
+        if (PrepareOperands(expr, lhs, rhs, &folded))
+        {
+            if ((folded.constant.i != 0) == when)
+                mAsm.Jump(target);
+            mNextReg = mark;
+            return;
+        }
+
+        const bool scalar = lhs.type == rhs.type &&
+                            (lhs.type.type == Type::Int || lhs.type.type == Type::Unsigned || lhs.type.type == Type::Float || lhs.type.type == Type::Double) &&
+                            !(lhs.is_const && rhs.is_const);
+        if (!scalar)
+        {
+            auto value = BinaryFromValues(expr, lhs, rhs, -1, mark);
+            if (value.is_const)
+            {
+                if ((value.constant.i != 0) == when)
+                    mAsm.Jump(target);
+            }
+            else mAsm.Branch(when ? Op::JT : Op::JF, value.reg, target);
+            mNextReg = mark;
+            return;
+        }
+
+        const auto a = Reg(lhs);
+        const auto b = Reg(rhs);
+        const bool is_int = lhs.type.type == Type::Int || lhs.type.type == Type::Unsigned;
+        const bool is_unsigned = lhs.type.type == Type::Unsigned;
+        using B = ast::BinaryOp;
+        Op op = Op::NOP;
+        bool swap = false;
+        if (is_int)
+        {
+            // The equality is the same for both, the order has its own instructions.
+            const Op lt = is_unsigned ? Op::JLT_U : Op::JLT_I;
+            const Op le = is_unsigned ? Op::JLE_U : Op::JLE_I;
+            switch (expr.binary_op)
+            {
+                case B::Eq: op = when ? Op::JEQ_I : Op::JNE_I; break;
+                case B::Ne: op = when ? Op::JNE_I : Op::JEQ_I; break;
+                // a < b is false when b <= a and so on
+                case B::Lt: op = when ? lt : le; swap = !when; break;
+                case B::Le: op = when ? le : lt; swap = !when; break;
+                case B::Gt: op = when ? lt : le; swap = when;  break;
+                case B::Ge: op = when ? le : lt; swap = when;  break;
+                default: break;
+            }
+        }
+        else if (lhs.type.type == Type::Double)
+        {
+            switch (expr.binary_op)
+            {
+                case B::Eq: op = when ? Op::JEQ_D : Op::JNE_D; break;
+                case B::Ne: op = when ? Op::JNE_D : Op::JEQ_D; break;
+                case B::Lt: op = when ? Op::JLT_D : Op::JNLT_D; break;
+                case B::Le: op = when ? Op::JLE_D : Op::JNLE_D; break;
+                case B::Gt: op = when ? Op::JLT_D : Op::JNLT_D; swap = true; break;
+                case B::Ge: op = when ? Op::JLE_D : Op::JNLE_D; swap = true; break;
+                default: break;
+            }
+        }
+        else
+        {
+            // With floats "not less" is not the same as "greater or equal" because
+            // of NaN so the instruction set has the negated branches.
+            switch (expr.binary_op)
+            {
+                case B::Eq: op = when ? Op::JEQ_F : Op::JNE_F; break;
+                case B::Ne: op = when ? Op::JNE_F : Op::JEQ_F; break;
+                case B::Lt: op = when ? Op::JLT_F : Op::JNLT_F; break;
+                case B::Le: op = when ? Op::JLE_F : Op::JNLE_F; break;
+                case B::Gt: op = when ? Op::JLT_F : Op::JNLT_F; swap = true; break;
+                case B::Ge: op = when ? Op::JLE_F : Op::JNLE_F; swap = true; break;
+                default: break;
+            }
+        }
+        mAsm.Branch(op, swap ? b : a, swap ? a : b, target);
+        mNextReg = mark;
+    }
+
+    // Where to report a problem with a call. The call expression itself is
+    // at its opening parenthesis, the name of the function is where people look.
+    static SourceLoc CallLoc(const ast::Expr& call)
+    {
+        if (call.kind == ast::ExprKind::Call)
+        {
+            const auto& callee = *call.operands[0];
+            if (callee.kind == ast::ExprKind::Name)
+                return callee.loc;
+            if (callee.kind == ast::ExprKind::Field)
+                return callee.operands[0]->loc;
+        }
+        return call.loc;
+    }
+
+    // --- expressions ---
+    Value Eval(const ast::Expr& expr, int hint = -1, bool allow_void = false)
+    {
+        mLoc = expr.loc;
+        Value value;
+        switch (expr.kind)
+        {
+            case ast::ExprKind::Int:
+                value = MakeUntypedInt(expr.loc, static_cast<int64_t>(expr.int_value));
+                break;
+            case ast::ExprKind::Unsigned:
+                value = MakeConst(Type::Unsigned, MakeSlot(static_cast<uint32_t>(expr.int_value)));
+                break;
+            case ast::ExprKind::Float:
+                value = MakeUntypedFloat(expr.float_value);
+                break;
+            case ast::ExprKind::Bool:
+                value = MakeConst(Type::Bool, MakeSlot(expr.bool_value));
+                break;
+            case ast::ExprKind::String:
+                value = MakeConst(Type::String, MakeSlot(InternString(expr.text)));
+                break;
+            case ast::ExprKind::Nil:
+                value = MakeConst(Type::Object, MakeSlot(0));
+                break;
+            case ast::ExprKind::Name:
+                value = EvalName(expr, hint);
+                break;
+            case ast::ExprKind::Field:
+                value = EvalField(expr, hint);
+                break;
+            case ast::ExprKind::Call:
+                value = EvalCall(expr, hint);
+                break;
+            case ast::ExprKind::MethodCall:
+                value = EvalMethodCall(expr, hint);
+                break;
+            case ast::ExprKind::Unary:
+                value = EvalUnary(expr, hint);
+                break;
+            case ast::ExprKind::Binary:
+                value = EvalBinary(expr, hint);
+                break;
+        }
+        if (value.type.type == Type::Void && !allow_void)
+            Fail(CallLoc(expr), "this call doesn't return a value");
+        return value;
+    }
+
+    Value EvalName(const ast::Expr& expr, int hint)
+    {
+        if (const auto* local = FindLocal(expr.text))
+            return InReg(local->type, local->reg);
+        if (const auto* global = FindGlobal(expr.text))
+        {
+            const auto mark = mNextReg;
+            const auto dest = FinishDestN(hint, mark, SlotCount(global->type.type));
+            for (unsigned i=0; i<SlotCount(global->type.type); ++i)
+                mAsm.Emit(Op::LOADG, dest + i, global->index + i);
+            return InReg(global->type, dest);
+        }
+        uint32_t host = 0;
+        if (mRegistry->FindGlobal(expr.text, &host))
+        {
+            const auto mark = mNextReg;
+            const auto dest = FinishDest(hint, mark);
+            mAsm.Emit(Op::LOADH, dest, host);
+            return InReg(TypeRef{Type::Object, mRegistry->GetGlobal(host).cls}, dest);
+        }
+        if (FindImport(expr.text))
+            Fail(expr.loc, "'" + expr.text + "' is an imported script, call its functions like " + expr.text + ".Name(...)");
+        if (FindFunction(expr.text))
+            Fail(expr.loc, "'" + expr.text + "' is a function, call it with parentheses");
+        if (mRegistry->IsLibrary(expr.text))
+            Fail(expr.loc, "'" + expr.text + "' is a library, use it like " + expr.text + ".name");
+        Fail(expr.loc, "unknown name '" + expr.text + "'");
+    }
+
+    // The lane of a vector that a field name refers to.
+    unsigned Lane(SourceLoc loc, Type type, const std::string& name)
+    {
+        unsigned lane = 99;
+        if (name == "x") lane = 0;
+        else if (name == "y") lane = 1;
+        else if (name == "z") lane = 2;
+        else if (name == "w") lane = 3;
+        if (lane >= VectorSize(type))
+            Fail(loc, std::string("the type '") + TypeName(type) + "' has no field '" + name + "'");
+        return lane;
+    }
+
+    Value EvalField(const ast::Expr& expr, int hint)
+    {
+        const auto& object = *expr.operands[0];
+        if (object.kind == ast::ExprKind::Name && mRegistry->IsLibrary(object.text) && !FindLocal(object.text))
+        {
+            if (const auto* constant = mRegistry->FindConstant(object.text, expr.text))
+                return MakeUntypedFloat(constant->value);
+            if (!mRegistry->FindFunctions(object.text, expr.text).empty())
+                Fail(expr.loc, "'" + object.text + "." + expr.text + "' is a function, call it with parentheses");
+            Fail(expr.loc, "unknown member '" + object.text + "." + expr.text + "'");
+        }
+        if (object.kind == ast::ExprKind::Name && FindImport(object.text))
+            Fail(expr.loc, "'" + object.text + "' is an imported script, call its functions like " + object.text + "." + expr.text + "(...)");
+        const auto mark = mNextReg;
+        auto value = Eval(object);
+        if (value.type.type == Type::Object)
+        {
+            if (!IsSelf(value.type))
+                return EvalObjectField(expr, value, hint, mark);
+            return EvalProperty(expr, value, hint, mark);
+        }
+        if (!IsVector(value.type.type))
+            Fail(expr.loc, "the type '" + Describe(value.type) + "' has no field '" + expr.text + "'");
+        const auto lane = Lane(expr.loc, value.type.type, expr.text);
+        const auto src  = Reg(value);
+        const auto dest = FinishDest(hint, mark);
+        mAsm.Emit(Op::GET_LANE, dest, src, lane);
+        return InReg(TypeRef{Type::Float, nullptr}, dest);
+    }
+
+    // --- properties of the object that the script runs for ---
+    size_t FindProperty(SourceLoc loc, const std::string& name) const
+    {
+        for (size_t i=0; i<mSelf->properties.size(); ++i)
+        {
+            if (mSelf->properties[i].name == name)
+                return i;
+        }
+        Fail(loc, "there is no property '" + name + "'");
+    }
+
+    void CheckPropertyType(SourceLoc loc, const PropertyDesc& property) const
+    {
+        switch (property.type)
+        {
+            case Type::Bool: case Type::Int: case Type::Float: case Type::String:
+            case Type::Vec2: case Type::Vec3: case Type::Vec4:
+                return;
+            default:
+                break;
+        }
+        Fail(loc, "the property '" + property.name + "' has the type '" + property.type_name + "' which is not supported yet");
+    }
+
+    // The native that reads or writes the properties of the type.
+    uint32_t FindAccessor(SourceLoc loc, bool get, Type type) const
+    {
+        const auto name = mSelf->type_name + (get ? ".GetProperty_" : ".SetProperty_") + TypeName(type);
+        uint32_t index = 0;
+        if (!mRegistry->Find(name, &index))
+            Fail(loc, "the host does not provide '" + name + "'");
+        const auto& desc = mRegistry->Get(index);
+        const bool ok = desc.params.size() == (get ? 2u : 3u) &&
+                        desc.params[0] == Type::Object && desc.param_classes[0] == mSelfClass &&
+                        desc.params[1] == Type::Unsigned &&
+                        (get ? desc.ret == type : (desc.ret == Type::Void && desc.params[2] == type));
+        if (!ok)
+            Fail(loc, "the host's '" + name + "' has the wrong parameters");
+        return index;
+    }
+
+    // object.property. The result is made by calling the native that reads
+    // the value. The object and the index of the property are the arguments.
+    Value EvalProperty(const ast::Expr& expr, Value& object, int hint, uint16_t mark)
+    {
+        const auto index = FindProperty(expr.loc, expr.text);
+        const auto& property = mSelf->properties[index];
+        CheckPropertyType(expr.loc, property);
+        const auto native = FindAccessor(expr.loc, true, property.type);
+
+        const auto obj  = Reg(object);
+        const auto base = mNextReg;
+        NoteReg(base + 2u);
+        mAsm.Emit(Op::MOV, base, obj);
+        mAsm.EmitImm(Op::LOADI, base + 1u, static_cast<int32_t>(index));
+        const auto dest = FinishDest(hint, mark);
+        mAsm.Emit(Op::CALL_NATIVE, dest, native, base);
+        return InReg(TypeRef{property.type, nullptr}, dest);
+    }
+
+    // local.property = value
+    void CompileSetProperty(const ast::Stmt& stmt, const Local& local)
+    {
+        const auto& target = *stmt.target;
+        const auto index = FindProperty(target.loc, target.text);
+        const auto& property = mSelf->properties[index];
+        CheckPropertyType(target.loc, property);
+        if (property.read_only)
+            Fail(target.loc, "the property '" + property.name + "' is read-only");
+        const auto native = FindAccessor(target.loc, false, property.type);
+
+        const auto base = mNextReg;
+        NoteReg(base + 3u);
+        mAsm.Emit(Op::MOV, base, local.reg);
+        mAsm.EmitImm(Op::LOADI, base + 1u, static_cast<int32_t>(index));
+        // the value is computed straight into the argument
+        mNextReg = static_cast<uint16_t>(base + 2);
+        const TypeRef property_type {property.type, nullptr};
+        const auto got = EvalTo(*stmt.value, static_cast<uint16_t>(base + 2), &property_type);
+        ExpectType(stmt.value->loc, got, property_type, "the value assigned to '" + property.name + "'");
+        mNextReg = static_cast<uint16_t>(base + 3);
+        mAsm.Emit(Op::CALL_NATIVE, base, native, base);
+    }
+
+    // local.property.x = value: the component of a vector property. The
+    // vector is read, the component is changed and the vector is written back.
+    void CompileSetPropertyLane(const ast::Stmt& stmt, const Local& local)
+    {
+        const auto& target = *stmt.target;
+        const auto& property_expr = *target.operands[0];
+        const auto index = FindProperty(property_expr.loc, property_expr.text);
+        const auto& property = mSelf->properties[index];
+        CheckPropertyType(property_expr.loc, property);
+        if (!IsVector(property.type))
+            Fail(target.loc, "the type '" + std::string(TypeName(property.type)) + "' has no field '" + target.text + "'");
+        if (property.read_only)
+            Fail(property_expr.loc, "the property '" + property.name + "' is read-only");
+        const auto lane = Lane(target.loc, property.type, target.text);
+        const auto getter = FindAccessor(property_expr.loc, true, property.type);
+        const auto setter = FindAccessor(property_expr.loc, false, property.type);
+
+        // the vector is the result of the getter
+        const auto vec = mNextReg;
+        NoteReg(vec + 2u);
+        mAsm.Emit(Op::MOV, vec, local.reg);
+        mAsm.EmitImm(Op::LOADI, vec + 1u, static_cast<int32_t>(index));
+        mAsm.Emit(Op::CALL_NATIVE, vec, getter, vec);
+
+        mNextReg = static_cast<uint16_t>(vec + 1);
+        const auto value = static_cast<uint16_t>(vec + 1);
+        const TypeRef lane_type = TypeRef{Type::Float, nullptr};
+        const auto got = EvalTo(*stmt.value, value, &lane_type);
+        ExpectType(stmt.value->loc, got, lane_type, "the value assigned to '" + target.text + "'");
+        mNextReg = static_cast<uint16_t>(value + 1);
+        mAsm.Emit(Op::SET_LANE, vec, value, lane);
+
+        // the arguments of the setter
+        const auto base = mNextReg;
+        NoteReg(base + 3u);
+        mAsm.Emit(Op::MOV, base, local.reg);
+        mAsm.EmitImm(Op::LOADI, base + 1u, static_cast<int32_t>(index));
+        mAsm.Emit(Op::MOV, base + 2u, vec);
+        mAsm.Emit(Op::CALL_NATIVE, base, setter, base);
+    }
+
+    // --- operators ---
+    Value EvalUnary(const ast::Expr& expr, int hint)
+    {
+        const auto& operand_expr = *expr.operands[0];
+        const auto mark = mNextReg;
+
+        if (expr.unary_op == ast::UnaryOp::Negate)
+        {
+            auto value = Eval(operand_expr);
+            // the negative of a number that has no type has no type either
+            if (value.is_const && value.untyped)
+                return value.untyped_float ? MakeUntypedFloat(-value.dval) : MakeUntypedInt(expr.loc, -value.ival);
+            switch (value.type.type)
+            {
+                case Type::Int:
+                    if (value.is_const)
+                        return MakeConst(Type::Int, MakeSlot(static_cast<int32_t>(0u - static_cast<uint32_t>(value.constant.i))));
+                    return Unary(Op::NEG_I, value, hint, mark);
+                case Type::Float:
+                    if (value.is_const)
+                        return MakeConst(Type::Float, MakeSlot(-value.constant.f));
+                    return Unary(Op::NEG_F, value, hint, mark);
+                case Type::Double:
+                    if (value.is_const)
+                        return MakeConst(Type::Double, MakeSlot(-value.constant.d));
+                    return Unary(Op::NEG_D, value, hint, mark);
+                case Type::Vec2: case Type::Vec3: case Type::Vec4:
+                    return Unary(Op::NEG_V, value, hint, mark);
+                case Type::Mat2: case Type::Mat3: case Type::Mat4:
+                    return Unary(MatrixOp(Op::M_NEG_2, value.type.type), value, hint, mark);
+                default:
+                    Fail(expr.loc, "cannot negate " + Describe(value.type));
+            }
+        }
+
+        auto value = Eval(operand_expr);
+        if (value.type.type != Type::Bool)
+            Fail(expr.loc, "'not' needs a bool but the value is " + Describe(value.type));
+        if (value.is_const)
+            return MakeConst(Type::Bool, MakeSlot(value.constant.i == 0));
+        return Unary(Op::NOT, value, hint, mark);
+    }
+
+    Value Unary(Op op, Value& value, int hint, uint16_t mark)
+    {
+        const auto src  = Reg(value);
+        const auto dest = FinishDestN(hint, mark, SlotCount(value.type.type));
+        mAsm.Emit(op, dest, src);
+        return InReg(value.type, dest);
+    }
+
+    struct BinaryOpInfo {
+        Op op = Op::NOP;
+        TypeRef result;
+        // the operands are in the opposite order in the instruction
+        bool swap = false;
+    };
+
+    [[noreturn]]
+    void BadOperands(const ast::Expr& expr, const TypeRef& lhs, const TypeRef& rhs)
+    {
+        std::string message = std::string("the operator '") + ast::BinaryOpName(expr.binary_op) +
+                              "' cannot be used with " + Describe(lhs) + " and " + Describe(rhs);
+        const auto is_number = [](Type type) {
+            return type == Type::Int || type == Type::Unsigned || type == Type::Float || type == Type::Double;
+        };
+        if (expr.binary_op == ast::BinaryOp::Concat && (lhs.type == Type::String || rhs.type == Type::String) &&
+            lhs != rhs && (is_number(lhs.type) || is_number(rhs.type) || lhs.type == Type::Bool || rhs.type == Type::Bool))
+            message += ", convert the other one with tostring(...)";
+        else if (is_number(lhs.type) && is_number(rhs.type) && lhs != rhs)
+            message += ", convert one of them first, for example with float(...) or int(...)";
+        Fail(expr.loc, message);
+    }
+
+    BinaryOpInfo PickBinaryOp(const ast::Expr& expr, const TypeRef& l, const TypeRef& r)
+    {
+        using B = ast::BinaryOp;
+        BinaryOpInfo info;
+        const auto t = l.type;
+        const bool same = l == r;
+        const TypeRef boolean {Type::Bool, nullptr};
+
+        const auto arithmetic = [&](Op i, Op u, Op f, Op d) {
+            if (!same)
+                BadOperands(expr, l, r);
+            info.result = l;
+            if (t == Type::Int) info.op = i;
+            else if (t == Type::Unsigned) info.op = u;
+            else if (t == Type::Float) info.op = f;
+            else if (t == Type::Double) info.op = d;
+            else BadOperands(expr, l, r);
+        };
+
+        switch (expr.binary_op)
+        {
+            case B::Add:
+            case B::Sub: {
+                const bool add = expr.binary_op == B::Add;
+                if (IsMatrix(t) && same)
+                {
+                    info.op = MatrixOp(add ? Op::M_ADD_2 : Op::M_SUB_2, t);
+                    info.result = l;
+                    break;
+                }
+                if (IsVector(t) && same)
+                {
+                    info.op = add ? Op::ADD_V : Op::SUB_V;
+                    info.result = l;
+                    break;
+                }
+                arithmetic(add ? Op::ADD_I : Op::SUB_I, add ? Op::ADD_U : Op::SUB_U, add ? Op::ADD_F : Op::SUB_F,
+                           add ? Op::ADD_D : Op::SUB_D);
+                break;
+            }
+            case B::Mul:
+                if (IsMatrix(t) && r.type == Type::Float)
+                {
+                    info.op = MatrixOp(Op::M_MULF_2, t);
+                    info.result = l;
+                    break;
+                }
+                if (t == Type::Float && IsMatrix(r.type))
+                {
+                    info.op = MatrixOp(Op::M_MULF_2, r.type);
+                    info.result = r;
+                    info.swap = true;
+                    break;
+                }
+                if (IsMatrix(t) && same)
+                {
+                    info.op = MatrixOp(Op::M_MUL_2, t);
+                    info.result = l;
+                    break;
+                }
+                // the matrix times a vector that is a column of it
+                if (IsMatrix(t) && r.type == ColumnType(t))
+                {
+                    info.op = MatrixOp(Op::M_MULV_2, t);
+                    info.result = r;
+                    break;
+                }
+                if (IsVector(t) && r.type == Type::Float)
+                {
+                    info.op = Op::MUL_VF;
+                    info.result = l;
+                    break;
+                }
+                if (t == Type::Float && IsVector(r.type))
+                {
+                    info.op = Op::MUL_VF;
+                    info.result = r;
+                    info.swap = true;
+                    break;
+                }
+                if (IsVector(t) && same)
+                {
+                    info.op = Op::MUL_V;
+                    info.result = l;
+                    break;
+                }
+                arithmetic(Op::MUL_I, Op::MUL_U, Op::MUL_F, Op::MUL_D);
+                break;
+            case B::Div:
+                if (IsMatrix(t) && r.type == Type::Float)
+                {
+                    info.op = MatrixOp(Op::M_DIVF_2, t);
+                    info.result = l;
+                    break;
+                }
+                if (IsVector(t) && r.type == Type::Float)
+                {
+                    info.op = Op::DIV_VF;
+                    info.result = l;
+                    break;
+                }
+                if (IsVector(t) && same)
+                {
+                    info.op = Op::DIV_V;
+                    info.result = l;
+                    break;
+                }
+                arithmetic(Op::DIV_I, Op::DIV_U, Op::DIV_F, Op::DIV_D);
+                break;
+            case B::Mod:
+                arithmetic(Op::MOD_I, Op::MOD_U, Op::FMOD_F, Op::FMOD_D);
+                break;
+            case B::Concat:
+                if (l.type != Type::String || !same)
+                    BadOperands(expr, l, r);
+                info.op     = Op::CONCAT;
+                info.result = l;
+                break;
+            case B::Eq:
+            case B::Ne: {
+                const bool eq = expr.binary_op == B::Eq;
+                if (l.type == Type::Object && r.type == Type::Object)
+                {
+                    // objects are equal when they are the same object, nil is an
+                    // object too.
+                    if (!(same || Assignable(l, r) || Assignable(r, l)))
+                        BadOperands(expr, l, r);
+                    info.result = boolean;
+                    info.op = eq ? Op::EQ_P : Op::NE_P;
+                    break;
+                }
+                if (!same)
+                    BadOperands(expr, l, r);
+                info.result = boolean;
+                if (t == Type::Int || t == Type::Unsigned || t == Type::Bool)
+                    info.op = eq ? Op::EQ_I : Op::NE_I;
+                else if (t == Type::Float)
+                    info.op = eq ? Op::EQ_F : Op::NE_F;
+                else if (t == Type::Double)
+                    info.op = eq ? Op::EQ_D : Op::NE_D;
+                else if (t == Type::String)
+                    info.op = eq ? Op::EQ_S : Op::NE_S;
+                else BadOperands(expr, l, r);
+                break;
+            }
+            case B::Lt:
+            case B::Le:
+            case B::Gt:
+            case B::Ge: {
+                if (!same)
+                    BadOperands(expr, l, r);
+                const bool less = expr.binary_op == B::Lt || expr.binary_op == B::Gt;
+                info.result = boolean;
+                // a > b is b < a
+                info.swap = expr.binary_op == B::Gt || expr.binary_op == B::Ge;
+                if (t == Type::Int)
+                    info.op = less ? Op::LT_I : Op::LE_I;
+                else if (t == Type::Unsigned)
+                    info.op = less ? Op::LT_U : Op::LE_U;
+                else if (t == Type::Float)
+                    info.op = less ? Op::LT_F : Op::LE_F;
+                else if (t == Type::Double)
+                    info.op = less ? Op::LT_D : Op::LE_D;
+                else if (t == Type::String)
+                    info.op = less ? Op::LT_S : Op::LE_S;
+                else BadOperands(expr, l, r);
+                break;
+            }
+            default:
+                BadOperands(expr, l, r);
+        }
+        return info;
+    }
+
+    Value EvalBinary(const ast::Expr& expr, int hint)
+    {
+        if (expr.binary_op == ast::BinaryOp::And || expr.binary_op == ast::BinaryOp::Or)
+            return EvalLogical(expr, hint);
+
+        const auto mark = mNextReg;
+        auto lhs = Eval(*expr.operands[0]);
+        auto rhs = Eval(*expr.operands[1]);
+        return BinaryFromValues(expr, lhs, rhs, hint, mark);
+    }
+
+    // Numbers without a type take the type of the other operand. Two of them are
+    // computed exactly at compile time, the result has no type either. Returns true
+    // in that case and the result is in the folded.
+    bool PrepareOperands(const ast::Expr& expr, Value& lhs, Value& rhs, Value* folded)
+    {
+        const bool lhs_open = lhs.is_const && lhs.untyped;
+        const bool rhs_open = rhs.is_const && rhs.untyped;
+        if (lhs_open && rhs_open && lhs.untyped_float == rhs.untyped_float)
+        {
+            if (FoldUntyped(expr, lhs, rhs, folded))
+                return true;
+        }
+        else if (lhs_open && !rhs_open)
+            Adapt(lhs, rhs.type, expr.operands[0]->loc);
+        else if (rhs_open && !lhs_open)
+            Adapt(rhs, lhs.type, expr.operands[1]->loc);
+        return false;
+    }
+
+    bool FoldUntyped(const ast::Expr& expr, const Value& a, const Value& b, Value* out)
+    {
+        using B = ast::BinaryOp;
+        const auto op = expr.binary_op;
+        const auto overflow = [&]() { Fail(expr.loc, "the constant expression overflows"); };
+        if (!a.untyped_float)
+        {
+            const int64_t x = a.ival;
+            const int64_t y = b.ival;
+            int64_t result = 0;
+            switch (op)
+            {
+                case B::Add: if (AddOverflow(x, y, &result)) overflow(); *out = MakeUntypedInt(expr.loc, result); return true;
+                case B::Sub: if (SubOverflow(x, y, &result)) overflow(); *out = MakeUntypedInt(expr.loc, result); return true;
+                case B::Mul: if (MulOverflow(x, y, &result)) overflow(); *out = MakeUntypedInt(expr.loc, result); return true;
+                case B::Div:
+                    if (y == 0) Fail(expr.loc, "division by zero");
+                    *out = MakeUntypedInt(expr.loc, x / y);
+                    return true;
+                case B::Mod:
+                    if (y == 0) Fail(expr.loc, "division by zero");
+                    *out = MakeUntypedInt(expr.loc, x % y);
+                    return true;
+                case B::Eq: *out = MakeConst(Type::Bool, MakeSlot(x == y)); return true;
+                case B::Ne: *out = MakeConst(Type::Bool, MakeSlot(x != y)); return true;
+                case B::Lt: *out = MakeConst(Type::Bool, MakeSlot(x <  y)); return true;
+                case B::Le: *out = MakeConst(Type::Bool, MakeSlot(x <= y)); return true;
+                case B::Gt: *out = MakeConst(Type::Bool, MakeSlot(x >  y)); return true;
+                case B::Ge: *out = MakeConst(Type::Bool, MakeSlot(x >= y)); return true;
+                default: return false;
+            }
+        }
+        const double x = a.dval;
+        const double y = b.dval;
+        switch (op)
+        {
+            case B::Add: *out = MakeUntypedFloat(x + y); return true;
+            case B::Sub: *out = MakeUntypedFloat(x - y); return true;
+            case B::Mul: *out = MakeUntypedFloat(x * y); return true;
+            case B::Div:
+                if (y == 0.0) Fail(expr.loc, "division by zero");
+                *out = MakeUntypedFloat(x / y);
+                return true;
+            case B::Mod:
+                if (y == 0.0) Fail(expr.loc, "division by zero");
+                *out = MakeUntypedFloat(std::fmod(x, y));
+                return true;
+            case B::Eq: *out = MakeConst(Type::Bool, MakeSlot(x == y)); return true;
+            case B::Ne: *out = MakeConst(Type::Bool, MakeSlot(x != y)); return true;
+            case B::Lt: *out = MakeConst(Type::Bool, MakeSlot(x <  y)); return true;
+            case B::Le: *out = MakeConst(Type::Bool, MakeSlot(x <= y)); return true;
+            case B::Gt: *out = MakeConst(Type::Bool, MakeSlot(x >  y)); return true;
+            case B::Ge: *out = MakeConst(Type::Bool, MakeSlot(x >= y)); return true;
+            default: return false;
+        }
+    }
+
+    // --- strings ---
+    // The bytes of a string constant are in the program. The same text is
+    // stored once.
+    StringRef InternString(std::string_view text)
+    {
+        const auto it = mStrings.find(std::string(text));
+        if (it != mStrings.end())
+            return it->second;
+        const auto ref = mProgram.AddString(text);
+        mStrings[std::string(text)] = ref;
+        return ref;
+    }
+
+    static std::string_view View(const Slot& slot)
+    { return std::string_view(slot.s.data, slot.s.size); }
+
+    // Operations on two string constants.
+    Value FoldStrings(const ast::Expr& expr, const Value& lhs, const Value& rhs)
+    {
+        using B = ast::BinaryOp;
+        const auto a = View(lhs.constant);
+        const auto b = View(rhs.constant);
+        switch (expr.binary_op)
+        {
+            case B::Concat: return MakeConst(Type::String, MakeSlot(InternString(std::string(a) + std::string(b))));
+            case B::Eq: return MakeConst(Type::Bool, MakeSlot(a == b));
+            case B::Ne: return MakeConst(Type::Bool, MakeSlot(a != b));
+            case B::Lt: return MakeConst(Type::Bool, MakeSlot(a <  b));
+            case B::Le: return MakeConst(Type::Bool, MakeSlot(a <= b));
+            case B::Gt: return MakeConst(Type::Bool, MakeSlot(a >  b));
+            case B::Ge: return MakeConst(Type::Bool, MakeSlot(a >= b));
+            default: break;
+        }
+        BadOperands(expr, lhs.type, rhs.type);
+    }
+
+    // The operation of a binary operator on the operands that have been
+    // compiled. The mark is the first free register from before the operands.
+    Value BinaryFromValues(const ast::Expr& expr, Value& lhs, Value& rhs, int hint, uint16_t mark)
+    {
+        // (the operands can be on other lines)
+        mLoc = expr.loc;
+        Value folded_value;
+        if (PrepareOperands(expr, lhs, rhs, &folded_value))
+            return folded_value;
+
+        const auto info = PickBinaryOp(expr, lhs.type, rhs.type);
+
+        if (lhs.is_const && rhs.is_const && lhs.type.type == Type::String)
+            return FoldStrings(expr, lhs, rhs);
+
+        if (lhs.is_const && rhs.is_const)
+        {
+            Slot folded;
+            const auto& a = info.swap ? rhs.constant : lhs.constant;
+            const auto& b = info.swap ? lhs.constant : rhs.constant;
+            const auto result = FoldBinary(info.op, a, b, &folded);
+            if (result == Fold::DivideByZero)
+                Fail(expr.loc, "division by zero");
+            if (result == Fold::Done)
+                return MakeConst(info.result.type, folded);
+            // the VM computes it. (a constant vector, for example)
+        }
+
+        // adding a small constant to an int
+        if ((info.op == Op::ADD_I || info.op == Op::SUB_I) && rhs.is_const && !lhs.is_const)
+        {
+            const int64_t imm = info.op == Op::ADD_I ? rhs.constant.i : -static_cast<int64_t>(rhs.constant.i);
+            if (imm >= -32768 && imm <= 32767)
+            {
+                const auto src  = Reg(lhs);
+                const auto dest = FinishDest(hint, mark);
+                mAsm.Emit(Op::ADDI_I, dest, src, static_cast<uint16_t>(static_cast<int16_t>(imm)));
+                return InReg(info.result, dest);
+            }
+        }
+
+        auto& first  = info.swap ? rhs : lhs;
+        auto& second = info.swap ? lhs : rhs;
+        const auto a = Reg(first);
+        const auto b = Reg(second);
+        const auto dest = FinishDestN(hint, mark, SlotCount(info.result.type));
+        mAsm.Emit(info.op, dest, a, b);
+        return InReg(info.result, dest);
+    }
+
+    // and, or as values. They don't evaluate the right side when the left
+    // side decides the result.
+    Value EvalLogical(const ast::Expr& expr, int hint)
+    {
+        const bool is_and = expr.binary_op == ast::BinaryOp::And;
+        const auto mark = mNextReg;
+        // The result is built in a temporary since the left side must not
+        // be written over a variable that the right side reads.
+        const auto result = Alloc();
+        auto end = mAsm.NewLabel();
+
+        auto got = EvalTo(*expr.operands[0], result);
+        if (got.type != Type::Bool)
+            Fail(expr.operands[0]->loc, std::string("'") + ast::BinaryOpName(expr.binary_op) + "' needs bools but the value is " + Describe(got));
+        mAsm.Branch(is_and ? Op::JF : Op::JT, result, end);
+        mNextReg = static_cast<uint16_t>(result + 1);
+        got = EvalTo(*expr.operands[1], result);
+        if (got.type != Type::Bool)
+            Fail(expr.operands[1]->loc, std::string("'") + ast::BinaryOpName(expr.binary_op) + "' needs bools but the value is " + Describe(got));
+        mAsm.Bind(end);
+
+        const TypeRef boolean {Type::Bool, nullptr};
+        if (hint >= 0)
+        {
+            mAsm.Emit(Op::MOV, hint, result);
+            mNextReg = mark;
+            return InReg(boolean, static_cast<uint16_t>(hint));
+        }
+        mNextReg = static_cast<uint16_t>(mark + 1);
+        return InReg(boolean, result);
+    }
+
+    // --- calls ---
+    Value EvalCall(const ast::Expr& expr, int hint)
+    {
+        const auto& callee = *expr.operands[0];
+        if (callee.kind == ast::ExprKind::Name)
+        {
+            const auto& name = callee.text;
+            if (name == "vec2" || name == "vec3" || name == "vec4")
+                return EvalConstruct(expr, name, hint);
+            if (name == "float" || name == "double" || name == "int" || name == "unsigned")
+                return EvalConversion(expr, name, hint);
+            if (name == "string")
+                Fail(callee.loc, "'string(...)' doesn't exist, use tostring(...) for the text of a number");
+            if (name == "mat2" || name == "mat3" || name == "mat4")
+                return EvalConstructMatrix(expr, name, hint);
+            if (name == "bool")
+                Fail(callee.loc, "'" + name + "(...)' is not supported yet");
+            if (name == "tostring")
+                return EvalToString(expr, hint);
+
+            if (const auto* cls = mRegistry->GetClass(mRegistry->FindClass(name)))
+                return EvalClassCall(expr, *cls, hint);
+            if (const auto* fn = FindFunction(name))
+                return EvalScriptCall(expr, *fn, hint);
+            uint32_t native = 0;
+            if (mRegistry->Find(name, &native))
+                return EvalNativeCall(expr, native, hint);
+            Fail(callee.loc, "unknown function '" + name + "'");
+        }
+        if (callee.kind == ast::ExprKind::Field && callee.operands[0]->kind == ast::ExprKind::Name)
+        {
+            if (const auto* import = FindImport(callee.operands[0]->text))
+                return EvalImportCall(expr, *import, callee.text, hint);
+        }
+        if (callee.kind == ast::ExprKind::Field && callee.operands[0]->kind == ast::ExprKind::Name &&
+            mRegistry->IsLibrary(callee.operands[0]->text))
+            return EvalLibraryCall(expr, callee.operands[0]->text, callee.text, hint);
+
+        Fail(expr.loc, "this expression cannot be called");
+    }
+
+    // Name(...) where the name is a class of the host: make an object of an
+    // Owned class, or a weak reference to an object.
+    Value EvalClassCall(const ast::Expr& call, const ClassDesc& cls, int hint)
+    {
+        switch (cls.kind)
+        {
+            case Kind::Borrowed:
+                Fail(CallLoc(call), "'" + cls.name + "' objects belong to the engine, a script cannot make one");
+            case Kind::Owned: {
+                uint32_t native = 0;
+                if (!mRegistry->Find(cls.name + ".new", &native))
+                    Fail(CallLoc(call), "the host has not given '" + cls.name + "' a constructor");
+                return EvalNativeCall(call, native, hint);
+            }
+            case Kind::Weak: {
+                ExpectArgCount(call, cls.name, 1);
+                const auto mark = mNextReg;
+                auto object = Eval(*call.operands[1]);
+                ExpectType(call.operands[1]->loc, object.type, TypeRef{Type::Object, cls.target},
+                           "the argument of '" + cls.name + "'");
+                const auto src  = Reg(object);
+                const auto dest = FinishDest(hint, mark);
+                if (dest != src)
+                    mAsm.Emit(Op::MOV, dest, src);
+                return InReg(TypeRef{Type::Object, cls.tag}, dest);
+            }
+        }
+        BUG("Unknown class kind.");
+    }
+
+    void ExpectArgCount(const ast::Expr& call, const std::string& name, size_t expected)
+    {
+        const auto got = call.operands.size() - 1;
+        if (got != expected)
+            Fail(CallLoc(call), "'" + name + "' takes " + std::to_string(expected) +
+                 (expected == 1 ? " argument" : " arguments") + " but " + std::to_string(got) +
+                 (got == 1 ? " is" : " are") + " given");
+    }
+
+    // How well the value fits the parameter of a function of a library: -1 if it doesn't, 0 is
+    // the best. A number that has no type yet fits the types that it can be. It fits best the type
+    // that it has when nothing decides (an integer is an int, a float is a float).
+    int FitRank(const Value& arg, const TypeRef& param) const
+    {
+        if (arg.is_const && arg.untyped)
+        {
+            if (arg.untyped_float)
+            {
+                if (param.type == Type::Double)
+                    return arg.type.type == Type::Double ? 0 : 1;
+                if (param.type == Type::Float)
+                {
+                    const auto fits = std::isnan(arg.dval) || std::isinf(arg.dval) ||
+                                      std::fabs(arg.dval) <= static_cast<double>(std::numeric_limits<float>::max());
+                    return !fits ? -1 : arg.type.type == Type::Float ? 0 : 1;
+                }
+                return -1;
+            }
+            if (param.type == Type::Int)
+            {
+                if (arg.ival < std::numeric_limits<int32_t>::min() || arg.ival > std::numeric_limits<int32_t>::max())
+                    return -1;
+                return arg.type.type == Type::Int ? 0 : 1;
+            }
+            if (param.type == Type::Unsigned)
+            {
+                if (arg.ival < 0 || arg.ival > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()))
+                    return -1;
+                return arg.type.type == Type::Unsigned ? 0 : 1;
+            }
+            return -1;
+        }
+        return Assignable(arg.type, param) ? 0 : -1;
+    }
+
+    // library.function(...): a function that the host bound to a library. The overload is
+    // picked by the types of the arguments. The numbers that don't have a type yet become the
+    // type that the overload wants. A function that has an instruction is the instruction,
+    // otherwise it's a call of the native.
+    Value EvalLibraryCall(const ast::Expr& call, const std::string& lib, const std::string& name, int hint)
+    {
+        const auto full = lib + "." + name;
+        const auto all = mRegistry->FindFunctions(lib, name);
+        if (all.empty())
+        {
+            if (mRegistry->FindConstant(lib, name))
+                Fail(CallLoc(call), "'" + full + "' is a constant, not a function");
+            Fail(CallLoc(call), "unknown function '" + full + "'");
+        }
+        const auto given = call.operands.size() - 1;
+        std::vector<uint32_t> candidates;
+        for (const auto index : all)
+        {
+            if (mRegistry->Get(index).params.size() == given)
+                candidates.push_back(index);
+        }
+        if (candidates.empty())
+            ExpectArgCount(call, full, mRegistry->Get(all[0]).params.size());
+
+        const auto mark = mNextReg;
+        std::vector<Value> args;
+        for (size_t i=1; i<call.operands.size(); ++i)
+            args.push_back(Eval(*call.operands[i]));
+
+        const auto param_of = [&](const NativeDesc& desc, size_t i) {
+            return TypeRef {desc.params[i], desc.param_classes[i]};
+        };
+
+        // The overload that all the arguments fit. When more than one fits the one that
+        // needs the least from the numbers without a type is picked.
+        const NativeDesc* picked = nullptr;
+        uint32_t picked_index = 0;
+        std::vector<int> best;
+        bool ambiguous = false;
+        for (const auto index : candidates)
+        {
+            const auto& desc = mRegistry->Get(index);
+            std::vector<int> ranks;
+            bool fits = true;
+            for (size_t i=0; i<args.size() && fits; ++i)
+            {
+                const auto rank = FitRank(args[i], param_of(desc, i));
+                fits = rank >= 0;
+                ranks.push_back(rank);
+            }
+            if (!fits)
+                continue;
+            if (!picked || ranks < best)
+            {
+                picked = &desc;
+                picked_index = index;
+                best = ranks;
+                ambiguous = false;
+            }
+            else if (ranks == best)
+                ambiguous = true;
+        }
+        if (ambiguous)
+            Fail(CallLoc(call), "the call of '" + full + "' is ambiguous, more than one overload fits the arguments");
+
+        if (!picked)
+        {
+            // Nothing fits. The overload of the first argument that has a type is the one that
+            // the error is about: what it wants of the other arguments.
+            size_t typed = 0;
+            for (size_t i=0; i<args.size(); ++i)
+            {
+                if (!(args[i].is_const && args[i].untyped))
+                {
+                    typed = i;
+                    break;
+                }
+            }
+            for (const auto index : candidates)
+            {
+                const auto& desc = mRegistry->Get(index);
+                // (a function that has one overload says what is wrong with the argument)
+                if (candidates.size() == 1 || param_of(desc, typed) == args[typed].type ||
+                    FitRank(args[typed], param_of(desc, typed)) >= 0)
+                {
+                    picked = &desc;
+                    picked_index = index;
+                    break;
+                }
+            }
+            if (!picked)
+                Fail(call.operands[1]->loc, "'" + full + "' cannot be used with " + Describe(args[typed].type));
+        }
+
+        const auto& desc = *picked;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            const auto param = param_of(desc, i);
+            Adapt(args[i], param, call.operands[i+1]->loc);
+            ExpectType(call.operands[i+1]->loc, args[i].type, param, "argument " + std::to_string(i+1) + " of '" + full + "'");
+        }
+
+        const TypeRef ret {desc.ret, desc.ret_class};
+        mLoc = call.loc;
+        if (desc.intrinsic != Op::NOP)
+        {
+            const auto a = Reg(args[0]);
+            const auto b = args.size() > 1 ? Reg(args[1]) : 0;
+            const auto dest = FinishDestN(hint, mark, SlotCount(ret.type));
+            mAsm.Emit(desc.intrinsic, dest, a, b);
+            return InReg(ret, dest);
+        }
+
+        // the arguments are moved to the window of the call
+        const auto base = mNextReg;
+        unsigned offset = 0;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            MoveTo(args[i], static_cast<uint16_t>(base + offset));
+            offset += SlotCount(desc.params[i]);
+        }
+        NoteReg(base + std::max<unsigned>(offset, 1));
+        if (ret.type == Type::Void)
+        {
+            mAsm.Emit(Op::CALL_NATIVE, base, picked_index, base);
+            mNextReg = mark;
+            return InReg(ret, base);
+        }
+        mNextReg = mark;
+        const auto dest = FinishDestN(hint, mark, SlotCount(ret.type));
+        mAsm.Emit(Op::CALL_NATIVE, dest, picked_index, base);
+        return InReg(ret, dest);
+    }
+
+    Value EvalConstruct(const ast::Expr& call, const std::string& name, int hint)
+    {
+        const auto type = name == "vec2" ? Type::Vec2 : name == "vec3" ? Type::Vec3 : Type::Vec4;
+        const auto count = VectorSize(type);
+        ExpectArgCount(call, name, count);
+
+        const auto mark = mNextReg;
+        const TypeRef flt {Type::Float, nullptr};
+        const TypeRef result_type {type, nullptr};
+
+        if (count == 2)
+        {
+            auto x = Eval(*call.operands[1]);
+            auto y = Eval(*call.operands[2]);
+            Adapt(x, flt, call.operands[1]->loc);
+            Adapt(y, flt, call.operands[2]->loc);
+            ExpectType(call.operands[1]->loc, x.type, flt, "argument 1 of '" + name + "'");
+            ExpectType(call.operands[2]->loc, y.type, flt, "argument 2 of '" + name + "'");
+            if (x.is_const && y.is_const)
+                return MakeConst(type, MakeSlot(x.constant.f, y.constant.f));
+            const auto a = Reg(x);
+            const auto b = Reg(y);
+            const auto dest = FinishDest(hint, mark);
+            mAsm.Emit(Op::MAKE_V2, dest, a, b);
+            return InReg(result_type, dest);
+        }
+
+        // vec3 and vec4 are made from consecutive registers. Every argument
+        // is evaluated straight into its place in the window. A constant doesn't
+        // emit anything so if all of them are constants the result is a
+        // constant too.
+        const auto base = mNextReg;
+        std::vector<Value> args;
+        bool all_const = true;
+        for (size_t i=0; i<count; ++i)
+        {
+            mNextReg = static_cast<uint16_t>(base + i);
+            args.push_back(Eval(*call.operands[i+1], base + static_cast<int>(i)));
+            Adapt(args.back(), flt, call.operands[i+1]->loc);
+            ExpectType(call.operands[i+1]->loc, args.back().type, flt, "argument " + std::to_string(i+1) + " of '" + name + "'");
+            all_const = all_const && args.back().is_const;
+            // protect the argument that was just placed
+            mNextReg = static_cast<uint16_t>(base + i + 1);
+            NoteReg(mNextReg);
+        }
+        if (all_const)
+        {
+            mNextReg = mark;
+            return MakeConst(type, MakeSlot(args[0].constant.f, args[1].constant.f, args[2].constant.f,
+                                            count > 3 ? args[3].constant.f : 0.0f));
+        }
+        for (size_t i=0; i<count; ++i)
+            MoveTo(args[i], static_cast<uint16_t>(base + i));
+        const auto dest = FinishDest(hint, mark);
+        mAsm.Emit(count == 3 ? Op::MAKE_V3 : Op::MAKE_V4, dest, base);
+        return InReg(result_type, dest);
+    }
+
+    // mat4(): the identity. mat4(2.0): 2.0 on the diagonal. mat4(c0, c1, c2, c3): from the
+    // columns, vectors of the same size as the matrix.
+    Value EvalConstructMatrix(const ast::Expr& call, const std::string& name, int hint)
+    {
+        const auto type = name == "mat2" ? Type::Mat2 : name == "mat3" ? Type::Mat3 : Type::Mat4;
+        const auto count = SlotCount(type);
+        const auto given = call.operands.size() - 1;
+        const TypeRef result_type {type, nullptr};
+        const TypeRef flt {Type::Float, nullptr};
+        const TypeRef column {ColumnType(type), nullptr};
+        if (given != 0 && given != 1 && given != count)
+            Fail(CallLoc(call), "'" + name + "' takes no arguments (the identity), a float (the diagonal) or " +
+                 std::to_string(count) + " columns of the type " + TypeName(column.type) + " but " +
+                 std::to_string(given) + (given == 1 ? " is" : " are") + " given");
+        const auto mark = mNextReg;
+
+        if (given <= 1)
+        {
+            Value diagonal;
+            if (given == 0)
+                diagonal = MakeConst(Type::Float, MakeSlot(1.0f));
+            else
+            {
+                diagonal = Eval(*call.operands[1]);
+                Adapt(diagonal, flt, call.operands[1]->loc);
+                ExpectType(call.operands[1]->loc, diagonal.type, flt, "argument 1 of '" + name + "'");
+            }
+            const auto src  = Reg(diagonal);
+            const auto dest = FinishDestN(hint, mark, count);
+            mAsm.Emit(MatrixOp(Op::M_DIAG_2, type), dest, src);
+            return InReg(result_type, dest);
+        }
+
+        // the columns are evaluated straight into the window of the matrix
+        const auto base = mNextReg;
+        for (unsigned i=0; i<count; ++i)
+        {
+            mNextReg = static_cast<uint16_t>(base + i);
+            auto value = Eval(*call.operands[i+1], base + static_cast<int>(i));
+            ExpectType(call.operands[i+1]->loc, value.type, column, "argument " + std::to_string(i+1) + " of '" + name + "'");
+            MoveTo(value, static_cast<uint16_t>(base + i));
+            // protect the column that was just placed
+            mNextReg = static_cast<uint16_t>(base + i + 1);
+            NoteReg(mNextReg);
+        }
+        mNextReg = static_cast<uint16_t>(base + count);
+        return InReg(result_type, base);
+    }
+
+    Value EvalConversion(const ast::Expr& call, const std::string& name, int hint)
+    {
+        ExpectArgCount(call, name, 1);
+        const auto mark = mNextReg;
+        auto value = Eval(*call.operands[1]);
+        // the result of a conversion has the type that was asked for
+        value.untyped = false;
+        const auto from = value.type.type;
+        const auto to = name == "float" ? Type::Float : name == "double" ? Type::Double :
+                        name == "int" ? Type::Int : Type::Unsigned;
+
+        if (from == to)
+            return value;
+        if (to == Type::Double)
+        {
+            if (from == Type::Float)
+            {
+                if (value.is_const)
+                    return MakeConst(Type::Double, MakeSlot(static_cast<double>(value.constant.f)));
+                return Convert(Op::F2D, value, Type::Double, hint, mark);
+            }
+            if (from == Type::Int || from == Type::Unsigned)
+            {
+                if (value.is_const)
+                    return MakeConst(Type::Double, MakeSlot(from == Type::Int ? static_cast<double>(value.constant.i)
+                                                                              : static_cast<double>(value.constant.u)));
+                return Convert(from == Type::Int ? Op::I2D : Op::U2D, value, Type::Double, hint, mark);
+            }
+        }
+        if (to == Type::Float && from == Type::Double)
+        {
+            if (value.is_const)
+                return MakeConst(Type::Float, MakeSlot(static_cast<float>(value.constant.d)));
+            return Convert(Op::D2F, value, Type::Float, hint, mark);
+        }
+        if (to == Type::Int && from == Type::Double)
+        {
+            if (value.is_const)
+            {
+                const double d = value.constant.d;
+                if (!(d >= -2147483648.0 && d < 2147483648.0))
+                    Fail(call.operands[1]->loc, "the value is out of the range of int");
+                return MakeConst(Type::Int, MakeSlot(static_cast<int32_t>(d)));
+            }
+            return Convert(Op::D2I, value, Type::Int, hint, mark);
+        }
+        if (to == Type::Float && (from == Type::Int || from == Type::Unsigned))
+        {
+            if (value.is_const)
+                return MakeConst(Type::Float, MakeSlot(from == Type::Int ? static_cast<float>(value.constant.i)
+                                                                         : static_cast<float>(value.constant.u)));
+            return Convert(from == Type::Int ? Op::I2F : Op::U2F, value, Type::Float, hint, mark);
+        }
+        if (to == Type::Int && from == Type::Float)
+        {
+            if (value.is_const)
+            {
+                const float f = value.constant.f;
+                if (!(f >= -2147483648.0f && f < 2147483648.0f))
+                    Fail(call.operands[1]->loc, "the value is out of the range of int");
+                return MakeConst(Type::Int, MakeSlot(static_cast<int32_t>(f)));
+            }
+            return Convert(Op::F2I, value, Type::Int, hint, mark);
+        }
+        // int and unsigned have the same bits, only the type changes.
+        if ((to == Type::Int && from == Type::Unsigned) || (to == Type::Unsigned && from == Type::Int))
+        {
+            value.type.type = to;
+            return value;
+        }
+        Fail(call.operands[1]->loc, "cannot convert " + Describe(value.type) + " to " + name +
+             (to == Type::Unsigned && (from == Type::Float || from == Type::Double) ? ", convert to int first" : ""));
+    }
+
+    // tostring(value): the text of a number or a bool. The text is made in
+    // the memory of the call.
+    Value EvalToString(const ast::Expr& call, int hint)
+    {
+        ExpectArgCount(call, "tostring", 1);
+        const auto mark = mNextReg;
+        auto value = Eval(*call.operands[1]);
+        Op op = Op::NOP;
+        switch (value.type.type)
+        {
+            case Type::Int:      op = Op::TOSTR_I; break;
+            case Type::Unsigned: op = Op::TOSTR_U; break;
+            case Type::Float:    op = Op::TOSTR_F; break;
+            case Type::Double:   op = Op::TOSTR_D; break;
+            case Type::Bool:     op = Op::TOSTR_B; break;
+            case Type::String:   return value;
+            default:
+                Fail(call.operands[1]->loc, "cannot make the text of " + Describe(value.type));
+        }
+        return Convert(op, value, Type::String, hint, mark);
+    }
+
+    Value Convert(Op op, Value& value, Type to, int hint, uint16_t mark)
+    {
+        const auto src  = Reg(value);
+        const auto dest = FinishDest(hint, mark);
+        mAsm.Emit(op, dest, src);
+        return InReg(TypeRef{to, nullptr}, dest);
+    }
+
+    // The arguments of a call are built in a window of registers at the top
+    // of the frame. For a script function that window becomes the frame of the
+    // callee so the arguments are passed without copying them.
+    Value EvalScriptCall(const ast::Expr& call, const FunctionInfo& fn, int hint)
+    {
+        ExpectArgCount(call, fn.name, fn.params.size());
+        const auto base = mNextReg;
+        // (an argument that is a matrix takes several registers)
+        unsigned offset = 0;
+        for (size_t i=0; i<fn.params.size(); ++i)
+        {
+            const auto reg = static_cast<uint16_t>(base + offset);
+            mNextReg = reg;
+            const auto got = EvalTo(*call.operands[i+1], reg, &fn.params[i]);
+            ExpectType(call.operands[i+1]->loc, got, fn.params[i],
+                       "argument " + std::to_string(i+1) + " of '" + fn.name + "'");
+            offset += SlotCount(fn.params[i].type);
+            mNextReg = static_cast<uint16_t>(base + offset);
+            NoteReg(mNextReg);
+        }
+        mLoc = call.loc;
+        NoteReg(base + std::max<unsigned>(offset, 1));
+        mAsm.Emit(Op::CALL, base, fn.index);
+        return CallResult(fn.ret, base, hint);
+    }
+
+    // The result of a call is in the first register of the window.
+    Value CallResult(const TypeRef& type, uint16_t base, int hint)
+    {
+        if (type.type == Type::Void)
+        {
+            mNextReg = base;
+            return InReg(type, base);
+        }
+        const auto width = SlotCount(type.type);
+        if (hint >= 0)
+        {
+            NoteReg(hint + width);
+            EmitMoveN(static_cast<uint16_t>(hint), base, width);
+            mNextReg = base;
+            return InReg(type, static_cast<uint16_t>(hint));
+        }
+        mNextReg = static_cast<uint16_t>(base + width);
+        NoteReg(mNextReg);
+        return InReg(type, base);
+    }
+
+    // Call a native function. The object of a method is already in the first
+    // register of the window.
+    Value EmitNativeCall(const ast::Expr& call, uint32_t native, size_t first_arg, uint16_t base, bool has_self, int hint)
+    {
+        if (native > 0xffff)
+            Fail(call.loc, "too many native functions");
+        const auto& desc = mRegistry->Get(native);
+        const size_t slot = has_self ? 1 : 0;
+        const size_t given = call.operands.size() - first_arg;
+        const size_t expected = desc.params.size() - slot;
+        if (given != expected)
+            Fail(CallLoc(call), "'" + desc.name + "' takes " + std::to_string(expected) +
+                 (expected == 1 ? " argument" : " arguments") + " but " + std::to_string(given) +
+                 (given == 1 ? " is" : " are") + " given");
+
+        // (an argument that is a matrix takes several registers)
+        unsigned offset = static_cast<unsigned>(slot);
+        for (size_t i=0; i<given; ++i)
+        {
+            const auto reg = static_cast<uint16_t>(base + offset);
+            mNextReg = reg;
+            const TypeRef want {desc.params[slot + i], desc.param_classes[slot + i]};
+            const auto got = EvalTo(*call.operands[first_arg + i], reg, &want);
+            ExpectType(call.operands[first_arg + i]->loc, got, want,
+                       "argument " + std::to_string(i+1) + " of '" + desc.name + "'");
+            offset += SlotCount(want.type);
+            mNextReg = static_cast<uint16_t>(base + offset);
+            NoteReg(mNextReg);
+        }
+        mLoc = call.loc;
+        NoteReg(base + std::max<unsigned>(offset, 1));
+
+        const TypeRef ret {desc.ret, desc.ret_class};
+        if (ret.type == Type::Void)
+        {
+            mAsm.Emit(Op::CALL_NATIVE, base, native, base);
+            mNextReg = base;
+            return InReg(ret, base);
+        }
+        mNextReg = base;
+        const auto dest = FinishDestN(hint, base, SlotCount(ret.type));
+        mAsm.Emit(Op::CALL_NATIVE, dest, native, base);
+        return InReg(ret, dest);
+    }
+
+    // a free function of the host
+    Value EvalNativeCall(const ast::Expr& call, uint32_t native, int hint)
+    {
+        return EmitNativeCall(call, native, 1, mNextReg, false, hint);
+    }
+
+    // matrix:Column(index): a column of the matrix. The index is 0 based, as everywhere.
+    Value EvalMatrixMethod(const ast::Expr& call, Value& matrix, int hint, uint16_t mark)
+    {
+        const auto type = matrix.type.type;
+        if (call.text != "Column")
+            Fail(call.loc, std::string("the type '") + TypeName(type) + "' has no method '" + call.text + "'");
+        ExpectArgCount(call, "Column", 1);
+        const auto count = SlotCount(type);
+        const TypeRef unsigned_type {Type::Unsigned, nullptr};
+        const TypeRef column_type {ColumnType(type), nullptr};
+        const auto window = Reg(matrix);
+
+        auto index = Eval(*call.operands[1]);
+        Adapt(index, unsigned_type, call.operands[1]->loc);
+        ExpectType(call.operands[1]->loc, index.type, unsigned_type, "the column of '" + std::string(TypeName(type)) + "'");
+        if (index.is_const)
+        {
+            if (index.constant.u >= count)
+                Fail(call.operands[1]->loc, "the matrix has " + std::to_string(count) + " columns, there is no column " +
+                     std::to_string(index.constant.u) + " (the columns are 0 ... " + std::to_string(count - 1) + ")");
+            // the column is a register of the window, nothing to compute
+            return InReg(column_type, static_cast<uint16_t>(window + index.constant.u));
+        }
+        const auto column = Reg(index);
+        mLoc = call.loc;
+        const auto dest = FinishDest(hint, mark);
+        mAsm.Emit(MatrixOp(Op::M_COL_2, type), dest, window, column);
+        return InReg(column_type, dest);
+    }
+
+    // object:Method(...), a function of the object's class.
+    Value EvalMethodCall(const ast::Expr& call, int hint)
+    {
+        const auto base = mNextReg;
+        mNextReg = base;
+        NoteReg(base + 1u);
+        auto self_value = Eval(*call.operands[0], base);
+        if (IsMatrix(self_value.type.type))
+            return EvalMatrixMethod(call, self_value, hint, base);
+        MoveTo(self_value, base);
+        const auto self = self_value.type;
+        mNextReg = static_cast<uint16_t>(base + 1);
+        NoteReg(mNextReg);
+        if (self.type == Type::String)
+        {
+            // the methods of the strings: s:len()
+            if (call.text != "len")
+                Fail(call.loc, "the type 'string' has no method '" + call.text + "'");
+            ExpectArgCount(call, "len", 0);
+            const auto dest = FinishDest(hint, base);
+            mAsm.Emit(Op::LEN_S, dest, base);
+            return InReg(TypeRef{Type::Unsigned, nullptr}, dest);
+        }
+        if (self.type != Type::Object)
+            Fail(call.loc, "the type '" + Describe(self) + "' has no methods");
+        if (IsNil(self))
+            Fail(call.loc, "nil has no methods");
+        if (const auto* weak = ClassOfType(self); weak && weak->kind == Kind::Weak)
+        {
+            // the one thing that can be done with a weak reference is to get the object.
+            if (call.text != "Get")
+                Fail(call.loc, "a " + weak->name + " only has the method Get(), the object has the others");
+            ExpectArgCount(call, "Get", 0);
+            const auto dest = FinishDest(hint, base);
+            if (dest != base)
+                mAsm.Emit(Op::MOV, dest, base);
+            return InReg(TypeRef{Type::Object, weak->target}, dest);
+        }
+        const auto* cls = ClassNameOf(self);
+        ASSERT(cls);
+        uint32_t native = 0;
+        if (!mRegistry->Find(*cls + "." + call.text, &native))
+            Fail(call.loc, "the type '" + *cls + "' has no method '" + call.text + "'");
+        // the object must be what the method works on
+        if (mRegistry->Get(native).params.empty() || mRegistry->Get(native).param_classes[0] != HostClassOf(self))
+            Fail(call.loc, "'" + *cls + "." + call.text + "' is not a method of the type '" + *cls + "'");
+        // using a nil object is a runtime error
+        mLoc = call.loc;
+        if (NeedsNilCheck(self))
+            mAsm.Emit(Op::NILCHECK, base);
+        return EmitNativeCall(call, native, 1, base, true, hint);
+    }
+
+    // object.field of an object that isn't the script's own. The field is read by
+    // calling the getter that the host bound.
+    Value EvalObjectField(const ast::Expr& expr, Value& object, int hint, uint16_t mark)
+    {
+        const auto* cls = ClassOfType(object.type);
+        if (!cls)
+            Fail(expr.loc, "nil has no fields");
+        if (cls->kind == Kind::Weak)
+            Fail(expr.loc, "a " + cls->name + " only has the method Get(), the object has the fields");
+        const auto* field = mRegistry->FindField(cls->tag, expr.text);
+        if (!field)
+            Fail(expr.loc, "the type '" + cls->name + "' has no field '" + expr.text + "'");
+        const auto obj  = Reg(object);
+        const auto base = mNextReg;
+        NoteReg(base + 1u);
+        mLoc = expr.loc;
+        mAsm.Emit(Op::MOV, base, obj);
+        if (NeedsNilCheck(object.type))
+            mAsm.Emit(Op::NILCHECK, base);
+        const auto dest = FinishDest(hint, mark);
+        mAsm.Emit(Op::CALL_NATIVE, dest, field->getter, base);
+        return InReg(TypeRef{field->type, field->type_class}, dest);
+    }
+
+    // local.field = value
+    void CompileSetObjectField(const ast::Stmt& stmt, const Local& local)
+    {
+        const auto& target = *stmt.target;
+        const auto* cls = ClassOfType(local.type);
+        ASSERT(cls);
+        if (cls->kind == Kind::Weak)
+            Fail(target.loc, "a " + cls->name + " only has the method Get(), the object has the fields");
+        const auto* field = mRegistry->FindField(cls->tag, target.text);
+        if (!field)
+            Fail(target.loc, "the type '" + cls->name + "' has no field '" + target.text + "'");
+        if (!field->has_setter)
+            Fail(target.loc, "the field '" + target.text + "' of '" + cls->name + "' is read-only");
+        const auto base = mNextReg;
+        NoteReg(base + 2u);
+        mAsm.Emit(Op::MOV, base, local.reg);
+        if (NeedsNilCheck(local.type))
+            mAsm.Emit(Op::NILCHECK, base);
+        mNextReg = static_cast<uint16_t>(base + 1);
+        const TypeRef want {field->type, field->type_class};
+        const auto got = EvalTo(*stmt.value, static_cast<uint16_t>(base + 1), &want);
+        ExpectType(stmt.value->loc, got, want, "the value assigned to '" + target.text + "'");
+        mNextReg = static_cast<uint16_t>(base + 2);
+        mAsm.Emit(Op::CALL_NATIVE, base, field->setter, base);
+    }
+
+private:
+    const CompileOptions& mOptions;
+    const Registry* mRegistry = nullptr;
+    // the object that the script runs for, if any. The type of this
+    // object (in the callbacks) has its own tag so that it can be told
+    // from the other objects of the host's type.
+    const SelfDesc* mSelf = nullptr;
+    const void* mSelfClass = nullptr;
+    char mSelfTagStorage = 0;
+    Program& mProgram;
+    Assembler mAsm;
+    // the script that is being compiled when it's not the main script
+    std::string mFile;
+    // Where the compiler is in the source. Setting it also tells the assembler
+    // the line that the instructions come from.
+    struct Location {
+        explicit Location(Assembler* assembler) : as(assembler) {}
+        Location& operator=(const SourceLoc& value)
+        {
+            loc = value;
+            as->SetLine(static_cast<unsigned>(value.line));
+            return *this;
+        }
+        operator const SourceLoc&() const
+        { return loc; }
+        Assembler* as = nullptr;
+        SourceLoc loc;
+    };
+    Location mLoc {&mAsm};
+    std::set<std::string> mIncluded;
+    std::vector<std::string> mIncludeStack;
+    std::vector<ImportInfo> mImports;
+    bool mInInitializer = false;
+    std::vector<GlobalVar> mGlobals;
+    // the number of slots that the script variables take
+    uint32_t mNumGlobalSlots = 0;
+    std::vector<FunctionInfo> mFunctions;
+    std::map<std::array<uint32_t, 4>, uint32_t> mConstants;
+    std::map<std::string, StringRef> mStrings;
+    // the function that is being compiled
+    std::vector<Local> mLocals;
+    std::vector<Loop> mLoops;
+    TypeRef mReturnType;
+    size_t mScopeStart = 0;
+    uint16_t mNextReg   = 0;
+    uint16_t mLocalsTop = 0;
+    unsigned mMaxReg    = 1;
+};
+
+} // namespace
+
+bool Compile(std::string_view source, const CompileOptions& options, Program* program, Error* error)
+{
+    *program = Program();
+    Error local_error;
+    Error* err = error ? error : &local_error;
+
+    ast::Module module;
+    if (!Parse(source, &module, err))
+        return false;
+
+    try
+    {
+        Compiler compiler(options, *program);
+        compiler.Run(module);
+    }
+    catch (const CompileError& compile_error)
+    {
+        *err = compile_error.error;
+        *program = Program();
+        return false;
+    }
+
+    // The compiler must always produce a program that verifies. If it
+    // doesn't it's a bug in the compiler and not an error in the script.
+    std::string verify_error;
+    if (!Verify(*program, &verify_error))
+    {
+        const auto message = "The compiler made an invalid program: " + verify_error + "\n" + Disassemble(*program);
+        BUG(message.c_str());
+    }
+    return true;
+}
+
+} // namespace

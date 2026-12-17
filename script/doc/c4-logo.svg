@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-label="C4 scripting language">
+  <defs>
+    <linearGradient id="c4-silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+    <linearGradient id="c4-silver-user" gradientUnits="userSpaceOnUse" x1="0" y1="82" x2="0" y2="196">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+    <pattern id="c4-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0H0V20" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+    <filter id="c4-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+  <!-- the tile -->
+  <rect x="8" y="8" width="384" height="384" rx="22" fill="#1e1f1f" stroke="#474747" stroke-width="2"/>
+  <rect x="8" y="8" width="384" height="384" rx="22" fill="url(#c4-grid)"/>
+
+  <g transform="translate(0 57)">
+  <!-- the gun sight: a broken ring, a duplex crosshair and range marks -->
+  <g fill="none" stroke="#f2f4fa" stroke-linecap="butt">
+    <path d="M297.0 113.8 A100 100 0 0 0 224.2 41.0 M175.8 41.0 A100 100 0 0 0 103.0 113.8 M103.0 162.2 A100 100 0 0 0 175.8 235.0 M224.2 235.0 A100 100 0 0 0 297.0 162.2" stroke-opacity="0.9" stroke-width="2"/>
+    <circle cx="200" cy="138" r="72" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="2 5"/>
+    <path d="M200 38 V84 M200 192 V238 M100 138 H146 M254 138 H300" stroke-opacity="0.9" stroke-width="3"/>
+    <path d="M70 138 H100 M300 138 H330" stroke-opacity="0.7" stroke-width="1"/>
+    <path d="M62 132 V144 M78 135 V141 M338 132 V144 M322 135 V141" stroke-opacity="0.6" stroke-width="1"/>
+  </g>
+
+  <!-- the symbol: C4, made of shapes so that it looks the same everywhere -->
+  <g filter="url(#c4-shadow)" transform="translate(14 0)">
+    <path d="M179.7 111.3 A40 40 0 1 0 179.7 170.7" fill="none" stroke="url(#c4-silver-user)" stroke-width="23"/>
+    <path fill="url(#c4-silver)" fill-rule="evenodd" d="M240 82 L262 82 L262 150 L276 150 L276 168 L262 168 L262 196 L240 196 L240 168 L194 168 L194 152 Z M240 112 L214 152 L240 152 Z"/>
+  </g>
+
+  <!-- what an editor draws around a selected object -->
+  <g fill="none" stroke="#c9ccd9" stroke-opacity="0.85" stroke-width="1">
+    <rect x="104" y="72" width="192" height="134"/>
+  </g>
+  <g fill="none" stroke="#b7b078" stroke-width="1">
+    <line x1="104" y1="72" x2="104" y2="86"/><circle cx="104" cy="90" r="4"/>
+    <line x1="296" y1="206" x2="296" y2="194"/><circle cx="296" cy="190" r="4"/>
+    <line x1="296" y1="104" x2="296" y2="118"/><circle cx="296" cy="122" r="4"/>
+    <line x1="104" y1="206" x2="118" y2="206"/><circle cx="122" cy="206" r="4"/>
+  </g>
+  <g fill="#d9dbe6" stroke="#4b4d58" stroke-width="1">
+    <rect x="100" y="68" width="8" height="8"/>
+    <rect x="292" y="68" width="8" height="8"/>
+    <rect x="100" y="202" width="8" height="8"/>
+    <rect x="292" y="202" width="8" height="8"/>
+  </g>
+  </g>
+
+
+  <!-- the name -->
+  <text x="210" y="334" text-anchor="middle" font-family="'Open Sans', 'DejaVu Sans', Arial, sans-serif" font-size="46" font-weight="300" letter-spacing="20" fill="#dfe2ee" filter="url(#c4-shadow)">C4</text>
+  <g stroke="#cfd2de" stroke-width="1">
+    <line x1="60" y1="352" x2="340" y2="352"/>
+  </g>
+  <g stroke="#cfd2de" stroke-width="1">
+    <path d="M60 352V358 M74 352V356 M88 352V356 M102 352V358 M116 352V356 M130 352V356 M144 352V358 M158 352V356 M172 352V356 M186 352V358 M200 352V358 M214 352V356 M228 352V356 M242 352V358 M256 352V356 M270 352V356 M284 352V358 M298 352V356 M312 352V356 M326 352V358 M340 352V358"/>
+  </g>
+  <line x1="60" y1="352" x2="84" y2="352" stroke="#c9777a" stroke-width="1.6"/>
+  <line x1="316" y1="352" x2="340" y2="352" stroke="#78b98a" stroke-width="1.6"/>
+  <text x="200" y="380" text-anchor="middle" font-family="'Open Sans', 'DejaVu Sans', Arial, sans-serif" font-size="11" letter-spacing="5" fill="#9ea2b8">SCRIPTING  LANGUAGE</text>
+</svg>

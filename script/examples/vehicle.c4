@@ -1,0 +1,48 @@
+-- A taste of the racing game: shared state, helper functions with typed
+-- parameters and return values, vector math and entity properties.
+
+include('common')
+
+float max_speed = 80.0
+float drag = 0.35
+vec2 gravity = vec2(0.0, -9.81)
+
+-- Returns the component of the velocity that points sideways to the
+-- direction the car is facing.
+function LateralVelocity(vec2 velocity, vec2 forward) : vec2
+    vec2 right = vec2(forward.y, -forward.x)
+    return right * math.dot(velocity, right)
+end
+
+function Clamp(float value, float low, float high) : float
+    return math.max(low, math.min(high, value))
+end
+
+-- The first parameter is the entity the callback runs for. Its properties
+-- are the variables that were declared for the entity in the editor: here
+-- heading, velocity, position, throttle, brake and steering.
+function Update(Entity car, double game_time, double dt)
+    -- the time of the callbacks is a double, the vectors are floats
+    float step = float(dt)
+    vec2 forward = vec2(math.cos(car.heading), math.sin(car.heading))
+    vec2 velocity = car.velocity
+
+    -- grip: cancel most of the sideways motion
+    velocity = velocity - LateralVelocity(velocity, forward) * 0.9
+
+    if car.throttle > 0.0 then
+        velocity = velocity + forward * (car.throttle * 40.0 * step)
+    elseif car.brake > 0.0 then
+        velocity = velocity - forward * (car.brake * 60.0 * step)
+    end
+
+    float speed = math.length(velocity)
+    if speed > max_speed then
+        velocity = velocity * (max_speed / speed)
+    end
+    velocity = velocity * (1.0 - drag * step)
+
+    car.velocity = velocity
+    car.position = car.position + velocity * step
+    car.heading = car.heading + Clamp(car.steering, -1.0, 1.0) * 2.0 * step
+end

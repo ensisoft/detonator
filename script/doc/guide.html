@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C4 Quick User Guide</title>
+<style>
+  :root {
+    --bg: #232323; --panel: #2e2e2e; --ink: #e0e0e0; --dim: #a0a0a0;
+    --accent: #3d9db5; --accent2: #6cc0d4; --line: #484848; --code: #1a1a1a;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 system-ui, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .layout { display: flex; max-width: 1180px; margin: 0 auto; }
+  nav { position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow: auto;
+        width: 240px; flex: none; padding: 28px 20px; border-right: 1px solid var(--line); }
+  nav .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px;
+               font-weight: 700; font-size: 20px; color: var(--ink); }
+  nav .brand svg { width: 44px; height: 44px; }
+  nav a { display: block; padding: 4px 0; color: var(--dim); font-size: 14.5px; }
+  nav a:hover { color: var(--accent); text-decoration: none; }
+  main { flex: 1; min-width: 0; padding: 0 44px 80px; }
+  .hero { padding: 56px 0 28px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  .hero .logos { margin-bottom: 14px; }
+  .hero .logos > svg { width: 100%; max-width: 700px; height: auto; display: block; }
+  .hero h1 { font-size: 42px; margin: 0 0 6px; letter-spacing: -0.5px; }
+  .hero p { font-size: 19px; color: var(--dim); margin: 0; max-width: 40em; }
+  h2 { font-size: 27px; margin: 54px 0 8px; padding-top: 6px; color: var(--accent2); }
+  h3 { font-size: 18px; margin: 28px 0 4px; }
+  td.sig { white-space: nowrap; }
+  p, li { max-width: 46em; }
+  code { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 0.92em;
+         background: var(--panel); padding: 1px 6px; border-radius: 4px; }
+  pre { background: var(--code); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+        border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 14px 0 18px;
+        font: 14px/1.5 "DejaVu Sans Mono", Consolas, monospace; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .k { color: #5fc2d9; } .t { color: #d7ba7d; } .s { color: #98c379; }
+  .n { color: #d19a66; } .c { color: #777777; font-style: italic; } .f { color: #e0e0e0; font-weight: 600; }
+  table { border-collapse: collapse; margin: 14px 0 22px; width: 100%; max-width: 46em; font-size: 15px; }
+  th, td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .note { background: var(--panel); border-left: 3px solid var(--accent2); padding: 10px 16px;
+          border-radius: 4px; max-width: 46em; margin: 16px 0; }
+  .note b { color: var(--accent2); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 22px 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card h4 { margin: 0 0 6px; color: var(--accent); font-size: 18px; }
+  .card code { white-space: nowrap; }
+  .card p { margin: 0; font-size: 16.5px; color: var(--dim); }
+  .boast { background: linear-gradient(135deg, #1f3a43, #2a2a2a); border: 1px solid #3d9db5; border-radius: 10px;
+           padding: 18px 24px; margin: 26px 0 8px; max-width: 46em; }
+  .boast .big { font-size: 30px; font-weight: 800; color: var(--accent); letter-spacing: -0.5px; }
+  .boast p { margin: 4px 0 0; color: var(--ink); }
+  .boast table { margin: 14px 0 6px; font-size: 14.5px; }
+  .boast small { color: var(--dim); display: block; margin-top: 8px; font-size: 13px; line-height: 1.45; }
+  footer { margin-top: 70px; color: var(--dim); font-size: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
+  @media (max-width: 860px) { nav { display: none; } main { padding: 0 20px 60px; } }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="C4">
+  <defs>
+    <linearGradient id="c4m-silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+    <linearGradient id="c4m-silver-user" gradientUnits="userSpaceOnUse" x1="0" y1="82" x2="0" y2="196">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="112" height="112" rx="14" fill="#1e1f1f" stroke="#474747" stroke-width="3"/>
+  <g fill="none" stroke="#f2f4fa" stroke-opacity="0.85">
+    <path d="M96.7 52.2 A38 38 0 0 0 69.8 25.3 M50.2 25.3 A38 38 0 0 0 23.3 52.2 M23.3 71.8 A38 38 0 0 0 50.2 98.7 M69.8 98.7 A38 38 0 0 0 96.7 71.8" stroke-width="1.8"/>
+    <path d="M60 14 V30 M60 94 V110 M12 62 H28 M92 62 H108" stroke-width="2.4"/>
+  </g>
+  <g transform="translate(60 62) scale(0.32) translate(-200 -139)">
+    <path d="M179.7 111.3 A40 40 0 1 0 179.7 170.7" transform="translate(14 0)" fill="none" stroke="url(#c4m-silver-user)" stroke-width="23"/>
+    <path transform="translate(14 0)" fill="url(#c4m-silver)" fill-rule="evenodd" d="M240 82 L262 82 L262 150 L276 150 L276 168 L262 168 L262 196 L240 196 L240 168 L194 168 L194 152 Z M240 112 L214 152 L240 152 Z"/>
+  </g>
+</svg> C4</div>
+  <a href="#hello">Hello World</a>
+  <a href="#types">Built-in Types</a>
+  <a href="#variables">Variables</a>
+  <a href="#operators">Operators</a>
+  <a href="#flow">Control flow</a>
+  <a href="#functions">Functions</a>
+  <a href="#strings">Strings</a>
+  <a href="#math">Math and vectors</a>
+  <a href="#matrices">Matrices</a>
+  <a href="#include">Including code</a>
+  <a href="#import">Import and export</a>
+  <a href="#hosttypes">Host defined types</a>
+  <a href="#errors">When things go wrong</a>
+  <a href="#cheat">Cheat sheet</a>
+  <a href="#keywords">Keywords</a>
+  <a href="#mathref">Math reference</a>
+</nav>
+<main>
+
+<div class="hero">
+  <div class="logos">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 400" role="img" aria-label="C4 scripting language: explosive performance!">
+  <!-- the tile around everything -->
+  <rect x="8" y="8" width="1024" height="384" rx="22" fill="#1e1f1f" stroke="#474747" stroke-width="2"/>
+  <rect x="8" y="8" width="1024" height="384" rx="22" fill="url(#c4-grid)"/>
+<svg x="0" y="0" viewBox="0 0 400 400" width="400" height="400" role="img" aria-label="C4 scripting language">
+  <defs>
+    <linearGradient id="c4-silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+    <linearGradient id="c4-silver-user" gradientUnits="userSpaceOnUse" x1="0" y1="82" x2="0" y2="196">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+    <pattern id="c4-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M20 0H0V20" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+    <filter id="c4-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+
+  <g transform="translate(0 57)">
+  <!-- the gun sight: a broken ring, a duplex crosshair and range marks -->
+  <g fill="none" stroke="#f2f4fa" stroke-linecap="butt">
+    <path d="M297.0 113.8 A100 100 0 0 0 224.2 41.0 M175.8 41.0 A100 100 0 0 0 103.0 113.8 M103.0 162.2 A100 100 0 0 0 175.8 235.0 M224.2 235.0 A100 100 0 0 0 297.0 162.2" stroke-opacity="0.9" stroke-width="2"/>
+    <circle cx="200" cy="138" r="72" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="2 5"/>
+    <path d="M200 38 V84 M200 192 V238 M100 138 H146 M254 138 H300" stroke-opacity="0.9" stroke-width="3"/>
+    <path d="M70 138 H100 M300 138 H330" stroke-opacity="0.7" stroke-width="1"/>
+    <path d="M62 132 V144 M78 135 V141 M338 132 V144 M322 135 V141" stroke-opacity="0.6" stroke-width="1"/>
+  </g>
+
+  <!-- the symbol: C4, made of shapes so that it looks the same everywhere -->
+  <g filter="url(#c4-shadow)" transform="translate(14 0)">
+    <path d="M179.7 111.3 A40 40 0 1 0 179.7 170.7" fill="none" stroke="url(#c4-silver-user)" stroke-width="23"/>
+    <path fill="url(#c4-silver)" fill-rule="evenodd" d="M240 82 L262 82 L262 150 L276 150 L276 168 L262 168 L262 196 L240 196 L240 168 L194 168 L194 152 Z M240 112 L214 152 L240 152 Z"/>
+  </g>
+
+  <!-- what an editor draws around a selected object -->
+  <g fill="none" stroke="#c9ccd9" stroke-opacity="0.85" stroke-width="1">
+    <rect x="104" y="72" width="192" height="134"/>
+  </g>
+  <g fill="none" stroke="#b7b078" stroke-width="1">
+    <line x1="104" y1="72" x2="104" y2="86"/><circle cx="104" cy="90" r="4"/>
+    <line x1="296" y1="206" x2="296" y2="194"/><circle cx="296" cy="190" r="4"/>
+    <line x1="296" y1="104" x2="296" y2="118"/><circle cx="296" cy="122" r="4"/>
+    <line x1="104" y1="206" x2="118" y2="206"/><circle cx="122" cy="206" r="4"/>
+  </g>
+  <g fill="#d9dbe6" stroke="#4b4d58" stroke-width="1">
+    <rect x="100" y="68" width="8" height="8"/>
+    <rect x="292" y="68" width="8" height="8"/>
+    <rect x="100" y="202" width="8" height="8"/>
+    <rect x="292" y="202" width="8" height="8"/>
+  </g>
+  </g>
+
+
+  <!-- the name -->
+  <text x="210" y="334" text-anchor="middle" font-family="'Open Sans', 'DejaVu Sans', Arial, sans-serif" font-size="46" font-weight="300" letter-spacing="20" fill="#dfe2ee" filter="url(#c4-shadow)">C4</text>
+  <g stroke="#cfd2de" stroke-width="1">
+    <line x1="60" y1="352" x2="340" y2="352"/>
+  </g>
+  <g stroke="#cfd2de" stroke-width="1">
+    <path d="M60 352V358 M74 352V356 M88 352V356 M102 352V358 M116 352V356 M130 352V356 M144 352V358 M158 352V356 M172 352V356 M186 352V358 M200 352V358 M214 352V356 M228 352V356 M242 352V358 M256 352V356 M270 352V356 M284 352V358 M298 352V356 M312 352V356 M326 352V358 M340 352V358"/>
+  </g>
+  <line x1="60" y1="352" x2="84" y2="352" stroke="#c9777a" stroke-width="1.6"/>
+  <line x1="316" y1="352" x2="340" y2="352" stroke="#78b98a" stroke-width="1.6"/>
+  <text x="200" y="380" text-anchor="middle" font-family="'Open Sans', 'DejaVu Sans', Arial, sans-serif" font-size="11" letter-spacing="5" fill="#9ea2b8">SCRIPTING  LANGUAGE</text>
+</svg>
+<svg x="400" y="0" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="C4: explosive performance!">
+  <defs>
+    <linearGradient id="c4t-silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e4e6f0"/>
+      <stop offset="1" stop-color="#8e93a8"/>
+    </linearGradient>
+    <filter id="c4t-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+  </defs>
+
+
+  <!-- the crosshair -->
+  <g fill="none" stroke="#f2f4fa" stroke-opacity="0.9" stroke-width="1.2">
+    <line x1="40" y1="200" x2="600" y2="200" stroke-opacity="0.35"/>
+    <line x1="320" y1="30" x2="320" y2="330" stroke-opacity="0.35"/>
+  </g>
+
+  <!-- the words -->
+  <g filter="url(#c4t-shadow)" font-family="'Open Sans', 'DejaVu Sans', Arial, sans-serif" text-anchor="middle" fill="url(#c4t-silver)">
+    <text x="320" y="180" font-size="74" font-weight="700" letter-spacing="5">EXPLOSIVE</text>
+    <text x="320" y="282" font-size="50" font-weight="300" letter-spacing="7" fill="#dfe2ee">PERFORMANCE!</text>
+  </g>
+
+  <!-- the selection box and the handles -->
+  <g fill="none" stroke="#c9ccd9" stroke-opacity="0.85" stroke-width="1">
+    <rect x="46" y="84" width="548" height="224"/>
+  </g>
+  <g fill="#d9dbe6" stroke="#4b4d58" stroke-width="1">
+    <rect x="42" y="80" width="8" height="8"/>
+    <rect x="590" y="80" width="8" height="8"/>
+    <rect x="42" y="304" width="8" height="8"/>
+    <rect x="590" y="304" width="8" height="8"/>
+  </g>
+  <g fill="#101010" stroke="#f2f4fa" stroke-width="1.5">
+    <rect x="316" y="80" width="8" height="8"/>
+    <rect x="316" y="304" width="8" height="8"/>
+  </g>
+
+
+  <!-- the ruler -->
+  <g transform="translate(0 8)">
+  <g stroke="#cfd2de" stroke-width="1">
+    <line x1="100" y1="344" x2="540" y2="344"/>
+    <path d="M100 344V350 M120 344V348 M140 344V348 M160 344V350 M180 344V348 M200 344V348 M220 344V350 M240 344V348 M260 344V348 M280 344V350 M300 344V348 M320 344V350 M340 344V348 M360 344V348 M380 344V350 M400 344V348 M420 344V348 M440 344V350 M460 344V348 M480 344V348 M500 344V350 M520 344V348 M540 344V350"/>
+  </g>
+  <line x1="100" y1="344" x2="136" y2="344" stroke="#c9777a" stroke-width="1.6"/>
+  <line x1="504" y1="344" x2="540" y2="344" stroke="#78b98a" stroke-width="1.6"/>
+  </g>
+  <text x="320" y="380" text-anchor="middle" font-family="'Open Sans', 'DejaVu Sans', Arial, sans-serif" font-size="11" letter-spacing="5" fill="#9ea2b8">TYPED  COMPILED  FAST</text>
+</svg>
+</svg>
+  </div>
+  <h1>C4 Quick User Guide</h1>
+  <p>A small, statically typed, compiled, performance oriented scripting language with a fast bytecode VM.
+    Optimized for performance with built-in vector and matrix math.</p>
+</div>
+
+<div class="cards">
+  <div class="card"><h4>Typed</h4><p>Every variable has a type. Mistakes are found when the script loads.</p></div>
+  <div class="card"><h4>Compiled</h4><p>Compiled to bytecode for a register VM, for excellent performance.</p></div>
+  <div class="card"><h4>Fast</h4><p>No garbage collector, no odd pauses.</p></div>
+  <div class="card"><h4>Embeddable</h4><p>Designed to be embedded.</p></div>
+  <div class="card"><h4>Familiar</h4><p>Lua-like look: <code>function</code>, <code>end</code>, <code>--</code> comments, <code>~=</code>.</p></div>
+  <div class="card"><h4>Zero based</h4><p>Indices start at 0, like in C++.</p></div>
+</div>
+
+<div class="boast">
+  <div class="big">About 18&times; faster than Lua. Kek</div>
+  <p>That is the time of a typical update step, with vector math and calls into the host application,
+  measured against Lua scripts. No garbage collector means no pauses: the slowest of 160,000 calls took
+  5 &micro;s, where Lua with a large heap had a call that took 44 ms.</p>
+  <table>
+    <tr><th>Benchmark</th><th>Lua</th><th>C4</th><th>Faster</th></tr>
+    <tr><td>Update step with host calls (per call)</td><td>1.9 &micro;s</td><td>0.10 &micro;s</td><td><b>18&times;</b></td></tr>
+    <tr><td>Vector math loop (per iteration)</td><td>751 ns</td><td>17 ns</td><td><b>44&times;</b></td></tr>
+    <tr><td>Two host calls (per iteration)</td><td>142 ns</td><td>15 ns</td><td><b>9&times;</b></td></tr>
+    <tr><td>Float math loop (per iteration)</td><td>52 ns</td><td>26 ns</td><td><b>2&times;</b></td></tr>
+  </table>
+  <small>Measured with <code>bench_script</code> (<code>script/bench</code>) on the development machine, the best of three runs,
+  against Lua 5.4 called through sol2. The numbers depend on the machine, the
+  tail latency is from the run with 500,000 live Lua tables. Run the benchmark to get yours.</small>
+</div>
+
+<h2 id="hello">Hello World</h2>
+<p>A script is a set of variables and functions. The application that embeds C4 loads the script
+and calls its functions by name, giving them arguments and taking the result. Here the application
+calls <code>Hello('World')</code> and gets <code>Hello, World!</code> back.</p>
+<pre class="c4"><code>function Hello(string who) : string
+    return 'Hello, ' .. who .. '!'
+end</code></pre>
+
+<h2 id="types">Built-in Types</h2>
+<p>There are few types, and a value never changes its type by itself. When you want
+a conversion you write it: <code>float(x)</code>, <code>int(x)</code>.</p>
+<table>
+  <tr><th>Type</th><th>What it is</th><th>Example</th></tr>
+  <tr><td><code>int</code></td><td>32 bit signed integer</td><td><code>-5</code>, <code>42</code></td></tr>
+  <tr><td><code>unsigned</code></td><td>32 bit unsigned integer. Used for counts and indices.</td><td><code>7u</code>, <code>0xFFu</code></td></tr>
+  <tr><td><code>float</code></td><td>32 bit float</td><td><code>2.5</code>, <code>1e-3</code></td></tr>
+  <tr><td><code>double</code></td><td>64 bit float, for values that need the precision, like a time that runs for hours</td><td><code>36000.016</code></td></tr>
+  <tr><td><code>bool</code></td><td>true or false. Not a number.</td><td><code>true</code></td></tr>
+  <tr><td><code>string</code></td><td>UTF-8 encoded text that cannot be changed. The operations work on the bytes, not on the characters.</td><td><code>'some text'</code></td></tr>
+  <tr><td><code>vec2 vec3 vec4</code></td><td>Vectors of floats</td><td><code>vec2(1.0, 2.0)</code></td></tr>
+  <tr><td><code>mat2 mat3 mat4</code></td><td>Square matrices of floats, made of columns</td><td><code>mat4()</code></td></tr>
+  <tr><td><code>quaternion</code></td><td>Rotations. <em>Todo, not available yet.</em></td><td>-</td></tr>
+</table>
+<p>A number that you write in the code has no type until it is used, so
+<code>float x = 1.5</code>, <code>double d = 1.5</code> and <code>unsigned u = 3</code> all work
+without suffixes. A float literal never becomes an integer and the other way around.
+Variables never convert, you ask for it:</p>
+<pre class="c4"><code>function Convert(int a, float f) : float
+    float x = float(a) + f
+    int whole = int(x)
+    unsigned count = unsigned(whole)
+    double precise = double(x)
+    return float(precise) * 0.5
+end</code></pre>
+
+<h2 id="variables">Variables</h2>
+<p>A variable is written with its type first. Variables at the top of the script are the
+state of the script: they keep their values from one call to the next. Variables inside a
+function are local to the call.</p>
+<pre class="c4"><code>-- the state of the script
+int total = 0
+float scale = 2.5
+bool enabled = true
+string title = 'report'
+vec2 gravity = vec2(0.0, -9.81)
+vec3 up = vec3(0.0, 1.0, 0.0)
+
+function Integrate(vec2 velocity, float dt) : vec2
+    float step = dt * scale          -- a local variable
+    return velocity + gravity * step
+end</code></pre>
+
+<h2 id="operators">Operators</h2>
+<table>
+  <tr><th>Kind</th><th>Operators</th></tr>
+  <tr><td>Arithmetic</td><td><code>+ - * / %</code> and unary <code>-</code>. Integers wrap around at the end of their range.</td></tr>
+  <tr><td>Comparison</td><td><code>== ~= &lt; &lt;= &gt; &gt;=</code></td></tr>
+  <tr><td>Logic</td><td><code>and or not</code></td></tr>
+  <tr><td>Assignment</td><td><code>=</code>, and <code>+= -= *= /=</code> that change a variable: <code>x += 2</code> is the same as <code>x = x + 2</code>. They work on every type that has the operator, vectors and matrices too.</td></tr>
+  <tr><td>Strings</td><td><code>..</code> joins two strings</td></tr>
+  <tr><td>Vectors</td><td><code>+ - *</code> work on vectors, and on a vector with a float</td></tr>
+  <tr><td>Matrices</td><td><code>+ -</code> on two matrices, <code>*</code> on two matrices, on a matrix and a float, and on a matrix and a vector (<code>m * v</code>), <code>/</code> by a float, unary <code>-</code></td></tr>
+</table>
+<pre class="c4"><code>function Logic(int a, int b) : bool
+    return a ~= b and (a &lt; b or not (a &gt;= 10))
+end</code></pre>
+
+<h2 id="flow">Control flow</h2>
+<p>Blocks end with <code>end</code>. There are no curly braces and no semicolons.
+<code>break</code> leaves the loop and <code>continue</code> goes on with the next round of it.</p>
+<pre class="c4"><code>function Flow(int n) : int
+    int total = 0
+
+    if n &lt; 0 then
+        return -1
+    elseif n == 0 then
+        return 0
+    else
+        total = 1
+    end
+
+    -- both ends are included: this visits 0, 1, ... n
+    for int i = 0, n do
+        if i % 3 == 0 then continue end    -- go to the next round
+        total += i
+    end
+
+    -- with a step
+    for int i = 0, n, 2 do
+        total += 1
+    end
+
+    while total &gt; 100 do
+        total /= 2
+        if total == 77 then break end      -- leave the loop
+    end
+    return total
+end</code></pre>
+
+<h2 id="functions">Functions</h2>
+<p>The parameters and the result have types. A function without <code>: type</code>
+returns nothing. A function can call the functions that are written before or after it,
+and it can call itself. The application calls the functions of a script by their names.</p>
+<pre class="c4"><code>function Clamp(float value, float low, float high) : float
+    return math.max(low, math.min(high, value))
+end
+
+function Fib(int n) : int
+    if n &lt; 2 then return n end
+    return Fib(n - 1) + Fib(n - 2)
+end</code></pre>
+
+<h2 id="strings">Strings</h2>
+<p>A string is UTF-8 encoded text, written with single or double quotes, joined with <code>..</code> and compared
+with the normal operators. The operations of the language work on the <em>bytes</em> of the text, not on the characters:
+<code>s:len()</code> is the number of bytes (<code>'a'</code> is 1, <code>'&eacute;'</code> is 2 and <code>'&euro;'</code> is 3),
+and the comparisons compare the bytes. Text that has characters that are not ASCII goes through the language unchanged.
+The operations that work on characters, for example counting them, are for a string library that is planned. A number is never turned into text on its own, use
+<code>tostring</code>. A string that the script makes lives for the call only. When it is
+stored in a variable of the script, it is copied.</p>
+<pre class="c4"><code>function Describe(string who, int hp) : string
+    string text = who .. ' has ' .. tostring(hp) .. ' hp'
+    if text:len() &gt; 20 then
+        return who
+    end
+    return text
+end</code></pre>
+
+<h2 id="math">Math and vectors</h2>
+<p>The library <code>math</code> has the functions of the numbers, the vectors and the matrices. A call is
+written with the name of the library, <code>math.max(a, b)</code>. The functions of the numbers work on
+<code>float</code> and on <code>double</code>, and <code>min</code>, <code>max</code> and <code>abs</code> work on the integers too.
+The right one is picked by the types of the arguments.</p>
+<table>
+  <tr><th>For</th><th>What is in it</th></tr>
+  <tr><td>Numbers</td><td><code>sin cos tan asin acos atan2 exp log pow sqrt floor ceil round abs fmod min max</code> and the constant <code>math.pi</code></td></tr>
+  <tr><td>Vectors</td><td><code>dot cross normalize length lerp</code></td></tr>
+  <tr><td>Matrices</td><td><code>transpose inverse determinant</code>, making transforms: <code>translate scale rotate ortho perspective</code>, and <code>decompose</code></td></tr>
+</table>
+<pre class="c4"><code>function Wave(float t) : float
+    float base = math.sin(t * math.pi) * math.sqrt(math.abs(t))
+    return base + math.max(0.0, math.min(1.0, t))
+end
+
+function Along(vec2 v, vec2 dir) : float
+    vec2 scaled = v * 2.0 + vec2(1.0, 0.0)
+    return math.dot(scaled, dir) / math.length(scaled)
+end
+
+function Halfway(vec2 from, vec2 to) : vec2
+    return math.lerp(from, to, 0.5)          -- 0.0 is from, 1.0 is to
+end
+
+function Mirror(vec2 v) : vec2
+    return vec2(v.x, -v.y)           -- .x .y .z .w read a part of a vector
+end</code></pre>
+
+<h2 id="matrices">Matrices</h2>
+<p>A matrix is made of columns and it is a value like a vector: it is copied when it
+is assigned and it can be passed to functions and returned from them. <code>mat4()</code> is the
+identity, <code>mat4(2.0)</code> has the number on the diagonal, and <code>mat4(c0, c1, c2, c3)</code> is made from
+four <code>vec4</code> columns. <code>m:Column(i)</code> is a column (the index starts at 0, and an
+index that is not in the matrix is an error). The product <code>m * v</code> of a matrix and a vector
+needs a vector that has as many components as the matrix has columns.</p>
+<pre class="c4"><code>function Rotation(float angle) : mat2
+    float c = math.cos(angle)
+    float s = math.sin(angle)
+    return mat2(vec2(c, s), vec2(-s, c))     -- the columns
+end
+
+function Move(mat3 transform, vec3 p) : vec3
+    vec3 moved = transform * p
+    return moved + transform:Column(2)
+end
+
+function Undo(mat4 a, mat4 b) : mat4
+    mat4 m = math.inverse(a) * math.transpose(b)
+    return m * 2.0 - mat4(0.5)
+end
+
+function Volume(mat3 basis) : float
+    return math.abs(math.determinant(basis))
+end</code></pre>
+
+<h3>Making transforms</h3>
+<p><code>math.translate(m, v)</code>, <code>math.scale(m, v)</code> and <code>math.rotate(m, angle, axis)</code> give the
+matrix <code>m</code> with the transform applied, so you start from <code>mat4()</code> (the identity) and add what you
+need. A <code>mat3</code> is a transform of the plane: <code>translate</code> and <code>scale</code> take a
+<code>vec2</code> and <code>rotate</code> takes only the angle. The angles are in radians.
+<code>math.ortho(left, right, bottom, top)</code> and <code>math.perspective(fovy, aspect, near, far)</code> make
+the projections.</p>
+<p><code>math.decompose(m)</code> takes a transform matrix apart. It gives a <code>Decomposition</code> that has the fields
+<code>translation</code>, <code>scaling</code>, <code>rotation</code> (a <code>mat3</code>), <code>skew</code>,
+<code>perspective</code> and <code>ok</code>, which is false when the matrix is not a transform. Like the other objects that
+the script makes, a <code>Decomposition</code> lives until the call ends.</p>
+<pre class="c4"><code>function Place(vec2 position, float angle, vec2 size) : mat3
+    mat3 m = math.translate(mat3(), position)
+    m = math.rotate(m, angle)
+    return math.scale(m, size)
+end
+
+function Camera(float aspect) : mat4
+    mat4 projection = math.perspective(1.0, aspect, 0.1, 100.0)
+    mat4 view = math.translate(mat4(), vec3(0.0, 0.0, -5.0))
+    return projection * view
+end
+
+function Screen() : mat4
+    return math.ortho(0.0, 800.0, 600.0, 0.0)
+end
+
+function Origin(mat4 transform) : vec3
+    Decomposition parts = math.decompose(transform)
+    if not parts.ok then
+        return vec3(0.0, 0.0, 0.0)
+    end
+    return parts.translation
+end</code></pre>
+
+<h2 id="include">Including code</h2>
+<p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the
+current script, as if they were written there. Use it for helper functions that many scripts need. The scripts
+that include the same script each get their own copy, with their own state. To call a function of a script
+that keeps its own state see <a href="#import">Import and export</a>.</p>
+<pre class="c4 unchecked"><code>include('common')
+
+function Update(float x) : float
+    return Square(x)                -- Square is written in common
+end</code></pre>
+
+<h2 id="import">Import and export</h2>
+<p>A function that is marked <code>export</code> can be called from other scripts. <code>import('Counter') as Counter</code>
+makes the exported functions<sup>*</sup> of the script <code>Counter</code> available with <code>Counter.Add(5)</code>. The script that is
+called runs with its own state, it is not copied into the caller (that is <a href="#include">including</a>).
+The compiler checks the call against the real function, so a function that has changed is an error when the scripts load.</p>
+<pre class="c4 unchecked"><code>-- in the script 'Counter'
+int total = 0
+
+export function Add(int amount) : int
+    total = total + amount
+    return total
+end
+
+-- in another script
+import('Counter') as Counter
+
+function Count()
+    int now = Counter.Add(5)
+end</code></pre>
+<p><small>* Matrices are not supported as arguments or return values in imported calls.</small></p>
+
+<h2 id="hosttypes">Host defined types</h2>
+<p>The application that embeds C4 can add its own types to the language: the types of the objects that it manages.
+For each type it's possible to define an ownership policy that defines how the lifetime of any object of such type is managed.
+With different lifetime policies it's possible to let the engine completely manage the lifetime of some objects, or let
+the script also allocate some types of objects. When a type is registered it's also possible to bind any number of methods
+and fields (properties) to its type interface.<br><br>
+
+Once registered the types become part of the compiler's type information and all static code compilation rules apply.
+For example trying to call a method that doesn't exist on the type will produce a compile error.<br><br>
+
+A script uses these types like the built-in ones: a variable has the type, the methods are called with
+a colon (<code>e:GetName()</code>) and the fields are read and written with a dot.</p>
+
+<table>
+  <tr><th>Ownership</th><th>Who owns it</th><th>What a script can do</th></tr>
+  <tr><td>Borrowed</td><td>The application</td><td>The script can receive a pointer to the object. It is good for the call only, it cannot be kept in a variable of the script, and it can be <code>nil</code>.</td></tr>
+  <tr><td>Weak reference</td><td>The application</td><td>A safe handle to an object that may go away. It can be kept in a variable. The only thing to do with it is <code>Get()</code> which will return the actual object or nil if it has been deleted.</td></tr>
+  <tr><td>Owned</td><td>The script</td><td>The script makes the object and it lives until the call ends. See <a href="#shared">Owned objects</a>.</td></tr>
+</table>
+
+<h3>Borrowed objects</h3>
+<p>Let's say our host application has a type 'Entity' that is registered as a type in the type system.
+  All entity objects are managed by the host application and the script cannot create any such objects directly.
+  Then what can we do with this type?<br><br>
+
+The application can give the script an object of this type. A typical example might be the <code>Update</code> method
+in the script that the application calls for each 'entity' object. The script can receive an entity object but it
+cannot:</p>
+<ul>
+  <li>Allocate one itself</li>
+  <li>Keep a reference to any such object</li>
+  <li>Assume lifetime or validity of the object beyond current method call.</li>
+</ul>
+
+<p>This design allows the
+host application to completely manage the lifetime of any such object and delete it at certain points without having
+to inform the scripting environment.</p>
+
+<pre class="c4"><code>function Update(Entity e, double game_time, double dt)
+    if e:IsDying() then
+        return
+    end
+    EntityNode body = e:GetNode(0)
+    body:SetRotation(float(game_time))
+end</code></pre>
+
+<h3>Weak references to objects</h3>
+
+<p>To remember an entity from one call to the next the script must use an <code>EntityRef</code>. The application clears the
+reference when it removes the entity, so a script never uses an object that is gone. You ask the reference for the entity with
+<code>Get()</code>. The result is the entity, or <code>nil</code> when it is gone, and using a <code>nil</code>
+is an error of the script, so check it first.</p>
+<pre class="c4"><code>EntityRef target = nil
+
+function Choose(Entity e)
+    target = EntityRef(e)
+end
+
+function Follow(Entity e, double game_time, double dt)
+    Entity chosen = target:Get()
+    if chosen == nil then
+        return                        -- the entity is gone
+    end
+    EntityNode dst_node = e:GetNode(0)
+    EntityNode src_node = chosen:GetNode(0)
+    dst_node:SetTranslation(src_node:GetTranslation())
+end</code></pre>
+
+
+<h3 id="shared">Owned objects</h3>
+<p>Sometimes there is a need to let the script produce instances of some types of objects. This is enabled by 'Owned' ownership policy
+  which basically means that the script runtime owns the object.<br><br>
+
+  Any such object can be interfaced with the host application and passed around but the host application may not hold on to it because
+  the lifetime of the object is unspecified and managed and decided by the script runtime.<br>
+
+  This however is enough for the typical case where the script creates an object of some value type and passes that as an
+  argument struct to the host application. The application should then copy it if needed.
+
+  Let's say our host application has registered the type 'EntityArgs' as an 'Owned' type.</p>
+<pre class="c4"><code>function Shoot(Entity e)
+    EntityArgs args = EntityArgs()
+    args.name = 'bullet'
+    args.position = vec2(3.0, 4.0)
+    Entity bullet = Game:SpawnEntity(args, 'Bullet')
+    if bullet == nil then
+        Game:DebugPrint('there is no entity class Bullet')
+    end
+end</code></pre>
+
+
+<h2 id="errors">When things go wrong</h2>
+<table>
+  <tr><th>What you did</th><th>What happens</th></tr>
+  <tr><td>A typo, a wrong type, a method that does not exist, <code>int n = 'text'</code></td>
+      <td>The script fails to compile with a compiler error.</td></tr>
+  <tr><td>Used a <code>nil</code> object</td>
+      <td>The script aborts with a runtime error.</td></tr>
+  <tr><td>Divided an integer by zero</td>
+      <td>The script aborts with a runtime error.</td></tr>
+  <tr><td>Used an index that is out of bounds</td>
+      <td>The script aborts with a runtime error.</td></tr>
+</table>
+
+<p>When the script aborts at runtime you get a call stack that shows the location where the script failed:</p>
+<pre><code><span class="c">Script call stack:</span>
+  at Discard (stock.c4:42)
+  at Cleanup (shop.c4:7)</code></pre>
+<p>The call stack lists the functions from the one that failed outwards, also across
+scripts that called each other.</p>
+
+<h2 id="cheat">Cheat sheet</h2>
+<table>
+  <tr><th>Thing</th><th>Written as</th></tr>
+  <tr><td>Comment</td><td><code>-- one line</code> or <code>--[[ many lines ]]</code></td></tr>
+  <tr><td>Variable</td><td><code>float x = 1.5</code></td></tr>
+  <tr><td>Function</td><td><code>function Name(int a) : int ... end</code></td></tr>
+  <tr><td>Condition</td><td><code>if ... then ... elseif ... then ... else ... end</code></td></tr>
+  <tr><td>Loops</td><td><code>while c do ... end</code>, <code>for int i = a, b, step do ... end</code>, <code>break</code>, <code>continue</code></td></tr>
+  <tr><td>Assign</td><td><code>x = 1</code>, <code>x += 1</code>, <code>x -= 1</code>, <code>x *= 2</code>, <code>x /= 2</code></td></tr>
+  <tr><td>Convert</td><td><code>int(x) unsigned(x) float(x) double(x) tostring(x)</code></td></tr>
+  <tr><td>Method</td><td><code>object:Method(arguments)</code></td></tr>
+  <tr><td>Field</td><td><code>object.name</code></td></tr>
+  <tr><td>Nothing</td><td><code>nil</code>, tested with <code>== nil</code> and <code>~= nil</code></td></tr>
+  <tr><td>Other scripts</td><td><code>include('x')</code>, <code>import('Name') as Alias</code>, <code>export function</code></td></tr>
+  <tr><td>Indices</td><td>Start at 0</td></tr>
+</table>
+
+<h2 id="keywords">Keywords</h2>
+<p>These words are part of the language and cannot be used as the name of a variable, a function or a
+parameter.</p>
+<table>
+  <tr><th>Keyword</th><th>What it is for</th></tr>
+  <tr><td><code>and</code> <code>or</code> <code>not</code></td><td>The logic operators.</td></tr>
+  <tr><td><code>as</code></td><td>Gives the name for an imported script: <code>import('Counter') as Count</code>.</td></tr>
+  <tr><td><code>break</code></td><td>Leaves the loop that it is in.</td></tr>
+  <tr><td><code>continue</code></td><td>Goes on with the next round of the loop that it is in.</td></tr>
+  <tr><td><code>do</code></td><td>Begins the body of a <code>while</code> or a <code>for</code> loop.</td></tr>
+  <tr><td><code>if</code> <code>then</code> <code>elseif</code> <code>else</code></td><td>A condition: <code>if a then ... elseif b then ... else ... end</code>.</td></tr>
+  <tr><td><code>end</code></td><td>Ends a block: a function, a condition or a loop.</td></tr>
+  <tr><td><code>export</code></td><td>Marks a function that other scripts can call: <code>export function Heal(...)</code>.</td></tr>
+  <tr><td><code>false</code> <code>true</code></td><td>The two values of a <code>bool</code>.</td></tr>
+  <tr><td><code>for</code></td><td>A loop that counts: <code>for int i = 0, n do ... end</code>.</td></tr>
+  <tr><td><code>function</code></td><td>Declares a function.</td></tr>
+  <tr><td><code>import</code></td><td>Uses the exported functions of another script: <code>import('Counter')</code>.</td></tr>
+  <tr><td><code>include</code></td><td>Copies the code of another script into this one: <code>include('common')</code>.</td></tr>
+  <tr><td><code>in</code></td><td>Used by the loop over a list of the application: <code>for Type x in list do ... end</code>.</td></tr>
+  <tr><td><code>nil</code></td><td>No object. Compared with <code>==</code> and <code>~=</code>.</td></tr>
+  <tr><td><code>return</code></td><td>Leaves the function, with a value if the function has one.</td></tr>
+  <tr><td><code>while</code></td><td>A loop that goes on while a condition is true.</td></tr>
+</table>
+<p>The names of the types are reserved too:</p>
+<table>
+  <tr><th>Type name</th><th>State</th></tr>
+  <tr><td><code>bool</code> <code>int</code> <code>unsigned</code> <code>float</code> <code>double</code> <code>string</code></td><td>The basic types.</td></tr>
+  <tr><td><code>vec2</code> <code>vec3</code> <code>vec4</code></td><td>The vectors.</td></tr>
+  <tr><td><code>mat2</code> <code>mat3</code> <code>mat4</code></td><td>The matrices.</td></tr>
+</table>
+
+<h2 id="mathref">Math reference</h2>
+<p>The library <code>math</code>. A call is written with the name of the library, <code>math.sin(x)</code>.
+Angles are in radians. A function that works on several types has one name and the right one is picked
+by the types of the arguments: the numbers that are written in the code take the type that is needed.</p>
+
+<h3>Constants</h3>
+<table>
+  <tr><th>Name</th><th>What it is</th></tr>
+  <tr id="math-pi"><td class="sig"><code>math.pi</code></td><td>3.14159&hellip; A number that has no type yet: it becomes a <code>float</code> or a <code>double</code> where it is used.</td></tr>
+</table>
+
+<h3>Numbers</h3>
+<p>These work on <code>float</code> and on <code>double</code>, the result has the type of the arguments. <code>x</code>, <code>y</code>,
+<code>a</code> and <code>b</code> are numbers.</p>
+<table>
+  <tr><th>Function</th><th>What it does</th></tr>
+  <tr id="math-sin"><td class="sig"><code>math.sin(x)</code></td><td>The sine of the angle.</td></tr>
+  <tr id="math-cos"><td class="sig"><code>math.cos(x)</code></td><td>The cosine of the angle.</td></tr>
+  <tr id="math-tan"><td class="sig"><code>math.tan(x)</code></td><td>The tangent of the angle.</td></tr>
+  <tr id="math-asin"><td class="sig"><code>math.asin(x)</code></td><td>The angle that has the sine <code>x</code>. A number outside of -1 &hellip; 1 gives NaN.</td></tr>
+  <tr id="math-acos"><td class="sig"><code>math.acos(x)</code></td><td>The angle that has the cosine <code>x</code>. A number outside of -1 &hellip; 1 gives NaN.</td></tr>
+  <tr id="math-atan2"><td class="sig"><code>math.atan2(y, x)</code></td><td>The angle of the point <code>(x, y)</code> from the x axis, from -pi to pi.</td></tr>
+  <tr id="math-exp"><td class="sig"><code>math.exp(x)</code></td><td>e raised to <code>x</code>.</td></tr>
+  <tr id="math-log"><td class="sig"><code>math.log(x)</code></td><td>The natural logarithm. A negative number gives NaN.</td></tr>
+  <tr id="math-pow"><td class="sig"><code>math.pow(x, y)</code></td><td><code>x</code> raised to <code>y</code>.</td></tr>
+  <tr id="math-sqrt"><td class="sig"><code>math.sqrt(x)</code></td><td>The square root. A negative number gives NaN.</td></tr>
+  <tr id="math-floor"><td class="sig"><code>math.floor(x)</code></td><td>The largest whole number that is not more than <code>x</code>. The result is a float: use <code>int(...)</code> for an integer.</td></tr>
+  <tr id="math-ceil"><td class="sig"><code>math.ceil(x)</code></td><td>The smallest whole number that is not less than <code>x</code>. The result is a float.</td></tr>
+  <tr id="math-round"><td class="sig"><code>math.round(x)</code></td><td>The nearest whole number, half way cases go away from zero (2.5 is 3 and -2.5 is -3). The result is a float.</td></tr>
+  <tr id="math-fmod"><td class="sig"><code>math.fmod(x, y)</code></td><td>The remainder of <code>x / y</code> that has the sign of <code>x</code>. It is the same as <code>x % y</code> for floats.</td></tr>
+  <tr id="math-abs"><td class="sig"><code>math.abs(x)</code></td><td>The value without the sign. Also works on <code>int</code> (the absolute value of -2147483648 is -2147483648, integers wrap around) and on <code>unsigned</code> (the value).</td></tr>
+  <tr id="math-min"><td class="sig"><code>math.min(a, b)</code></td><td>The smaller of two numbers. Also works on <code>int</code> and <code>unsigned</code>. When one of them is NaN the result is <code>a</code>.</td></tr>
+  <tr id="math-max"><td class="sig"><code>math.max(a, b)</code></td><td>The larger of two numbers. Also works on <code>int</code> and <code>unsigned</code>. When one of them is NaN the result is <code>a</code>.</td></tr>
+</table>
+
+<h3>Vectors</h3>
+<p><code>a</code> and <code>b</code> are vectors of the same type, <code>vec2</code>, <code>vec3</code> or <code>vec4</code>.</p>
+<table>
+  <tr><th>Function</th><th>What it does</th></tr>
+  <tr id="math-dot"><td class="sig"><code>math.dot(a, b)</code></td><td>The dot product, a <code>float</code>.</td></tr>
+  <tr id="math-cross"><td class="sig"><code>math.cross(a, b)</code></td><td>The cross product, a <code>vec3</code>. Only for <code>vec3</code>.</td></tr>
+  <tr id="math-length"><td class="sig"><code>math.length(v)</code></td><td>The length of the vector, a <code>float</code>.</td></tr>
+  <tr id="math-normalize"><td class="sig"><code>math.normalize(v)</code></td><td>The vector with the same direction and the length 1. The zero vector gives NaN.</td></tr>
+  <tr id="math-lerp"><td class="sig"><code>math.lerp(a, b, t)</code></td><td>The linear interpolation, <code>a + (b - a) * t</code> where <code>t</code> is a <code>float</code>. It is <code>a</code> when <code>t</code> is 0 and <code>b</code> when <code>t</code> is 1, and <code>t</code> is not limited to 0 &hellip; 1.</td></tr>
+</table>
+
+<h3>Matrices</h3>
+<p><code>m</code> is a <code>mat2</code>, <code>mat3</code> or <code>mat4</code>.</p>
+<table>
+  <tr><th>Function</th><th>What it does</th></tr>
+  <tr id="math-transpose"><td class="sig"><code>math.transpose(m)</code></td><td>The matrix with the rows and the columns swapped.</td></tr>
+  <tr id="math-inverse"><td class="sig"><code>math.inverse(m)</code></td><td>The inverse matrix. A matrix that has no inverse gives infinity and NaN in the result, it is not an error.</td></tr>
+  <tr id="math-determinant"><td class="sig"><code>math.determinant(m)</code></td><td>The determinant, a <code>float</code>.</td></tr>
+</table>
+
+<h3>Making transforms</h3>
+<p>The result is <code>m * transform</code>: a point is moved by the new transform first and by <code>m</code> after that. Start from
+<code>mat4()</code> (the identity) and add what you need. A <code>mat4</code> is a transform of space and takes <code>vec3</code>,
+a <code>mat3</code> is a transform of the plane and takes <code>vec2</code>.</p>
+<table>
+  <tr><th>Function</th><th>What it does</th></tr>
+  <tr id="math-translate"><td class="sig"><code>math.translate(m, v)</code></td><td>Moves by <code>v</code>. A <code>mat4</code> with a <code>vec3</code>, or a <code>mat3</code> with a <code>vec2</code>.</td></tr>
+  <tr id="math-scale"><td class="sig"><code>math.scale(m, v)</code></td><td>Scales by <code>v</code> along the axes. A <code>mat4</code> with a <code>vec3</code>, or a <code>mat3</code> with a <code>vec2</code>.</td></tr>
+  <tr id="math-rotate"><td class="sig"><code>math.rotate(m, angle, axis)</code><br><code>math.rotate(m, angle)</code></td><td>Rotates by the angle. A <code>mat4</code> rotates around the <code>vec3</code> axis (it need not be of the length 1), a <code>mat3</code> rotates the plane and has no axis.</td></tr>
+  <tr id="math-ortho"><td class="sig"><code>math.ortho(left, right, bottom, top)</code><br><code>math.ortho(left, right, bottom, top, near, far)</code></td><td>An orthographic projection, a <code>mat4</code>, that maps the box to the clip space of -1 &hellip; 1. Without <code>near</code> and <code>far</code> they are -1 and 1.</td></tr>
+  <tr id="math-perspective"><td class="sig"><code>math.perspective(fovy, aspect, near, far)</code></td><td>A perspective projection, a <code>mat4</code>. <code>fovy</code> is the vertical field of view and <code>aspect</code> is the width divided by the height. An aspect of zero is an error of the script.</td></tr>
+</table>
+
+<h3>Taking a transform apart</h3>
+<table>
+  <tr><th>Function</th><th>What it does</th></tr>
+  <tr id="math-decompose"><td class="sig"><code>math.decompose(m)</code></td><td>Takes a <code>mat4</code> that is a transform apart. The result is a <code>Decomposition</code> with the fields below. It lives until the call of the script ends: it cannot be kept in a variable of the script.</td></tr>
+</table>
+<table>
+  <tr><th>Field</th><th>Type</th><th>What it is</th></tr>
+  <tr><td><code>translation</code></td><td><code>vec3</code></td><td>The move.</td></tr>
+  <tr><td><code>scaling</code></td><td><code>vec3</code></td><td>The scale along the axes.</td></tr>
+  <tr><td><code>rotation</code></td><td><code>mat3</code></td><td>The rotation as a matrix.</td></tr>
+  <tr><td><code>skew</code></td><td><code>vec3</code></td><td>The skew.</td></tr>
+  <tr><td><code>perspective</code></td><td><code>vec4</code></td><td>The perspective part.</td></tr>
+  <tr><td><code>ok</code></td><td><code>bool</code></td><td>False when the matrix is not a transform. The other fields are then the identity.</td></tr>
+</table>
+
+
+<footer>C4, a small statically typed scripting language.</footer>
+</main>
+</div>
+
+<script>
+// A small highlighter for the code samples.
+(function () {
+  const keywords = new Set(['function','end','if','then','elseif','else','while','for','do','in','return','break',
+    'and','or','not','true','false','nil','include','import','export','as']);
+  const types = new Set(['int','unsigned','float','double','bool','string','vec2','vec3','vec4','mat2','mat3','mat4',
+    'Decomposition','Entity','EntityNode','EntityRef','EntityArgs','Scene','Game']);
+  const re = /(--\[\[[\s\S]*?\]\]|--[^\n]*)|('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")|\b(0x[0-9a-fA-F]+u?|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?u?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b(\s*\()?/g;
+  document.querySelectorAll('pre.c4 code').forEach(function (el) {
+    const text = el.textContent;
+    let out = '', last = 0, m;
+    const esc = function (s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
+    while ((m = re.exec(text)) !== null) {
+      out += esc(text.slice(last, m.index));
+      if (m[1]) out += '<span class="c">' + esc(m[1]) + '</span>';
+      else if (m[2]) out += '<span class="s">' + esc(m[2]) + '</span>';
+      else if (m[3]) out += '<span class="n">' + esc(m[3]) + '</span>';
+      else if (keywords.has(m[4])) out += '<span class="k">' + m[4] + '</span>' + (m[5] ? esc(m[5]) : '');
+      else if (types.has(m[4])) out += '<span class="t">' + m[4] + '</span>' + (m[5] ? esc(m[5]) : '');
+      else if (m[5]) out += '<span class="f">' + m[4] + '</span>' + esc(m[5]);
+      else out += esc(m[0]);
+      last = re.lastIndex;
+    }
+    out += esc(text.slice(last));
+    el.innerHTML = out;
+  });
+})();
+</script>
+</body>
+</html>
