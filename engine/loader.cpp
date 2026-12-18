@@ -607,6 +607,15 @@ public:
             chunk->Read("uri", &uri);
             mObjectIdUriMap[std::move(id)] = std::move(uri);
         }
+        for (unsigned i=0; i<data.GetNumChunks("scripts_c4"); ++i)
+        {
+            std::string id;
+            std::string uri;
+            const auto& chunk = data.GetReadChunk("scripts_c4", i);
+            chunk->Read("id", &id);
+            chunk->Read("uri", &uri);
+            mObjectIdUriMap[std::move(id)] = std::move(uri);
+        }
         for (unsigned i=0; i<data.GetNumChunks("data_files"); ++i)
         {
             std::string id;
@@ -631,7 +640,7 @@ public:
 
         DEBUG("Preloading file buffers.");
         const char* dirs[] = {
-          "audio", "fonts", "lua", "textures", "ui/style", "ui/keymap", "shaders/es2"
+          "audio", "fonts", "lua", "c4", "textures", "ui/style", "ui/keymap", "shaders/es2"
         };
         size_t bytes_loaded = 0;
         for (const auto& dir : dirs)

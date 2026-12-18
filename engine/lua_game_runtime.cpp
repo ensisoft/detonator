@@ -170,6 +170,7 @@ using namespace engine::lua;
 // code turned into "Lua game errors" which is not what we should want to do!!
 
 namespace {
+
 // Call into Lua, i.e. invoke a function in some Lua script.
 // Returns true if the call was executed, or false to indicate that
 // there's no such function to call. Throws an exception on script error.

@@ -1,0 +1,1457 @@
+// Copyright (C) 2020-2026 Sami Väisänen
+// Copyright (C) 2020-2026 Ensisoft http://www.ensisoft.com
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+#include "config.h"
+
+#include "warnpush.h"
+#  include <glm/glm.hpp>
+#include "warnpop.h"
+
+#include <fstream>
+#include <stdexcept>
+#include <string>
+
+#include "base/test_minimal.h"
+#include "base/test_float.h"
+#include "base/utility.h"
+#include "base/color4f.h"
+#include "base/logging.h"
+#include "engine/c4_game_runtime.h"
+#include "engine/classlib.h"
+#include "engine/context.h"
+#include "engine/event.h"
+#include "engine/loader.h"
+#include "game/entity.h"
+#include "game/entity_class.h"
+#include "game/entity_node.h"
+#include "game/entity_node_text_item.h"
+#include "game/scene.h"
+#include "game/scriptvar.h"
+
+// The tests of the C4 runtime and of the game's API for C4 scripts.
+// The scripts are written to files and loaded the way the engine loads them.
+
+class TestData : public engine::EngineData {
+public:
+    explicit TestData(const std::string& file) : mName(file)
+    { mData = base::LoadBinaryFile(file); }
+    const void* GetData() const override
+    { return mData.empty() ? "" : &mData[0]; }
+    std::size_t GetByteSize() const override
+    { return mData.size(); }
+    std::string GetSourceName() const override
+    { return mName; }
+private:
+    const std::string mName;
+    std::vector<char> mData;
+};
+
+// The script file id of a class is the name of the file. A script without
+// an extension is a C4 script.
+class TestLoader : public engine::Loader {
+public:
+    // The URIs of the test are app://file, the file is in the current directory.
+    EngineDataHandle LoadEngineDataUri(const std::string& uri) const override
+    {
+        if (!base::StartsWith(uri, "app://"))
+            return nullptr;
+        return LoadEngineDataFile(uri.substr(6));
+    }
+    EngineDataHandle LoadEngineDataFile(const std::string& filename) const override
+    {
+        std::ifstream in(filename, std::ios::binary);
+        if (!in)
+            return nullptr;
+        return std::make_shared<TestData>(filename);
+    }
+    EngineDataHandle LoadEngineDataId(const std::string& id) const override
+    {
+        if (base::StartsWith(id, "this-file-doesnt-exist"))
+            return nullptr;
+        if (base::EndsWith(id, ".lua") || base::EndsWith(id, ".c4"))
+            return std::make_shared<TestData>(id);
+        return std::make_shared<TestData>(id + ".c4");
+    }
+};
+
+namespace {
+
+std::shared_ptr<game::EntityClass> MakeClass(const std::string& name, const std::string& script)
+{
+    auto klass = std::make_shared<game::EntityClass>();
+    klass->SetName(name);
+    klass->SetC4ScriptId(script);
+    klass->SetFlag(game::EntityClass::Flags::UpdateEntity, true);
+    klass->SetFlag(game::EntityClass::Flags::TickEntity, true);
+    klass->SetFlag(game::EntityClass::Flags::PostUpdate, true);
+
+    game::EntityNodeClass node;
+    node.SetName("body");
+    node.SetTranslation(glm::vec2(1.0f, 2.0f));
+    node.SetSize(glm::vec2(10.0f, 20.0f));
+    klass->LinkChild(nullptr, klass->AddNode(node));
+
+    klass->AddScriptVar(game::ScriptVar("velocity", glm::vec2(1.0f, 2.0f), false));
+    klass->AddScriptVar(game::ScriptVar("position3", glm::vec3(1.0f, 2.0f, 3.0f), false));
+    klass->AddScriptVar(game::ScriptVar("tint", glm::vec4(0.1f, 0.2f, 0.3f, 0.4f), false));
+    klass->AddScriptVar(game::ScriptVar("speed", 4.0f, false));
+    klass->AddScriptVar(game::ScriptVar("count", 0, false));
+    klass->AddScriptVar(game::ScriptVar("enabled", true, false));
+    klass->AddScriptVar(game::ScriptVar("limit", 0.5f, true));
+    klass->AddScriptVar(game::ScriptVar("label", std::string("hello"), false));
+    return klass;
+}
+
+void WriteScript(const std::string& name, const std::string& source)
+{
+    TEST_REQUIRE(base::OverwriteTextFile(name + ".c4", source));
+}
+
+// A scene with the given entities (named a, b, c, ...)
+struct World {
+    explicit World(std::vector<std::shared_ptr<game::EntityClass>> classes)
+    {
+        char name = 'a';
+        for (const auto& klass : classes)
+        {
+            game::EntityPlacement placement;
+            placement.SetName(std::string(1, name++));
+            placement.SetEntity(klass);
+            scene_class.LinkChild(nullptr, scene_class.PlaceEntity(placement));
+        }
+        scene = std::make_unique<game::Scene>(scene_class);
+    }
+    game::Entity* Get(const std::string& name)
+    {
+        auto* entity = scene->FindEntityByInstanceName(name);
+        TEST_REQUIRE(entity);
+        return entity;
+    }
+    game::SceneClass scene_class;
+    std::unique_ptr<game::Scene> scene;
+};
+
+// Returns the error that the runtime throws when it begins to play, or
+// an empty string if it plays.
+std::string PlayError(const std::string& source, const std::string& name = "c4_error_test")
+{
+    WriteScript(name, source);
+    World world({MakeClass("error_entity", name)});
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    try
+    {
+        runtime.BeginPlay(world.scene.get(), nullptr);
+        runtime.Update(0.0, 0.1);
+    }
+    catch (const engine::C4RuntimeError& error)
+    {
+        return error.what();
+    }
+    return "";
+}
+
+bool Contains(const std::string& text, const std::string& part)
+{ return text.find(part) != std::string::npos; }
+
+} // namespace
+
+void unit_test_c4_entity_lifecycle()
+{
+    TEST_CASE(test::Type::Feature)
+
+    WriteScript("c4_lifecycle", R"(
+        function BeginPlay(Entity e, Scene scene, Tilemap map)
+            e.count = 100
+        end
+        function Update(Entity e, double game_time, double dt)
+            e.velocity = e.velocity * (1.0 + float(dt))
+            e.count = e.count + 1
+            if e.enabled then
+                e.speed = e.speed + e.limit
+            end
+            EntityNode node = e:GetNode(0u)
+            node:SetTranslation(e.velocity)
+            node:SetRotation(float(game_time))
+        end
+        function Tick(Entity e, double game_time, double dt)
+            e.count = e.count + 1000
+        end
+        function PostUpdate(Entity e, double game_time)
+            e.speed = e.speed * 2.0
+        end
+        function EndPlay(Entity e, Scene scene, Tilemap map)
+            e.count = -1
+        end
+    )");
+
+    World world({MakeClass("lifecycle", "c4_lifecycle")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    TEST_REQUIRE(entity->GetVar<int>("count") == 100);
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.5, 0.25);
+    TEST_REQUIRE(entity->GetVar<int>("count") == 101);
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(1.0f, 2.0f) * 1.25f);
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 4.5f));
+    TEST_REQUIRE(entity->GetNode(0).GetTranslation() == glm::vec2(1.0f, 2.0f) * 1.25f);
+    TEST_REQUIRE(real::equals(entity->GetNode(0).GetRotation(), 0.5f));
+
+    runtime.Tick(0.5, 0.25);
+    TEST_REQUIRE(entity->GetVar<int>("count") == 1101);
+    runtime.PostUpdate(0.75);
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 9.0f));
+
+    // An entity that is killed is flagged as killed in the next iteration of the
+    // loop. The end of the play is called for it then, before it is deleted.
+    world.scene->KillEntity(entity);
+    runtime.EndLoop();
+    TEST_REQUIRE(entity->GetVar<int>("count") == 1101);
+    world.scene->EndLoop();
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.EndLoop();
+    TEST_REQUIRE(entity->GetVar<int>("count") == -1);
+    world.scene->EndLoop();
+
+    runtime.EndPlay(world.scene.get(), nullptr);
+}
+
+void unit_test_c4_shared_script_state()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The entities of a class share the script, and with it the script's
+    // own variables. The entities of another class have their own.
+    const char* source = R"(
+        int calls = 0
+        function Update(Entity e, double game_time, double dt)
+            calls = calls + 1
+            e.count = calls
+        end
+    )";
+    WriteScript("c4_shared", source);
+    auto class_a = MakeClass("class_a", "c4_shared");
+    auto class_b = MakeClass("class_b", "c4_shared");
+    // entities a, b are the first class and c is of the second
+    World world({class_a, class_a, class_b});
+
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(world.Get("a")->GetVar<int>("count") == 1);
+    TEST_REQUIRE(world.Get("b")->GetVar<int>("count") == 2);
+    TEST_REQUIRE(world.Get("c")->GetVar<int>("count") == 1);
+    runtime.Update(0.1, 0.1);
+    TEST_REQUIRE(world.Get("a")->GetVar<int>("count") == 3);
+    TEST_REQUIRE(world.Get("b")->GetVar<int>("count") == 4);
+    TEST_REQUIRE(world.Get("c")->GetVar<int>("count") == 2);
+
+    // the variables are reset when the play begins again
+    runtime.EndPlay(world.scene.get(), nullptr);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    runtime.Update(0.2, 0.1);
+    TEST_REQUIRE(world.Get("a")->GetVar<int>("count") == 1);
+}
+
+void unit_test_c4_property_types()
+{
+    TEST_CASE(test::Type::Feature)
+
+    WriteScript("c4_props", R"(
+        function Update(Entity e, double game_time, double dt)
+            e.enabled = not e.enabled
+            e.count = e.count * 2 + 1
+            e.speed = e.speed + 0.25
+            e.velocity = vec2(e.velocity.y, e.velocity.x)
+            e.position3 = e.position3 + vec3(1.0, 1.0, 1.0)
+            e.tint = vec4(e.tint.w, e.tint.z, e.tint.y, e.tint.x)
+            -- the read only variable can be read
+            e.speed = e.speed + e.limit
+        end
+    )");
+
+    World world({MakeClass("props", "c4_props")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(entity->GetVar<bool>("enabled") == false);
+    TEST_REQUIRE(entity->GetVar<int>("count") == 1);
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 4.75f));
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(2.0f, 1.0f));
+    TEST_REQUIRE(entity->GetVar<glm::vec3>("position3") == glm::vec3(2.0f, 3.0f, 4.0f));
+    TEST_REQUIRE(entity->GetVar<glm::vec4>("tint") == glm::vec4(0.4f, 0.3f, 0.2f, 0.1f));
+    runtime.Update(0.1, 0.1);
+    TEST_REQUIRE(entity->GetVar<bool>("enabled") == true);
+    TEST_REQUIRE(entity->GetVar<int>("count") == 3);
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(1.0f, 2.0f));
+
+    // the value of the read-only variable comes from the class
+    // and the other variables of the entity are its own.
+    World other({MakeClass("props", "c4_props")});
+    TEST_REQUIRE(other.Get("a")->GetVar<int>("count") == 0);
+}
+
+void unit_test_c4_self_and_other_entities()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // Self is the entity that the script runs for, in any function.
+    // It can be passed on as an Entity but not the other way around.
+    WriteScript("c4_self", R"(
+        function Boost(Self e, float amount)
+            e.speed = e.speed + amount
+        end
+        function CountNodes(Entity other) : unsigned
+            return other:GetNumNodes()
+        end
+        function Update(Entity e, double game_time, double dt)
+            Boost(e, 2.0)
+            e.count = int(CountNodes(e))
+            Entity same = e
+            same:Die()
+        end
+    )");
+    World world({MakeClass("self", "c4_self")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 6.0f));
+    TEST_REQUIRE(entity->GetVar<int>("count") == 1);
+    TEST_REQUIRE(entity->IsDying());
+
+    // the properties of the other entities are not known.
+    const auto error = PlayError(R"(
+        function Look(Entity other) : float
+            return other.speed
+        end
+        function Update(Entity e, double game_time, double dt)
+            e.speed = Look(e)
+        end
+    )");
+    TEST_REQUIRE(Contains(error, "the type 'Entity' has no field 'speed'"));
+    TEST_REQUIRE(Contains(error, "c4_error_test.c4:3:"));
+}
+
+void unit_test_c4_script_errors()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const auto body = [](const std::string& statements) {
+        return "function Update(Entity e, double game_time, double dt)\n" + statements + "\nend\n";
+    };
+
+    // the whole program is fine
+    TEST_REQUIRE(PlayError(body("e.speed = 1.0")) == "");
+    // a script without any callbacks is fine too
+    TEST_REQUIRE(PlayError("int nothing = 1\n") == "");
+
+    struct Case {
+        const char* statements;
+        const char* message;
+    };
+    const Case cases[] = {
+        {"e.limit = 1.0",           "the property 'limit' is read-only"},
+        {"e.count = 1.5",           "the value assigned to 'count' must be int but it is float"},
+        {"e.speed = 1",             "the value assigned to 'speed' must be float but it is int"},
+        {"e.nothing = 1",           "there is no property 'nothing'"},
+        {"float x = e.nothing",     "there is no property 'nothing'"},
+        {"int x = e.speed",         "the value of 'x' must be int but it is float"},
+        {"e.velocity = vec3(1.0, 1.0, 1.0)", "must be vec2 but it is vec3"},
+        {"e.label = 1",             "the value assigned to 'label' must be string but it is int (convert it with tostring(...))"},
+        {"float x = e.label",       "the value of 'x' must be float but it is string"},
+        {"float x = e.speed.y",     "the type 'float' has no field 'y'"},
+        {"e:Nothing()",             "the type 'Entity' has no method 'Nothing'"},
+        {"e:GetNode(1.5)",          "argument 1 of 'Entity.GetNode' must be unsigned but it is float (convert it with unsigned(int(...)))"},
+        {"EntityNode n = e:GetNumNodes()", "the value of 'n' must be EntityNode but it is unsigned"},
+    };
+    for (const auto& c : cases)
+    {
+        const auto error = PlayError(body(c.statements));
+        if (!Contains(error, c.message))
+            std::fprintf(stderr, "'%s': expected '%s' got '%s'\n", c.statements, c.message, error.c_str());
+        TEST_REQUIRE(Contains(error, c.message));
+        TEST_REQUIRE(Contains(error, "c4_error_test.c4:"));
+    }
+
+    // color is not a type of the language, so it is unknown until the host defines it
+    TEST_REQUIRE(Contains(PlayError(body("color c = e.tint")), "unknown type 'color'"));
+
+    // the callbacks have to be declared the way the engine calls them.
+    TEST_REQUIRE(Contains(PlayError("function Update(Entity e, double dt) end"),
+                          "'Update' is called by the engine so it must be declared as Update(Entity, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function Update(float e, double t, double dt) end"),
+                          "must be declared as Update(Entity, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function Update(Entity e, int t, double dt) end"),
+                          "must be declared as Update(Entity, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function Update(Entity e, double t, double dt) : int return 1 end"),
+                          "must be declared as Update(Entity, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function BeginPlay(Entity e, Scene s) end"),
+                          "must be declared as BeginPlay(Entity, Scene, Tilemap)"));
+    TEST_REQUIRE(Contains(PlayError("function PostUpdate(Entity e) end"),
+                          "must be declared as PostUpdate(Entity, double)"));
+    TEST_REQUIRE(PlayError("function BeginPlay(Self e, Scene s, Tilemap m) end") == "");
+
+    // a script file that doesn't exist is not an error that is thrown.
+    {
+        World world({MakeClass("missing", "this-file-doesnt-exist")});
+        TestLoader loader;
+        engine::C4Runtime runtime(nullptr, ".");
+        runtime.SetDataLoader(&loader);
+        runtime.BeginPlay(world.scene.get(), nullptr);
+        runtime.Update(0.0, 0.1);
+    }
+}
+
+void unit_test_c4_other_runtimes_scripts()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The Lua script of a class is not a C4 script. The runtime leaves it alone.
+    TEST_REQUIRE(base::OverwriteTextFile("c4_not_c4.lua", "function Update(entity, t, dt)\n  entity.count = 1\nend\n"));
+    auto lua_class = MakeClass("lua_entity", "");
+    lua_class->SetScriptFileId("c4_not_c4.lua");
+    World world({lua_class});
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(world.Get("a")->GetVar<int>("count") == 0);
+}
+
+void unit_test_c4_include()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The scripts that are included are looked up from the script path.
+    // A script with a syntax error says in which file the error is.
+    WriteScript("c4_common_test", "float Twice(float x) : float return x * 2.0 end\n");
+    {
+        const auto error = PlayError("include('c4_common_test')\nfunction Update(Entity e, double t, double dt) end");
+        TEST_REQUIRE(Contains(error, "c4_common_test:1:"));
+    }
+    // a script that doesn't exist
+    {
+        const auto error = PlayError("include('c4_does_not_exist')\nfunction Update(Entity e, double t, double dt) end");
+        TEST_REQUIRE(Contains(error, "cannot load the script 'c4_does_not_exist'"));
+    }
+    WriteScript("c4_common_test", "function Twice(float x) : float return x * 2.0 end\nfloat bonus = 1.5\n");
+    WriteScript("c4_include", R"(
+        include('c4_common_test')
+        function Update(Entity e, double game_time, double dt)
+            e.speed = Twice(e.speed) + bonus
+        end
+    )");
+    World world({MakeClass("include", "c4_include")});
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(real::equals(world.Get("a")->GetVar<float>("speed"), 9.5f));
+
+    // an include can be a URI that the data loader resolves (with or without the extension)
+    WriteScript("c4_include_uri", R"(
+        include('app://c4_common_test')
+        function Update(Entity e, double game_time, double dt)
+            e.speed = Twice(e.speed) + bonus
+        end
+    )");
+    {
+        World uri_world({MakeClass("include_uri", "c4_include_uri")});
+        engine::C4Runtime uri_runtime(nullptr, ".");
+        uri_runtime.SetDataLoader(&loader);
+        uri_runtime.BeginPlay(uri_world.scene.get(), nullptr);
+        uri_runtime.Update(0.0, 0.1);
+        TEST_REQUIRE(real::equals(uri_world.Get("a")->GetVar<float>("speed"), 9.5f));
+    }
+    {
+        const auto error = PlayError("include('app://c4_does_not_exist.c4')\nfunction Update(Entity e, double t, double dt) end");
+        TEST_REQUIRE(Contains(error, "cannot load the script 'app://c4_does_not_exist.c4'"));
+    }
+
+    // an error in the included script says where it is.
+    TEST_REQUIRE(base::OverwriteTextFile("c4_common_broken.c4", "function Bad() : int\n  return 1.5\nend\n"));
+    const auto error = PlayError("include('c4_common_broken')\nfunction Update(Entity e, double t, double dt) end");
+    TEST_REQUIRE(Contains(error, "c4_common_broken:2:10:"));
+    TEST_REQUIRE(Contains(error, "the returned value must be int"));
+}
+
+void unit_test_c4_nodes()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // the methods of the nodes
+    WriteScript("c4_nodes", R"(
+        function BeginPlay(Entity e, Scene scene, Tilemap map)
+            EntityNode node = e:GetNode(0u)
+            vec2 pos = node:GetTranslation()
+            node:SetTranslation(pos + vec2(10.0, 20.0))
+            node:SetScale(vec2(2.0, 3.0))
+            node:SetSize(node:GetSize() * 2.0)
+            node:SetRotation(node:GetRotation() + 1.5)
+            e.velocity = node:GetScale()
+            e.count = int(e:GetNumNodes())
+            if e:IsDying() or e:HasBeenKilled() then e.count = 99 end
+        end
+    )");
+    World world({MakeClass("nodes", "c4_nodes")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    const auto& node = entity->GetNode(0);
+    TEST_REQUIRE(node.GetTranslation() == glm::vec2(11.0f, 22.0f));
+    TEST_REQUIRE(node.GetScale() == glm::vec2(2.0f, 3.0f));
+    TEST_REQUIRE(node.GetSize() == glm::vec2(20.0f, 40.0f));
+    TEST_REQUIRE(real::equals(node.GetRotation(), 1.5f));
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(2.0f, 3.0f));
+    TEST_REQUIRE(entity->GetVar<int>("count") == 1);
+}
+
+void unit_test_c4_text_item()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // node 0 has no text item (nil), node 1 has.
+    WriteScript("c4_text_item", R"(
+        function BeginPlay(Entity e, Scene scene, Tilemap map)
+            EntityNode body = e:GetNode(0u)
+            EntityNode label = e:GetNode(1u)
+            if body:HasTextItem() or body:GetTextItem() ~= nil then e.enabled = false end
+            if label:HasTextItem() then
+                TextItem text = label:GetTextItem()
+                e.label = text:GetText()
+                text:SetText('score ' .. tostring(42))
+                e.speed = text:GetLineHeight()
+                e.count = int(text:GetFontSize())
+            end
+        end
+    )");
+    auto klass = MakeClass("text_item", "c4_text_item");
+    game::TextItemClass text_class;
+    text_class.SetText("hello text");
+    text_class.SetFontSize(24);
+    text_class.SetLineHeight(1.5f);
+    game::EntityNodeClass label_node;
+    label_node.SetName("label");
+    label_node.SetTextItem(text_class);
+    klass->LinkChild(nullptr, klass->AddNode(label_node));
+
+    World world({klass});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    // the node without a text item gives nil
+    TEST_REQUIRE(entity->GetVar<bool>("enabled"));
+    TEST_REQUIRE(entity->GetVar<std::string>("label") == "hello text");
+    TEST_REQUIRE(entity->GetVar<int>("count") == 24);
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 1.5f));
+    TEST_REQUIRE(entity->GetNode(1).GetTextItem()->GetText() == "score 42");
+}
+
+void unit_test_c4_structs()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // A struct is a value of the script. It can carry the properties of the entity (and the vectors
+    // and the numbers that come from the nodes) around the script's functions.
+    WriteScript("c4_structs", R"(
+        struct Motion
+            vec2 velocity
+            float speed = 2.0
+            int steps
+        end
+        Motion total
+
+        function Advance(Motion m, float dt) : Motion
+            m.velocity.x += m.speed * dt
+            m.steps += 1
+            return m
+        end
+        function Update(Entity e, double game_time, double dt)
+            Motion m = { velocity = e.velocity }
+            m = Advance(m, float(dt) * 10.0)
+            e.velocity = m.velocity
+            e.count = m.steps
+            total.steps += m.steps
+            total.speed = m.speed
+            EntityNode node = e:GetNode(0u)
+            node:SetTranslation(m.velocity)
+            e.speed = total.speed + float(total.steps)
+        end
+    )");
+    World world({MakeClass("struct_entity", "c4_structs")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    runtime.Update(0.0, 0.1);
+    // velocity (1, 2) + 2.0 * 1.0 on x
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(3.0f, 2.0f));
+    TEST_REQUIRE(entity->GetVar<int>("count") == 1);
+    TEST_REQUIRE(entity->GetNode(0).GetTranslation() == glm::vec2(3.0f, 2.0f));
+    // the variable of the script keeps its fields from one call to the next
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 3.0f));
+    runtime.Update(0.1, 0.1);
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(5.0f, 2.0f));
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 4.0f));
+}
+
+void unit_test_c4_vehicle_example()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The racing game flavoured example script, with the script that it includes,
+    // against the same thing in C++.
+    auto klass = std::make_shared<game::EntityClass>();
+    klass->SetName("car");
+    klass->SetC4ScriptId(std::string(SCRIPT_EXAMPLES_DIR) + "/vehicle");
+    klass->SetFlag(game::EntityClass::Flags::UpdateEntity, true);
+    klass->AddScriptVar(game::ScriptVar("heading",  0.5f, false));
+    klass->AddScriptVar(game::ScriptVar("velocity", glm::vec2(10.0f, 0.0f), false));
+    klass->AddScriptVar(game::ScriptVar("position", glm::vec2(0.0f, 0.0f), false));
+    klass->AddScriptVar(game::ScriptVar("throttle", 0.0f, false));
+    klass->AddScriptVar(game::ScriptVar("brake",    0.0f, false));
+    klass->AddScriptVar(game::ScriptVar("steering", 0.0f, false));
+
+    World world({klass});
+    auto* car = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, SCRIPT_EXAMPLES_DIR);
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    // the same in C++
+    float heading = 0.5f;
+    glm::vec2 velocity(10.0f, 0.0f);
+    glm::vec2 position(0.0f, 0.0f);
+
+    const float dt = 1.0f / 60.0f;
+    for (int frame=0; frame<600; ++frame)
+    {
+        const float throttle = frame < 300 ? 1.0f : 0.0f;
+        const float brake    = frame >= 400 ? 0.5f : 0.0f;
+        const float steering = std::sin(static_cast<float>(frame) * 0.05f) * 1.5f;
+        car->SetVar("throttle", throttle);
+        car->SetVar("brake", brake);
+        car->SetVar("steering", steering);
+        runtime.Update(frame * dt, dt);
+
+        const glm::vec2 forward(std::cos(heading), std::sin(heading));
+        const glm::vec2 right(forward.y, -forward.x);
+        velocity = velocity - right * glm::dot(velocity, right) * 0.9f;
+        if (throttle > 0.0f)
+            velocity = velocity + forward * (throttle * 40.0f * dt);
+        else if (brake > 0.0f)
+            velocity = velocity - forward * (brake * 60.0f * dt);
+        const float speed = glm::length(velocity);
+        if (speed > 80.0f)
+            velocity = velocity * (80.0f / speed);
+        velocity = velocity * (1.0f - 0.35f * dt);
+        position = position + velocity * dt;
+        heading  = heading + std::fmax(-1.0f, std::fmin(1.0f, steering)) * 2.0f * dt;
+
+        const auto near = [](float a, float b) { return std::fabs(a - b) <= 1e-4f * std::fmax(1.0f, std::fabs(b)); };
+        const auto v = car->GetVar<glm::vec2>("velocity");
+        const auto p = car->GetVar<glm::vec2>("position");
+        if (!near(v.x, velocity.x) || !near(v.y, velocity.y) || !near(p.x, position.x) || !near(p.y, position.y) ||
+            !near(car->GetVar<float>("heading"), heading))
+        {
+            std::fprintf(stderr, "frame %d: velocity (%g, %g) vs (%g, %g) position (%g, %g) vs (%g, %g)\n", frame,
+                         v.x, v.y, velocity.x, velocity.y, p.x, p.y, position.x, position.y);
+        }
+        TEST_REQUIRE(near(v.x, velocity.x) && near(v.y, velocity.y));
+        TEST_REQUIRE(near(p.x, position.x) && near(p.y, position.y));
+        TEST_REQUIRE(near(car->GetVar<float>("heading"), heading));
+    }
+    // it did move
+    TEST_REQUIRE(glm::length(position) > 100.0f);
+}
+
+void unit_test_c4_entity_ref()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // An EntityRef is how a script remembers an entity. The entity can be killed
+    // and deleted at any time. The runtime clears the references in EndLoop, before
+    // the scene deletes the killed entities, so the script sees nil and not
+    // a dangling pointer.
+    WriteScript("c4_entity_ref", R"(
+        EntityRef remembered
+        function Update(Entity e, double game_time, double dt)
+            Entity other = remembered:Get()
+            if other == nil then
+                e.count = -1
+            elseif other == e then
+                e.count = 2
+            else
+                e.count = 10 + int(other:GetName():len())
+            end
+            if e:GetName() == 'a' then
+                remembered = EntityRef(e)
+            end
+        end
+    )");
+
+    // both entities are of the same class so they share the script and its variables
+    const auto klass = MakeClass("ref_entity", "c4_entity_ref");
+    World world({klass, klass});
+    auto* a = world.Get("a");
+    auto* b = world.Get("b");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.0, 0.1);
+    // 'a' runs first when nothing has been remembered yet, then 'b' sees 'a'
+    TEST_REQUIRE(a->GetVar<int>("count") == -1);
+    TEST_REQUIRE(b->GetVar<int>("count") == 11);
+    runtime.Update(0.1, 0.1);
+    // 'a' remembered itself, 'b' sees 'a' (the name has one letter)
+    TEST_REQUIRE(a->GetVar<int>("count") == 2);
+    TEST_REQUIRE(b->GetVar<int>("count") == 11);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+
+    // The entity is killed. The kill flag is on in the next iteration of the loop.
+    // The entity is still there then and the reference works. The reference is
+    // cleared at the end of that iteration, before the scene deletes the entity.
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    world.scene->KillEntity(a);
+    runtime.Update(0.2, 0.1);
+    TEST_REQUIRE(b->GetVar<int>("count") == 11);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.3, 0.1);
+    TEST_REQUIRE(b->GetVar<int>("count") == 11);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    TEST_REQUIRE(world.scene->FindEntityByInstanceName("a") == nullptr);
+    runtime.Update(0.4, 0.1);
+    // the entity is gone and the script sees nil
+    TEST_REQUIRE(b->GetVar<int>("count") == -1);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+
+    runtime.EndPlay(world.scene.get(), nullptr);
+}
+
+// The class library of the test. Only the entity classes that the test gives are found.
+class TestContext : public engine::ClassLibrary {
+public:
+    explicit TestContext(game::Scene*) {}
+    void AddClass(std::shared_ptr<const game::EntityClass> klass)
+    { mClasses.push_back(klass); }
+
+    // ClassLibrary
+    ClassHandle<const audio::GraphClass> FindAudioGraphClassById(const std::string&) const override { return nullptr; }
+    ClassHandle<const audio::GraphClass> FindAudioGraphClassByName(const std::string&) const override { return nullptr; }
+    ClassHandle<const uik::Window> FindUIByName(const std::string&) const override { return nullptr; }
+    ClassHandle<const uik::Window> FindUIById(const std::string&) const override { return nullptr; }
+    ClassHandle<const gfx::MaterialClass> FindMaterialClassByName(const std::string&) const override { return nullptr; }
+    ClassHandle<const gfx::MaterialClass> FindMaterialClassById(const std::string&) const override { return nullptr; }
+    ClassHandle<const gfx::DrawableClass> FindDrawableClassById(const std::string&) const override { return nullptr; }
+    ClassHandle<const game::EntityClass> FindEntityClassByName(const std::string& name) const override
+    {
+        for (const auto& klass : mClasses)
+            if (klass->GetName() == name)
+                return klass;
+        return nullptr;
+    }
+    ClassHandle<const game::EntityClass> FindEntityClassById(const std::string&) const override { return nullptr; }
+    ClassHandle<const game::SceneClass> FindSceneClassByName(const std::string&) const override { return nullptr; }
+    ClassHandle<const game::SceneClass> FindSceneClassById(const std::string&) const override { return nullptr; }
+    ClassHandle<const game::TilemapClass> FindTilemapClassById(const std::string&) const override { return nullptr; }
+
+private:
+    std::vector<std::shared_ptr<const game::EntityClass>> mClasses;
+};
+
+void unit_test_c4_game_object()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // Scene, Tilemap and Game are objects that every script has by their names.
+    // The script makes the arguments of a new entity and the event, the game
+    // copies what it needs from them.
+    WriteScript("c4_game_object", R"(
+        function Update(Entity e, double game_time, double dt)
+            EntityArgs args = EntityArgs()
+            args.name = 'spawned ' .. e:GetName()
+            args.position = vec2(3.0, 4.0)
+            args.scale = vec2(2.0, 2.0)
+            args.rotation = 0.5
+            args.render_layer = 2
+            args.async_spawn = false
+            args:SetVarInt('count', 5)
+            args:SetVarString('label', 'made by a script')
+            Entity spawned = Scene:SpawnEntity(args, 'spawn_target')
+            if spawned == nil then
+                e.count = -1
+            else
+                e.count = 1
+            end
+            Entity missing = Scene:SpawnEntity(args, 'no_such_class')
+            if missing == nil then e.speed = 7.0 end
+
+            GameEvent ev = GameEvent()
+            ev.from = 'tester'
+            ev.to = 'game'
+            ev.message = 'dead'
+            ev:SetInt('value', 42)
+            ev:SetFloat('ratio', 0.5)
+            ev:SetString('who', e:GetName())
+            ev:SetBool('flag', true)
+            ev:SetVec2('where', vec2(1.0, 2.0))
+            Game:PostEvent(ev)
+            Game:DebugPrint('hello ' .. ev.message .. ' ' .. ev.from)
+        end
+        function BeginPlay(Entity e, Scene scene, Tilemap map)
+            if scene == Scene and Game ~= nil then e.label = 'globals ok' end
+            if Tilemap == map then e.speed = 1.0 end
+        end
+    )");
+
+    const auto target = MakeClass("spawn_target", "");
+    World world({MakeClass("spawner", "c4_game_object")});
+    TestContext context(world.scene.get());
+    context.AddClass(target);
+
+    auto* a = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(&context, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    // the globals are the scene and the map that the runtime was given
+    TEST_REQUIRE(a->GetVar<std::string>("label") == "globals ok");
+    TEST_REQUIRE(real::equals(a->GetVar<float>("speed"), 1.0f));
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(a->GetVar<int>("count") == 1);
+    TEST_REQUIRE(real::equals(a->GetVar<float>("speed"), 7.0f));
+
+    // the new entity is in the scene when the next iteration of the loop begins
+    TEST_REQUIRE(world.scene->FindEntityByInstanceName("spawned a") == nullptr);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    auto* spawned = world.scene->FindEntityByInstanceName("spawned a");
+    TEST_REQUIRE(spawned);
+    TEST_REQUIRE(spawned->GetClassName() == "spawn_target");
+    TEST_REQUIRE(spawned->GetRenderLayer() == 2);
+    TEST_REQUIRE(spawned->GetVar<int>("count") == 5);
+    TEST_REQUIRE(spawned->GetVar<std::string>("label") == "made by a script");
+
+    // the script's requests to the engine are the actions
+    std::vector<engine::GameEvent> events;
+    std::vector<std::string> prints;
+    const auto drain = [&]() {
+        engine::Action action;
+        while (runtime.GetNextAction(&action))
+        {
+            if (const auto* ptr = std::get_if<engine::PostEventAction>(&action))
+                events.push_back(ptr->event);
+            else if (const auto* ptr = std::get_if<engine::DebugPrintAction>(&action))
+                prints.push_back(ptr->message);
+            else TEST_REQUIRE(!"unexpected action");
+        }
+    };
+    drain();
+    TEST_REQUIRE(events.size() == 1);
+    const auto& ev = events[0];
+    TEST_REQUIRE(std::get<std::string>(ev.from) == "tester");
+    TEST_REQUIRE(std::get<std::string>(ev.to) == "game");
+    TEST_REQUIRE(ev.message == "dead");
+    TEST_REQUIRE(std::get<int>(ev.values.at("value")) == 42);
+    TEST_REQUIRE(real::equals(std::get<float>(ev.values.at("ratio")), 0.5f));
+    TEST_REQUIRE(std::get<std::string>(ev.values.at("who")) == "a");
+    TEST_REQUIRE(std::get<bool>(ev.values.at("flag")));
+    TEST_REQUIRE(std::get<glm::vec2>(ev.values.at("where")) == glm::vec2(1.0f, 2.0f));
+    TEST_REQUIRE(prints.size() == 1);
+    TEST_REQUIRE(prints[0] == "hello dead tester");
+
+    // the objects of the script's call are gone but the event is a copy.
+    runtime.Update(0.1, 0.1);
+    drain();
+    TEST_REQUIRE(events.size() == 2);
+    TEST_REQUIRE(std::get<std::string>(events[0].from) == "tester");
+    TEST_REQUIRE(std::get<int>(events[0].values.at("value")) == 42);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+
+    runtime.EndPlay(world.scene.get(), nullptr);
+}
+
+void unit_test_c4_object_literals()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The arguments of a new entity and the events are made with { name = value, ... }. The
+    // type is the one that the parameter has, or it is written before the brace.
+    WriteScript("c4_object_literals", R"(
+        function Update(Entity e, double game_time, double dt)
+            Entity spawned = Scene:SpawnEntity({
+                name = 'spawned ' .. e:GetName(),
+                position = vec2(3.0, 4.0),
+                scale = vec2(2.0, 2.0),
+                rotation = 0.5,
+                render_layer = 2,
+                async_spawn = false,
+            }, 'spawn_target')
+            if spawned == nil then
+                e.count = -1
+            else
+                e.count = 1
+            end
+
+            EntityArgs args = EntityArgs{ name = 'second' }
+            args:SetVarInt('count', 5)
+            Entity second = Scene:SpawnEntity(args, 'spawn_target')
+
+            GameEvent ev = { from = 'tester', to = 'game', message = 'dead' }
+            ev:SetInt('value', 42)
+            Game:PostEvent(ev)
+            Game:PostEvent(GameEvent{ from = 'inline', message = 'hello' })
+        end
+    )");
+
+    const auto target = MakeClass("spawn_target", "");
+    World world({MakeClass("literal_spawner", "c4_object_literals")});
+    TestContext context(world.scene.get());
+    context.AddClass(target);
+
+    auto* a = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(&context, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(a->GetVar<int>("count") == 1);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+
+    auto* spawned = world.scene->FindEntityByInstanceName("spawned a");
+    TEST_REQUIRE(spawned);
+    TEST_REQUIRE(spawned->GetClassName() == "spawn_target");
+    TEST_REQUIRE(spawned->GetRenderLayer() == 2);
+    auto* second = world.scene->FindEntityByInstanceName("second");
+    TEST_REQUIRE(second);
+    TEST_REQUIRE(second->GetVar<int>("count") == 5);
+
+    // the events
+    std::vector<engine::GameEvent> events;
+    engine::Action action;
+    while (runtime.GetNextAction(&action))
+    {
+        if (const auto* ptr = std::get_if<engine::PostEventAction>(&action))
+            events.push_back(ptr->event);
+    }
+    TEST_REQUIRE(events.size() == 2);
+    TEST_REQUIRE(std::get<std::string>(events[0].from) == "tester");
+    TEST_REQUIRE(std::get<std::string>(events[0].to) == "game");
+    TEST_REQUIRE(events[0].message == "dead");
+    TEST_REQUIRE(std::get<int>(events[0].values.at("value")) == 42);
+    TEST_REQUIRE(std::get<std::string>(events[1].from) == "inline");
+    TEST_REQUIRE(events[1].message == "hello");
+
+    runtime.EndLoop();
+    world.scene->EndLoop();
+    runtime.EndPlay(world.scene.get(), nullptr);
+
+    // a field that the class doesn't have is an error of the script that tells which ones there are
+    const auto error = PlayError("function Update(Entity e, double t, double dt)\n"
+                                 "  Entity x = Scene:SpawnEntity({ nmae = 'x' }, 'any')\nend", "c4_literal_typo");
+    TEST_REQUIRE(Contains(error, "the type 'EntityArgs' has no field 'nmae' (the fields are: name, position, scale, rotation, delay, "
+                                 "render_layer, async_spawn, enable_logging)"));
+}
+
+void unit_test_c4_game_actions()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // What the game asks of the engine are actions in a queue, in the order that
+    // the script made them.
+    WriteScript("c4_game_actions", R"(
+        function Update(Entity e, double game_time, double dt)
+            Game:Suspend()
+            Game:Resume()
+            Game:Delay(1.5)
+            Game:Quit(3)
+            Game:EnableEffect('bloom', true)
+            Game:ShowDeveloperUI(true)
+            Game:GrabMouse(true)
+            Game:BlockKeyboard(true)
+            Game:SetFullScreen(true)
+            Game:DebugPause(true)
+            Game:EnableTracing(true)
+            Game:EndPlay()
+            Scene played = Game:Play('no_such_scene')
+            if played == nil then e.count = 1 end
+        end
+    )");
+    World world({MakeClass("actions_entity", "c4_game_actions")});
+    TestContext context(world.scene.get());
+    auto* a = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(&context, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    // nothing has been asked yet
+    engine::Action action;
+    TEST_REQUIRE(!runtime.GetNextAction(&action));
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(a->GetVar<int>("count") == 1);
+
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::holds_alternative<engine::SuspendAction>(action));
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::holds_alternative<engine::ResumeAction>(action));
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(real::equals(std::get<engine::DelayAction>(action).seconds, 1.5f));
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::QuitAction>(action).exit_code == 3);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::EnableEffectAction>(action).name == "bloom");
+    TEST_REQUIRE(std::get<engine::EnableEffectAction>(action).value);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::ShowDeveloperUIAction>(action).show);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::GrabMouseAction>(action).grab);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::BlockKeyboardAction>(action).block);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::RequestFullScreenAction>(action).full_screen);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::DebugPauseAction>(action).pause);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::get<engine::EnableTracing>(action).enabled);
+    TEST_REQUIRE(runtime.GetNextAction(&action));
+    TEST_REQUIRE(std::holds_alternative<engine::EndPlayAction>(action));
+    // Play of a scene that doesn't exist is not an action
+    TEST_REQUIRE(!runtime.GetNextAction(&action));
+
+    runtime.EndLoop();
+    world.scene->EndLoop();
+    runtime.EndPlay(world.scene.get(), nullptr);
+}
+
+void unit_test_c4_entity_list()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The scene's functions give the script lists of entities, that the script
+    // goes through with a for loop.
+    WriteScript("c4_entity_list", R"(
+        function Update(Entity e, double game_time, double dt)
+            int same = 0
+            for Entity other in Scene:ListEntitiesByClassName('list_entity') do
+                if other == e then same = same + 1 end
+            end
+            int none = 0
+            for Entity other in Scene:ListEntitiesByClassName('no_such_class') do
+                none = none + 1
+            end
+            int total = 0
+            for Entity other in Scene:ListEntitiesByClassName('list_entity') do
+                total = total + 1
+                if other:GetName() == 'b' then break end
+            end
+            e.count = same * 100 + none * 10 + total
+            Entity found = Scene:FindEntityByInstanceName('c')
+            if found == nil then e.speed = 1.0 else e.speed = float(Scene:GetNumEntities()) end
+            Entity first = Scene:GetEntity(0u)
+            e.label = first:GetName()
+        end
+    )");
+
+    const auto klass = MakeClass("list_entity", "c4_entity_list");
+    World world({klass, klass, klass});
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.0, 0.1);
+    // every entity finds itself once in the list, there are no entities
+    // of the other class, and the loop stops at 'b' (a and b are counted).
+    for (const auto* name : {"a", "b", "c"})
+    {
+        auto* entity = world.Get(name);
+        TEST_REQUIRE(entity->GetVar<int>("count") == 100 + 0 + 2);
+        TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 3.0f));
+        TEST_REQUIRE(entity->GetVar<std::string>("label") == "a");
+    }
+    runtime.EndLoop();
+    world.scene->EndLoop();
+    runtime.EndPlay(world.scene.get(), nullptr);
+}
+
+void unit_test_c4_import_export()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The script of an entity class calls the exported functions of the script of
+    // another entity class. The two classes here import each other. Every class
+    // has one script instance, so the exporting script's variables are shared
+    // by all of its callers.
+    WriteScript("c4_exporter", R"(
+        import('importer_class') as Imp
+        int total = 0
+        export function Add(Entity e, int amount) : int
+            total = total + amount
+            return total
+        end
+        export function Describe(Entity e) : string return 'seen by the exporter: ' .. e:GetName() end
+        export function Total() : int return total end
+        export function Pong(int n) : int return n + 1 end
+        function Update(Entity e, double game_time, double dt)
+            e.count = total
+        end
+    )");
+    WriteScript("c4_importer", R"(
+        import('exporter_class') as Ex
+        export function Ping(int n) : int return n * 2 end
+        function Update(Entity e, double game_time, double dt)
+            e.count = Ex.Add(e, 5)
+            e.label = Ex.Describe(e)
+            e.speed = float(Ex.Total()) + float(Ex.Pong(1))
+        end
+    )");
+
+    const auto exporter = MakeClass("exporter_class", "c4_exporter");
+    const auto importer = MakeClass("importer_class", "c4_importer");
+    World world({importer, exporter});
+    TestContext context(world.scene.get());
+    context.AddClass(importer);
+    context.AddClass(exporter);
+    auto* a = world.Get("a");
+    auto* b = world.Get("b");
+    TestLoader loader;
+    engine::C4Runtime runtime(&context, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+    runtime.Update(0.0, 0.1);
+    // 'a' runs the importer: it adds to the exporter's total. 'b' runs the exporter's
+    // own Update and reads the same variable.
+    TEST_REQUIRE(a->GetVar<int>("count") == 5);
+    TEST_REQUIRE(a->GetVar<std::string>("label") == "seen by the exporter: a");
+    TEST_REQUIRE(real::equals(a->GetVar<float>("speed"), 5.0f + 2.0f));
+    TEST_REQUIRE(b->GetVar<int>("count") == 5);
+    runtime.Update(0.1, 0.1);
+    TEST_REQUIRE(a->GetVar<int>("count") == 10);
+    TEST_REQUIRE(b->GetVar<int>("count") == 10);
+    runtime.EndLoop();
+    world.scene->EndLoop();
+    runtime.EndPlay(world.scene.get(), nullptr);
+
+    // the problems are errors of the script, shown by the editor
+    const auto play_error = [&](const std::string& name, const std::string& source, bool with_classes) {
+        WriteScript(name, source);
+        const auto klass = MakeClass(name + "_class", name);
+        const auto plain = std::make_shared<game::EntityClass>();
+        plain->SetName("no_script_class");
+        World world({klass});
+        TestContext context(world.scene.get());
+        context.AddClass(klass);
+        context.AddClass(plain);
+        TestLoader loader;
+        engine::C4Runtime runtime(with_classes ? &context : nullptr, ".");
+        runtime.SetDataLoader(&loader);
+        try
+        {
+            runtime.BeginPlay(world.scene.get(), nullptr);
+        }
+        catch (const engine::C4RuntimeError& error)
+        {
+            return std::string(error.what());
+        }
+        return std::string();
+    };
+    TEST_REQUIRE(Contains(play_error("c4_imp1", "import('nothing')", true), "cannot load the script of 'nothing' to import it"));
+    TEST_REQUIRE(Contains(play_error("c4_imp2", "import('no_script_class')", true), "cannot load the script of 'no_script_class' to import it"));
+    TEST_REQUIRE(Contains(play_error("c4_imp3", "export function Update(Entity e, double t, double dt) end", true),
+                          "'Update' is called by the engine and cannot be exported"));
+    TEST_REQUIRE(Contains(play_error("c4_imp4", "export function F(Self s) end", true), "an exported function cannot use Self, use Entity"));
+    TEST_REQUIRE(Contains(play_error("c4_imp4b", "export function F(Entity e) : Self return e end", true),
+                          "an exported function cannot use Self, use Entity"));
+    TEST_REQUIRE(Contains(play_error("c4_imp5", "export function F() : EntityArgs return EntityArgs() end", true),
+                          "an exported function cannot return a EntityArgs"));
+    // without a class library no other script can be found
+    TEST_REQUIRE(Contains(play_error("c4_imp6", "import('c4_imp6_class')", false), "cannot load the script of 'c4_imp6_class' to import it"));
+}
+
+// Collects what is logged.
+class CaptureLogger : public base::Logger {
+public:
+    void Write(base::LogEvent type, const char*, int, const char* msg, double) override
+    { if (type == base::LogEvent::Error) errors.push_back(msg); }
+    void Write(base::LogEvent type, const char* msg) override
+    { if (type == base::LogEvent::Error) errors.push_back(msg); }
+    void Flush() override {}
+    base::bitflag<WriteType> GetWriteMask() const override
+    {
+        base::bitflag<WriteType> writes;
+        writes.set(WriteType::WriteRaw);
+        return writes;
+    }
+    std::vector<std::string> errors;
+};
+
+void unit_test_c4_script_errors_propagate_to_the_top()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The scripts are content and they are wrong sometimes. A mistake in a script
+    // (a node index that is out of range, a nil object) is not an engine bug so
+    // the engine does not assert. The script halts and the error, with the script
+    // call stack, propagates as an exception to the top level (the editor's play
+    // window or the main app) where it is shown to the game programmer.
+    // Same as the native application hitting a SIGSEGV and being killed.
+    WriteScript("c4_failing", R"(
+        function BeginPlay(Entity e, Scene scene, Tilemap map)
+            e.label = 'began'
+        end
+        function Update(Entity e, double game_time, double dt)
+            e.count = e.count + 1
+            if e:GetName() == 'a' then
+                EntityNode node = e:GetNode(7u)
+                e.speed = 99.0
+            end
+            e.label = 'ran'
+        end
+        function Tick(Entity e, double game_time, double dt)
+            Entity nothing = nil
+            e.count = int(nothing:GetNumNodes())
+        end
+    )");
+
+    const auto klass = MakeClass("failing", "c4_failing");
+    World world({klass, klass});
+    auto* a = world.Get("a");
+    auto* b = world.Get("b");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+
+    CaptureLogger log;
+    base::SetGlobalLog(&log);
+
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    world.scene->BeginLoop();
+    runtime.BeginLoop();
+
+    std::string error;
+    try
+    {
+        runtime.Update(0.1, 0.1);
+    }
+    catch (const engine::C4RuntimeError& e)
+    {
+        error = e.what();
+    }
+    // the exception carries what happened and the script call stack
+    TEST_REQUIRE(Contains(error, "the node index 7 is out of range, the entity 'a' has 1 nodes"));
+    TEST_REQUIRE(Contains(error, "Script call stack:"));
+    TEST_REQUIRE(Contains(error, "at Update (c4_failing.c4:"));
+    // what the script did before the error stays, what it would have done after doesn't happen
+    TEST_REQUIRE(a->GetVar<int>("count") == 1);
+    TEST_REQUIRE(real::equals(a->GetVar<float>("speed"), 4.0f));
+    TEST_REQUIRE(a->GetVar<std::string>("label") == "began");
+    // the failure was also logged
+    TEST_REQUIRE(log.errors.size() == 2);
+    TEST_REQUIRE(Contains(log.errors[1], "at Update (c4_failing.c4:"));
+
+    // a nil object in a callback is the same
+    error.clear();
+    try
+    {
+        runtime.Tick(0.1, 0.1);
+    }
+    catch (const engine::C4RuntimeError& e)
+    {
+        error = e.what();
+    }
+    TEST_REQUIRE(Contains(error, "the object is nil"));
+    TEST_REQUIRE(Contains(error, "at Tick (c4_failing.c4:"));
+    (void)b;
+    base::SetGlobalLog(nullptr);
+
+    // a mistake in the initial values of the variables is an error when the script is
+    // loaded, with the position in the script
+    const auto init_error = PlayError("int one = 1\nint bad = 1 / zero()\nfunction zero() : int return 0 end\n"
+                                 "function Update(Entity e, double game_time, double dt) end", "c4_failing_init2");
+    TEST_REQUIRE(Contains(init_error, "integer division by zero"));
+    TEST_REQUIRE(Contains(init_error, "c4_failing_init2.c4:2"));
+}
+
+void unit_test_c4_nil_arguments_of_game_are_faults()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // A class that doesn't exist is the content of the game and it is not a script error
+    // (see unit_test_c4_game_object, the script gets nil). The arguments and the event are
+    // objects of the script (Owned) and they can't be nil: the compiler refuses nil for
+    // them, so the engine never sees a nil there. (The natives take them by reference as well,
+    // and the binder raises a script error for nil if that is ever not so.)
+    const auto body = [](const std::string& statements) {
+        return "function Update(Entity e, double game_time, double dt)\n" + statements + "\nend\n";
+    };
+    auto error = PlayError(body("EntityArgs args = nil\nEntity x = Scene:SpawnEntity(args, 'any')"), "c4_nil_args");
+    TEST_REQUIRE(Contains(error, "c4_nil_args.c4:2:"));
+    TEST_REQUIRE(Contains(error, "must be EntityArgs but it is nil"));
+    error = PlayError(body("GameEvent ev = nil\nGame:PostEvent(ev)"), "c4_nil_event");
+    TEST_REQUIRE(Contains(error, "must be GameEvent but it is nil"));
+}
+
+void unit_test_c4_strings_and_doubles()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The time of the callbacks is a double. The strings of the entities
+    // (properties) are copied when they are stored, the strings that the
+    // script makes are only for the call.
+    WriteScript("c4_strings", R"(
+        function BeginPlay(Entity e, Scene scene, Tilemap map)
+            e.label = 'begin'
+        end
+        function Update(Entity e, double game_time, double dt)
+            e.label = e.label .. '!'
+            e.count = int(game_time * 1000.0)
+            if e:GetClassName() == 'strings_entity' and e:GetName() == 'a' then
+                e.speed = 1.0
+            end
+            e.velocity = vec2(float(dt * 1000.0), 0.0)
+        end
+        function Tick(Entity e, double game_time, double dt)
+            e.label = 'tick ' .. tostring(e.count) .. ' ' .. e:GetNode(0u):GetName() .. ' ' .. tostring(e:GetId():len())
+        end
+    )");
+
+    World world({MakeClass("strings_entity", "c4_strings"), MakeClass("other_entity", "c4_strings")});
+    auto* a = world.Get("a");
+    auto* b = world.Get("b");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    TEST_REQUIRE(a->GetVar<std::string>("label") == "begin");
+
+    // 10 hours of game time. A float has lost the milliseconds by then.
+    const double time = 36000.016;
+    runtime.Update(time, 0.016);
+    TEST_REQUIRE(a->GetVar<std::string>("label") == "begin!");
+    TEST_REQUIRE(a->GetVar<int>("count") == static_cast<int>(time * 1000.0));
+    // (a float cannot hold this time)
+    TEST_REQUIRE(static_cast<double>(static_cast<float>(time)) != time);
+    TEST_REQUIRE(real::equals(a->GetVar<float>("speed"), 1.0f));
+    // the name and the class decide: this is not the entity 'a' of the class
+    TEST_REQUIRE(real::equals(b->GetVar<float>("speed"), 4.0f));
+    TEST_REQUIRE(real::equals(a->GetVar<glm::vec2>("velocity").x, 16.0f));
+
+    runtime.Tick(time, 0.016);
+    const auto expected = "tick " + std::to_string(static_cast<int>(time * 1000.0)) + " body " + std::to_string(a->GetId().size());
+    TEST_REQUIRE(a->GetVar<std::string>("label") == expected);
+
+    // the strings grow by one every update and every one of them is a copy
+    // that is made when the value is stored.
+    a->SetVar("label", std::string("x"));
+    for (int i=0; i<200; ++i)
+        runtime.Update(time + i, 0.016);
+    TEST_REQUIRE(a->GetVar<std::string>("label") == "x" + std::string(200, '!'));
+    // (the tick had set the label of the other entity)
+    TEST_REQUIRE(b->GetVar<std::string>("label") ==
+                 "tick " + std::to_string(static_cast<int>(time * 1000.0)) + " body " + std::to_string(b->GetId().size()) +
+                 std::string(200, '!'));
+}
+
+EXPORT_TEST_MAIN(
+int test_main(int argc, char* argv[])
+{
+    unit_test_c4_entity_lifecycle();
+    unit_test_c4_shared_script_state();
+    unit_test_c4_property_types();
+    unit_test_c4_self_and_other_entities();
+    unit_test_c4_script_errors();
+    unit_test_c4_other_runtimes_scripts();
+    unit_test_c4_include();
+    unit_test_c4_nodes();
+    unit_test_c4_text_item();
+    unit_test_c4_structs();
+    unit_test_c4_vehicle_example();
+    unit_test_c4_strings_and_doubles();
+    unit_test_c4_entity_ref();
+    unit_test_c4_game_object();
+    unit_test_c4_game_actions();
+    unit_test_c4_object_literals();
+    unit_test_c4_entity_list();
+    unit_test_c4_import_export();
+    unit_test_c4_script_errors_propagate_to_the_top();
+    unit_test_c4_nil_arguments_of_game_are_faults();
+    return 0;
+}
+) // TEST_MAIN

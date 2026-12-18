@@ -69,6 +69,11 @@
 // program game logic.
 #define ENGINE_ENABLE_CPP_SCRIPTING
 
+// This flag controls whether C4 scripting is enabled
+// in the engine or not. C4 is the custom scripting language
+// that is compiled to bytecode and run in a VM.
+#define ENGINE_ENABLE_C4_SCRIPTING
+
 // select the Web audio backend
 #if defined(LINUX_OS)
   #define AUDIO_USE_PULSEAUDIO

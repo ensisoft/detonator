@@ -70,7 +70,8 @@ EntityClass::EntityClass(const EntityClass& other)
     mClassId     = other.mClassId;
     mName        = other.mName;
     mTag         = other.mTag;
-    mScriptFile  = other.mScriptFile;
+    mLuaScriptId = other.mLuaScriptId;
+    mC4ScriptId  = other.mC4ScriptId;
     mIdleTrackId = other.mIdleTrackId;
     mFlags       = other.mFlags;
     mLifetime    = other.mLifetime;
@@ -815,7 +816,8 @@ std::size_t EntityClass::GetHash() const
     hash = base::hash_combine(hash, mName);
     hash = base::hash_combine(hash, mTag);
     hash = base::hash_combine(hash, mIdleTrackId);
-    hash = base::hash_combine(hash, mScriptFile);
+    hash = base::hash_combine(hash, mLuaScriptId);
+    hash = base::hash_combine(hash, mC4ScriptId);
     hash = base::hash_combine(hash, mFlags);
     hash = base::hash_combine(hash, mLifetime);
     // include the node hashes in the animation hash
@@ -905,9 +907,10 @@ void EntityClass::IntoJson(data::Writer& data) const
     data.Write("name",        mName);
     data.Write("tag",         mTag);
     data.Write("idle_track",  mIdleTrackId);
-    data.Write("script_file", mScriptFile);
+    data.Write("script_file", mLuaScriptId);
     data.Write("flags",       mFlags);
     data.Write("lifetime",    mLifetime);
+    data.Write("c4_script_id", mC4ScriptId);
 
     for (const auto& node : mNodes)
     {
@@ -964,9 +967,12 @@ bool EntityClass::FromJson(const data::Reader& data)
     ok &= data.Read("name",        &mName);
     ok &= data.Read("tag",         &mTag);
     ok &= data.Read("idle_track",  &mIdleTrackId);
-    ok &= data.Read("script_file", &mScriptFile);
+    ok &= data.Read("script_file", &mLuaScriptId);
     ok &= data.Read("flags",       &mFlags);
     ok &= data.Read("lifetime",    &mLifetime);
+
+    if (data.HasValue("c4_script_id"))
+        ok &= data.Read("c4_script_id", &mC4ScriptId);
 
     for (unsigned i=0; i<data.GetNumChunks("nodes"); ++i)
     {
@@ -1045,7 +1051,8 @@ EntityClass EntityClass::Clone() const
     ret.mName = mName;
     ret.mFlags = mFlags;
     ret.mLifetime = mLifetime;
-    ret.mScriptFile = mScriptFile;
+    ret.mLuaScriptId = mLuaScriptId;
+    ret.mC4ScriptId = mC4ScriptId;
 
     std::unordered_map<const EntityNodeClass*, const EntityNodeClass*> map;
 
@@ -1188,7 +1195,8 @@ EntityClass& EntityClass::operator=(const EntityClass& other)
     mJoints          = std::move(tmp.mJoints);
     mCurves          = std::move(tmp.mCurves);
     mScriptVars      = std::move(tmp.mScriptVars);
-    mScriptFile      = std::move(tmp.mScriptFile);
+    mLuaScriptId     = std::move(tmp.mLuaScriptId);
+    mC4ScriptId      = std::move(tmp.mC4ScriptId);
     mRenderTree      = std::move(tmp.mRenderTree);
     mAnimations      = std::move(tmp.mAnimations);
     mStateController = std::move(tmp.mStateController);

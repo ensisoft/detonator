@@ -331,7 +331,7 @@ namespace game
         // Set the Lua script file name/ID (resource URI) that is used
         // to identify the right Lua script file when running the game.
         inline void SetScriptFileId(std::string file)
-        { mScriptFile = std::move(file); }
+        { mLuaScriptId = std::move(file); }
 
         // Reset the entity idle track to nothing.
         inline void ResetIdleTrack() noexcept
@@ -339,7 +339,7 @@ namespace game
 
         // Reset the entity script file ID to nothing.
         inline void ResetScriptFile() noexcept
-        { mScriptFile.clear(); }
+        { mLuaScriptId.clear(); }
 
         // Returns whether the entity has a designated idle animation
         // track or not. (See SetIdleTrack for more details about
@@ -349,7 +349,19 @@ namespace game
 
         // Returns whether the entity has a Lua script file ID set or not.
         inline bool HasScriptFile() const noexcept
-        { return !mScriptFile.empty(); }
+        { return !mLuaScriptId.empty(); }
+
+        // Set the C4 script ID that is used to find the C4 script file when
+        // running the game. The Lua and the C4 scripts are separate, a class
+        // can have both and the runtimes run them side by side.
+        inline void SetC4ScriptId(std::string id)
+        { mC4ScriptId = std::move(id); }
+
+        inline bool HasC4Script() const noexcept
+        { return !mC4ScriptId.empty(); }
+
+        inline const auto& GetC4ScriptId() const
+        { return mC4ScriptId; }
 
         // Test an entity class flag. Returns true if the flag is set
         // and false if the flag is not set. See Flags for more details
@@ -431,7 +443,7 @@ namespace game
 
         // Get the associated Lua script file ID if any.
         inline const auto& GetScriptFileId() const noexcept
-        { return mScriptFile; }
+        { return mLuaScriptId; }
 
         // Get the lifetime value set on the entity. See SetLifetime for more details.
         inline float GetLifetime() const noexcept
@@ -522,7 +534,8 @@ namespace game
         // shareable with each entity instance.
         std::vector<std::shared_ptr<ScriptVar>> mScriptVars;
         // the name of the associated script if any.
-        std::string mScriptFile;
+        std::string mLuaScriptId;
+        std::string mC4ScriptId;
         // entity class flags.
         base::bitflag<Flags> mFlags;
         // maximum lifetime after which the entity is

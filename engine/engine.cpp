@@ -62,6 +62,7 @@
 #include "engine/physics.h"
 #include "engine/lua_game_runtime.h"
 #include "engine/cpp_game_runtime.h"
+#include "engine/c4_game_runtime.h"
 #include "engine/format.h"
 #include "engine/library/library.h"
 #include "engine/ui.h"
@@ -108,6 +109,7 @@ struct EngineRuntime {
     engine::PhysicsEngine* physics = nullptr;
     engine::GameRuntime* lua_rt = nullptr;
     engine::GameRuntime* cpp_rt = nullptr;
+    engine::GameRuntime* c4_rt = nullptr;
     engine::Renderer* renderer = nullptr;
     engine::UIEngine* ui = nullptr;
 };
@@ -182,6 +184,17 @@ public:
         mCppRuntime->SetPreviewMode(init.preview_mode);
         mCppRuntime->Init();
         mCppRuntime->SetSurfaceSize(init.surface_width, init.surface_height);
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime = std::make_unique<engine::C4Runtime>(mClasslib, "c4");
+        mC4Runtime->SetPhysicsEngine(&mPhysics);
+        mC4Runtime->SetStateStore(&mStateStore);
+        mC4Runtime->SetAudioEngine(mAudio.get());
+        mC4Runtime->SetDataLoader(mEngineDataLoader);
+        mC4Runtime->SetEditingMode(init.editing_mode);
+        mC4Runtime->SetPreviewMode(init.preview_mode);
+        mC4Runtime->Init();
+        mC4Runtime->SetSurfaceSize(init.surface_width, init.surface_height);
 #endif
 
         mUIEngine.SetClassLibrary(mClasslib);
@@ -508,6 +521,9 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->OnContentClassUpdate(k);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnContentClassUpdate(k);
+#endif
     }
     void SetRendererConfig(const RendererConfig& config) override
     {
@@ -527,6 +543,9 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->LoadGame();
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->LoadGame();
+#endif
         return true;
     }
 
@@ -542,6 +561,9 @@ public:
         
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->StartGame();
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->StartGame();
 #endif
     }
     void SetDebugOptions(const DebugOptions& debug) override
@@ -669,6 +691,9 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
             runtime.cpp_rt = mCppRuntime.get();
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+            runtime.c4_rt = mC4Runtime.get();
+#endif
             runtime.physics  = &mPhysics;
             runtime.renderer = &mRenderer;
             runtime.ui       = &mUIEngine;
@@ -694,6 +719,7 @@ public:
         ++mFrameCounter;
 
         engine::GameRuntime* cpp_runtime = nullptr;
+        engine::GameRuntime* c4_runtime = nullptr;
         engine::GameRuntime* lua_runtime = nullptr;
 #if defined(ENGINE_ENABLE_LUA_SCRIPTING)
         lua_runtime = mLuaRuntime.get();
@@ -702,6 +728,10 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         cpp_runtime = mCppRuntime.get();
         cpp_runtime->SetFrameNumber(mFrameCounter);
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        c4_runtime = mC4Runtime.get();
+        c4_runtime->SetFrameNumber(mFrameCounter);
 #endif
 
         // service the audio system once. We have to do this
@@ -716,6 +746,8 @@ public:
                     lua_runtime->OnAudioEvent(event);
                 if (cpp_runtime)
                     cpp_runtime->OnAudioEvent(event);
+                if (c4_runtime)
+                    c4_runtime->OnAudioEvent(event);
             }
         );
     }
@@ -773,6 +805,9 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
                     runtime.cpp_rt   = mEngine->mCppRuntime.get();
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+                    runtime.c4_rt    = mEngine->mC4Runtime.get();
+#endif
                     runtime.physics  = &mEngine->mPhysics;
                     runtime.renderer = &mEngine->mRenderer;
                     runtime.ui       = &mEngine->mUIEngine;
@@ -816,6 +851,11 @@ public:
                     mEngine->mCppRuntime->TransferDebugQueue(&cpp_debug_draws);
                     base::AppendVector(debug_draws, cpp_debug_draws);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+                    std::vector<engine::DebugDrawCmd> c4_debug_draws;
+                    mEngine->mC4Runtime->TransferDebugQueue(&c4_debug_draws);
+                    base::AppendVector(debug_draws, c4_debug_draws);
+#endif
 
                 }
 
@@ -851,10 +891,13 @@ public:
             runtime.scene    = mScene.get();
             runtime.tilemap  = mTilemap.get();
 #if defined(ENGINE_ENABLE_LUA_SCRIPTING)
-            runtime.glua_rt  = mLuaRuntime.get();
+            runtime.lua_rt   = mLuaRuntime.get();
 #endif
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
             runtime.cpp_rt   = mCppRuntime.get();
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+            runtime.c4_rt    = mC4Runtime.get();
 #endif
             runtime.physics  = &mPhysics;
             runtime.renderer = &mRenderer;
@@ -898,6 +941,11 @@ public:
             mCppRuntime->TransferDebugQueue(&cpp_debug_draws);
             base::AppendVector(debug_draws, cpp_debug_draws);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+            std::vector<engine::DebugDrawCmd> c4_debug_draws;
+            mC4Runtime->TransferDebugQueue(&c4_debug_draws);
+            base::AppendVector(debug_draws, c4_debug_draws);
+#endif
 
             std::swap(mDebugDraws, debug_draws);
 #endif
@@ -929,15 +977,20 @@ public:
 
         engine::GameRuntime* lua_runtime = nullptr;
         engine::GameRuntime* cpp_runtime = nullptr;
+        engine::GameRuntime* c4_runtime = nullptr;
 #if defined(ENGINE_ENABLE_LUA_SCRIPTING)
         lua_runtime = mLuaRuntime.get();
 #endif
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         cpp_runtime = mCppRuntime.get();
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        c4_runtime = mC4Runtime.get();
+#endif
         engine::Action action;
         while ((lua_runtime && lua_runtime->GetNextAction(&action)) ||
-               (cpp_runtime && cpp_runtime->GetNextAction(&action)))
+               (cpp_runtime && cpp_runtime->GetNextAction(&action)) ||
+               (c4_runtime && c4_runtime->GetNextAction(&action)))
         {
             std::visit([this](auto& variant_value) {
                 this->OnAction(variant_value);
@@ -962,6 +1015,9 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->StopGame();
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->StopGame();
+#endif
     }
 
     void Save() override
@@ -978,6 +1034,9 @@ public:
 
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->SaveGame();
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->SaveGame();
 #endif
     }
 
@@ -1010,6 +1069,12 @@ public:
         mCppRuntime->SetStateStore(nullptr);
         mCppRuntime->SetAudioEngine(nullptr);
         mCppRuntime->SetDataLoader(nullptr);
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->SetPhysicsEngine(nullptr);
+        mC4Runtime->SetStateStore(nullptr);
+        mC4Runtime->SetAudioEngine(nullptr);
+        mC4Runtime->SetDataLoader(nullptr);
 #endif
 
         mAudio->SetClassLibrary(nullptr);
@@ -1152,6 +1217,10 @@ public:
         mCppRuntime->OnUIAction(mUIEngine.GetUI(), actions);
         mCppRuntime->OnKeyDown(key);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnUIAction(mUIEngine.GetUI(), actions);
+        mC4Runtime->OnKeyDown(key);
+#endif
     }
     void OnKeyUp(const wdk::WindowEventKeyUp& key) override
     {       
@@ -1172,6 +1241,10 @@ public:
         mCppRuntime->OnUIAction(mUIEngine.GetUI(), actions);
         mCppRuntime->OnKeyUp(key);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnUIAction(mUIEngine.GetUI(), actions);
+        mC4Runtime->OnKeyUp(key);
+#endif
     }
     void OnChar(const wdk::WindowEventChar& text) override
     {
@@ -1186,6 +1259,9 @@ public:
 
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->OnChar(text);
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnChar(text);
 #endif
     }
     void OnMouseMove(const wdk::WindowEventMouseMove& mouse) override
@@ -1208,6 +1284,9 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->OnUIAction(mUIEngine.GetUI(), actions);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnUIAction(mUIEngine.GetUI(), actions);
+#endif
 
         const auto& mickey = MapGameMouseEvent(mouse);
         SendGameMouseEvent(mickey, &engine::GameRuntime::OnMouseMove);
@@ -1228,6 +1307,9 @@ public:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->OnUIAction(mUIEngine.GetUI(), actions);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnUIAction(mUIEngine.GetUI(), actions);
+#endif
 
         const auto& mickey = MapGameMouseEvent(mouse);
         SendGameMouseEvent(mickey, &engine::GameRuntime::OnMousePress);
@@ -1247,6 +1329,9 @@ public:
 #endif
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->OnUIAction(mUIEngine.GetUI(), actions);
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnUIAction(mUIEngine.GetUI(), actions);
 #endif
 
         const auto& mickey = MapGameMouseEvent(mouse);
@@ -1291,6 +1376,10 @@ private:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         auto* cpp_rt = mCppRuntime.get();
         (cpp_rt->*which)(mickey);
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        auto* c4_rt = mC4Runtime.get();
+        (c4_rt->*which)(mickey);
 #endif
     }
 
@@ -1375,6 +1464,9 @@ private:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         TRACE_CALL("CppRuntime::BeginPlay", mCppRuntime->BeginPlay(mScene.get(), mTilemap.get()));
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        TRACE_CALL("C4Runtime::BeginPlay", mC4Runtime->BeginPlay(mScene.get(), mTilemap.get()));
+#endif
     }
     void OnAction(const engine::SuspendAction& action)
     {
@@ -1395,6 +1487,9 @@ private:
 
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->EndPlay(mScene.get(), mTilemap.get());
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->EndPlay(mScene.get(), mTilemap.get());
 #endif
         mScene.reset();
         mTilemap.reset();
@@ -1463,6 +1558,9 @@ private:
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
         mCppRuntime->OnGameEvent(action.event);
 #endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+        mC4Runtime->OnGameEvent(action.event);
+#endif
     }
     void OnAction(const engine::ShowDeveloperUIAction& action)
     {
@@ -1505,6 +1603,8 @@ private:
                 TRACE_CALL("LuaRuntime::BeginLoop", runtime.lua_rt->BeginLoop());
             if (runtime.cpp_rt)
                 TRACE_CALL("CppRuntime::BeginLoop", runtime.cpp_rt->BeginLoop());
+            if (runtime.c4_rt)
+                TRACE_CALL("C4Runtime::BeginLoop", runtime.c4_rt->BeginLoop());
 
             // do a component wise runtime update.
             game::EntityClass::UpdateRuntimes(game_time, dt);
@@ -1518,6 +1618,8 @@ private:
                 TRACE_CALL("LuaRuntime::OnSceneEvent", runtime.lua_rt->OnSceneEvent(events));
             if (runtime.cpp_rt)
                 TRACE_CALL("CppRuntime::OnSceneEvent", runtime.cpp_rt->OnSceneEvent(events));
+            if (runtime.c4_rt)
+                TRACE_CALL("C4Runtime::OnSceneEvent", runtime.c4_rt->OnSceneEvent(events));
 
             if (runtime.physics->HaveWorld())
             {
@@ -1536,6 +1638,8 @@ private:
                     TRACE_CALL("LuaRuntime::OnContactEvents", runtime.lua_rt->OnContactEvent(contacts));
                 if (runtime.cpp_rt)
                     TRACE_CALL("CppRuntime::OnContactEvents", runtime.cpp_rt->OnContactEvent(contacts));
+                if (runtime.c4_rt)
+                    TRACE_CALL("C4Runtime::OnContactEvents", runtime.c4_rt->OnContactEvent(contacts));
             }
         }
 
@@ -1543,6 +1647,8 @@ private:
             TRACE_CALL("LuaRuntime::Update", runtime.lua_rt->Update(game_time, dt));
         if (runtime.cpp_rt)
             TRACE_CALL("CppRuntime:Update", runtime.cpp_rt->Update(game_time, dt));
+        if (runtime.c4_rt)
+            TRACE_CALL("C4Runtime:Update", runtime.c4_rt->Update(game_time, dt));
 
         // Tick game
         {
@@ -1557,6 +1663,8 @@ private:
                     TRACE_CALL("LuaRuntime::Tick", runtime.lua_rt->Tick(tick_time, mGameTickStep));
                 if (runtime.cpp_rt)
                     TRACE_CALL("CppRuntime:Tick", runtime.cpp_rt->Tick(tick_time, mGameTickStep));
+                if (runtime.c4_rt)
+                    TRACE_CALL("C4Runtime:Tick", runtime.c4_rt->Tick(tick_time, mGameTickStep));
                 state.tick_accum -= state.tick_step;
                 tick_time += state.tick_step;
             }
@@ -1594,11 +1702,15 @@ private:
                 TRACE_CALL("LuaRuntime::PostUpdate", runtime.lua_rt->PostUpdate(game_time + dt));
             if (runtime.cpp_rt)
                 TRACE_CALL("CppRuntime::PostUpdate", runtime.cpp_rt->PostUpdate(game_time + dt));
+            if (runtime.c4_rt)
+                TRACE_CALL("C4Runtime::PostUpdate", runtime.c4_rt->PostUpdate(game_time + dt));
 
             if (runtime.lua_rt)
                 TRACE_CALL("LuaRuntime::EndLoop", runtime.lua_rt->EndLoop());
             if (runtime.cpp_rt)
                 TRACE_CALL("CppRuntime::EndLoop", runtime.cpp_rt->EndLoop());
+            if (runtime.c4_rt)
+                TRACE_CALL("C4Runtime::EndLoop", runtime.c4_rt->EndLoop());
 
             TRACE_CALL("Scene::EndLoop", runtime.scene->EndLoop());
         }
@@ -1610,6 +1722,8 @@ private:
             runtime.lua_rt->GetCamera(&state.camera);
         if (runtime.cpp_rt)
             runtime.cpp_rt->GetCamera(&state.camera);
+        if (runtime.c4_rt)
+            runtime.c4_rt->GetCamera(&state.camera);
 
         std::vector<engine::UIEngine::WidgetAction> widget_actions;
         std::vector<engine::UIEngine::WindowAction> window_actions;
@@ -1634,6 +1748,17 @@ private:
                 {
                     runtime.cpp_rt->OnUIAction(ui, widget_actions);
                     runtime.cpp_rt->UpdateUI(ui, game_time, dt);
+                }
+            }
+        );
+
+        TRACE_BLOCK("C4Runtime::UpdateUI",
+            if (auto* ui = runtime.ui->GetUI())
+            {
+                if (runtime.c4_rt)
+                {
+                    runtime.c4_rt->OnUIAction(ui, widget_actions);
+                    runtime.c4_rt->UpdateUI(ui, game_time, dt);
                 }
             }
         );
@@ -1665,6 +1790,22 @@ private:
                         runtime.cpp_rt->SetCurrentUI(ptr->window);
                     else if(const auto* ptr = std::get_if<engine::UIEngine::WindowClose>(&w))
                         runtime.cpp_rt->OnUIClose(ptr->window.get(), ptr->result);
+                    else BUG("Missing UIEngine window event handling.");
+                }
+            }
+        );
+
+        TRACE_BLOCK("C4Runtime::HandleUI",
+            if (runtime.c4_rt)
+            {
+                for (const auto& w : window_actions)
+                {
+                    if (const auto* ptr = std::get_if<engine::UIEngine::WindowOpen>(&w))
+                        runtime.c4_rt->OnUIOpen(ptr->window);
+                    else if (const auto* ptr = std::get_if<engine::UIEngine::WindowUpdate>(&w))
+                        runtime.c4_rt->SetCurrentUI(ptr->window);
+                    else if(const auto* ptr = std::get_if<engine::UIEngine::WindowClose>(&w))
+                        runtime.c4_rt->OnUIClose(ptr->window.get(), ptr->result);
                     else BUG("Missing UIEngine window event handling.");
                 }
             }
@@ -2149,6 +2290,9 @@ private:
 
 #if defined(ENGINE_ENABLE_CPP_SCRIPTING)
     std::unique_ptr<engine::CppRuntime> mCppRuntime;
+#endif
+#if defined(ENGINE_ENABLE_C4_SCRIPTING)
+    std::unique_ptr<engine::C4Runtime> mC4Runtime;
 #endif
     // Current game scene or nullptr if no scene.
     std::unique_ptr<game::Scene> mScene;
