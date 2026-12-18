@@ -1,0 +1,130 @@
+================================================================================
+Indexing
+================================================================================
+
+function f()
+    x = a[0]
+    y = a[i + 1].life
+    z = d['key']
+    w = v[1]:Method()
+    u = f(1)[2]
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (bracket_index_expression
+          (identifier)
+          (number)))
+      (assignment_statement
+        (identifier)
+        (dot_index_expression
+          (bracket_index_expression
+            (identifier)
+            (binary_expression
+              (identifier)
+              (number)))
+          (identifier)))
+      (assignment_statement
+        (identifier)
+        (bracket_index_expression
+          (identifier)
+          (string
+            (string_content))))
+      (assignment_statement
+        (identifier)
+        (function_call
+          (method_index_expression
+            (bracket_index_expression
+              (identifier)
+              (number))
+            (identifier))
+          (arguments)))
+      (assignment_statement
+        (identifier)
+        (bracket_index_expression
+          (function_call
+            (identifier)
+            (arguments
+              (number)))
+          (number))))))
+
+================================================================================
+Assigning to an element
+================================================================================
+
+function f()
+    a[i] = 1
+    a[i].life -= dt
+    d['k'] *= 2
+    v[n].position.x += 1.0
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (bracket_index_expression
+          (identifier)
+          (identifier))
+        (number))
+      (assignment_statement
+        (dot_index_expression
+          (bracket_index_expression
+            (identifier)
+            (identifier))
+          (identifier))
+        (identifier))
+      (assignment_statement
+        (bracket_index_expression
+          (identifier)
+          (string
+            (string_content)))
+        (number))
+      (assignment_statement
+        (dot_index_expression
+          (dot_index_expression
+            (bracket_index_expression
+              (identifier)
+              (identifier))
+            (identifier))
+          (identifier))
+        (number)))))
+
+================================================================================
+A loop with a key and a value
+================================================================================
+
+function f()
+    for int id, float price in prices do
+        total += price
+    end
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (for_in_statement
+        (builtin_type)
+        (identifier)
+        (builtin_type)
+        (identifier)
+        (identifier)
+        (block
+          (assignment_statement
+            (identifier)
+            (identifier)))))))

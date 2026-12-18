@@ -1,0 +1,17 @@
+{
+  "grammars": [
+    {
+      "name": "c4",
+      "camelcase": "C4",
+      "scope": "source.c4",
+      "path": ".",
+      "file-types": ["c4"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "GPL-3.0-or-later",
+    "description": "Tree-sitter grammar for C4, the Detonator scripting language"
+  }
+}

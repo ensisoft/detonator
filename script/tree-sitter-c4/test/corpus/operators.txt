@@ -1,0 +1,141 @@
+================================================================================
+The bitwise operators
+================================================================================
+
+function f()
+    x = a | b
+    y = a ~ b
+    z = a & b
+    w = a << 2
+    u = a >> 1
+    v = ~a
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (number)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (number)))
+      (assignment_statement
+        (identifier)
+        (unary_expression
+          (identifier))))))
+
+================================================================================
+The bitwise precedence is the one of Lua
+================================================================================
+
+function f()
+    x = a | b ~ c & d << 1
+    y = a & 1 == 0
+    z = 1 + 2 << 3
+    w = a .. b << 1
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (binary_expression
+            (identifier)
+            (binary_expression
+              (identifier)
+              (binary_expression
+                (identifier)
+                (number))))))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (binary_expression
+            (identifier)
+            (number))
+          (number)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (binary_expression
+            (number)
+            (number))
+          (number)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (binary_expression
+            (identifier)
+            (identifier))
+          (number))))))
+
+================================================================================
+The xor is not the not equal
+================================================================================
+
+function f()
+    x = a ~ b
+    y = a ~= b
+    z = a ~ -b
+    w = a ~ ~b
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (unary_expression
+            (identifier))))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (unary_expression
+            (identifier)))))))

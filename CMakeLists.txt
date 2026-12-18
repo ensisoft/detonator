@@ -546,7 +546,8 @@ if (BUILD_QT_STUFF)
 
     add_library(tree-sitter third_party/tree-sitter/src/lib.c
             third_party/tree-sitter/lua/parser.c
-            third_party/tree-sitter/lua/scanner.c)
+            third_party/tree-sitter/lua/scanner.c
+            script/tree-sitter-c4/src/parser.c)
     target_include_directories(tree-sitter PRIVATE "${CMAKE_CURRENT_LIST_DIR}/third_party/tree-sitter/include"
             "${CMAKE_CURRENT_LIST_DIR}/third_party/tree-sitter/src"
             "${CMAKE_CURRENT_LIST_DIR}/third_party/tree-sitter/lua")

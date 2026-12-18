@@ -1,0 +1,201 @@
+================================================================================
+Container types in declarations
+================================================================================
+
+array<int, 4> a
+vector<float> v
+dict<string, int> d
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (array_type
+      (builtin_type)
+      (number))
+    (identifier))
+  (variable_declaration
+    (vector_type
+      (builtin_type))
+    (identifier))
+  (variable_declaration
+    (dict_type
+      (builtin_type)
+      (builtin_type))
+    (identifier)))
+
+================================================================================
+Container types as parameters and results
+================================================================================
+
+function f(array<Particle, 8> a, vector<vec2> v) : dict<int, string>
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (array_type
+          (type_name)
+          (number))
+        (identifier))
+      (parameter
+        (vector_type
+          (builtin_type))
+        (identifier)))
+    (dict_type
+      (builtin_type)
+      (builtin_type))))
+
+================================================================================
+Nested container types, the > > is two closings
+================================================================================
+
+dict<string, vector<int>> d
+vector<vector<float>> v
+dict<int, dict<int, array<int, 2>>> e
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (dict_type
+      (builtin_type)
+      (vector_type
+        (builtin_type)))
+    (identifier))
+  (variable_declaration
+    (vector_type
+      (vector_type
+        (builtin_type)))
+    (identifier))
+  (variable_declaration
+    (dict_type
+      (builtin_type)
+      (dict_type
+        (builtin_type)
+        (array_type
+          (builtin_type)
+          (number))))
+    (identifier)))
+
+================================================================================
+Dotted type names
+================================================================================
+
+Entity.Flags f = Entity.Flags.Visible
+function g(Scene.Kind.Deep k) : Entity.Flags
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (type_name
+      (identifier)
+      (identifier))
+    (identifier)
+    (dot_index_expression
+      (dot_index_expression
+        (identifier)
+        (identifier))
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (type_name
+          (identifier)
+          (identifier)
+          (identifier))
+        (identifier)))
+    (type_name
+      (identifier)
+      (identifier))))
+
+================================================================================
+Dotted names are still expressions
+================================================================================
+
+function f()
+    a.b = 1
+    a.b.c += 2
+    a.b:Method()
+    x = a.b
+    Entity.Flags k = Entity.Flags.Visible
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (dot_index_expression
+          (identifier)
+          (identifier))
+        (number))
+      (assignment_statement
+        (dot_index_expression
+          (dot_index_expression
+            (identifier)
+            (identifier))
+          (identifier))
+        (number))
+      (function_call
+        (method_index_expression
+          (dot_index_expression
+            (identifier)
+            (identifier))
+          (identifier))
+        (arguments))
+      (assignment_statement
+        (identifier)
+        (dot_index_expression
+          (identifier)
+          (identifier)))
+      (variable_declaration
+        (type_name
+          (identifier)
+          (identifier))
+        (identifier)
+        (dot_index_expression
+          (dot_index_expression
+            (identifier)
+            (identifier))
+          (identifier))))))
+
+================================================================================
+Types in loops
+================================================================================
+
+function f()
+    for vector<int> v in lists do end
+    for Entity.Flags k, int n in counts do end
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (for_in_statement
+        (vector_type
+          (builtin_type))
+        (identifier)
+        (identifier))
+      (for_in_statement
+        (type_name
+          (identifier)
+          (identifier))
+        (identifier)
+        (builtin_type)
+        (identifier)
+        (identifier)))))

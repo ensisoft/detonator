@@ -1,0 +1,247 @@
+================================================================================
+A literal with names
+================================================================================
+
+function f()
+    Shot s = { where = origin, power = 3.0 }
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (variable_declaration
+        (type_name)
+        (identifier)
+        (object_literal
+          (field_initializer
+            (identifier)
+            (identifier))
+          (field_initializer
+            (identifier)
+            (number)))))))
+
+================================================================================
+A literal with a type
+================================================================================
+
+function f()
+    Shot s = Shot{ where = origin }
+    Shot e = Shot{}
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (variable_declaration
+        (type_name)
+        (identifier)
+        (object_literal
+          (type_name)
+          (field_initializer
+            (identifier)
+            (identifier))))
+      (variable_declaration
+        (type_name)
+        (identifier)
+        (object_literal
+          (type_name))))))
+
+================================================================================
+A literal with values
+================================================================================
+
+function f()
+    array<int, 3> a = { 1, 2, 3 }
+    vector<float> v = { 0.5, x + 1.0 }
+    vector<int> e = {}
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (variable_declaration
+        (array_type
+          (builtin_type)
+          (number))
+        (identifier)
+        (object_literal
+          (number)
+          (number)
+          (number)))
+      (variable_declaration
+        (vector_type
+          (builtin_type))
+        (identifier)
+        (object_literal
+          (number)
+          (binary_expression
+            (identifier)
+            (number))))
+      (variable_declaration
+        (vector_type
+          (builtin_type))
+        (identifier)
+        (object_literal)))))
+
+================================================================================
+A literal with keys
+================================================================================
+
+function f()
+    dict<int, string> d = { [1] = 'a', [k + 1] = 'b', }
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (variable_declaration
+        (dict_type
+          (builtin_type)
+          (builtin_type))
+        (identifier)
+        (object_literal
+          (key_initializer
+            (number)
+            (string
+              (string_content)))
+          (key_initializer
+            (binary_expression
+              (identifier)
+              (number))
+            (string
+              (string_content))))))))
+
+================================================================================
+A literal with a container type
+================================================================================
+
+function f()
+    x = array<int, 3>{ 1, 2, 3 }
+    y = dict<string, int>{ ['a'] = 1 }
+    z = vector<Item>{ { name = 'a' }, { name = 'b' } }
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (object_literal
+          (array_type
+            (builtin_type)
+            (number))
+          (number)
+          (number)
+          (number)))
+      (assignment_statement
+        (identifier)
+        (object_literal
+          (dict_type
+            (builtin_type)
+            (builtin_type))
+          (key_initializer
+            (string
+              (string_content))
+            (number))))
+      (assignment_statement
+        (identifier)
+        (object_literal
+          (vector_type
+            (type_name))
+          (object_literal
+            (field_initializer
+              (identifier)
+              (string
+                (string_content))))
+          (object_literal
+            (field_initializer
+              (identifier)
+              (string
+                (string_content)))))))))
+
+================================================================================
+A literal in a call
+================================================================================
+
+function f()
+    Scene:Spawn({ name = 'x', position = vec2(1.0, 2.0) }, 'Bullet')
+    items:Add({ price = 3 })
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (function_call
+        (method_index_expression
+          (identifier)
+          (identifier))
+        (arguments
+          (object_literal
+            (field_initializer
+              (identifier)
+              (string
+                (string_content)))
+            (field_initializer
+              (identifier)
+              (function_call
+                (builtin_type)
+                (arguments
+                  (number)
+                  (number)))))
+          (string
+            (string_content))))
+      (function_call
+        (method_index_expression
+          (identifier)
+          (identifier))
+        (arguments
+          (object_literal
+            (field_initializer
+              (identifier)
+              (number))))))))
+
+================================================================================
+A comparison is not a name
+================================================================================
+
+function f()
+    x = { a == 1 }
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (object_literal
+          (binary_expression
+            (identifier)
+            (number)))))))

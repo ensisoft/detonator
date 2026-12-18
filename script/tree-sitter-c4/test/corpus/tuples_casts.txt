@@ -1,0 +1,245 @@
+================================================================================
+Several values of a call
+================================================================================
+
+function f()
+    bool ok, float mass = Physics:FindMass(node)
+    int a, Entity.Flags flags, string s = g()
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (multi_declaration
+        (declared_variable
+          (builtin_type)
+          (identifier))
+        (declared_variable
+          (builtin_type)
+          (identifier))
+        (function_call
+          (method_index_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (identifier))))
+      (multi_declaration
+        (declared_variable
+          (builtin_type)
+          (identifier))
+        (declared_variable
+          (type_name
+            (identifier)
+            (identifier))
+          (identifier))
+        (declared_variable
+          (builtin_type)
+          (identifier))
+        (function_call
+          (identifier)
+          (arguments))))))
+
+================================================================================
+Skipped values
+================================================================================
+
+function f()
+    _, float mass = Physics:FindMass(node)
+    bool ok, _ = Physics:FindMass(node)
+    _, _ = g()
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (multi_declaration
+        (skipped_value)
+        (declared_variable
+          (builtin_type)
+          (identifier))
+        (function_call
+          (method_index_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (identifier))))
+      (multi_declaration
+        (declared_variable
+          (builtin_type)
+          (identifier))
+        (skipped_value)
+        (function_call
+          (method_index_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (identifier))))
+      (multi_declaration
+        (skipped_value)
+        (skipped_value)
+        (function_call
+          (identifier)
+          (arguments))))))
+
+================================================================================
+A declaration of one variable is still one
+================================================================================
+
+function f()
+    float mass = 1.0
+    Entity e
+    a = 1
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (variable_declaration
+        (builtin_type)
+        (identifier)
+        (number))
+      (variable_declaration
+        (type_name)
+        (identifier))
+      (assignment_statement
+        (identifier)
+        (number)))))
+
+================================================================================
+A cast
+================================================================================
+
+WidgetRef widget = nil
+PushButtonRef button = widget as PushButton
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (type_name)
+    (identifier)
+    (nil))
+  (variable_declaration
+    (type_name)
+    (identifier)
+    (cast_expression
+      (identifier)
+      (type_name))))
+
+================================================================================
+A cast binds tighter than the operators and looser than the postfix ones
+================================================================================
+
+function f()
+    x = -a as B
+    y = a.b as C
+    z = a + b as C
+    w = (a as B):Method(1)
+    v = a as B as C
+    u = f(a) as B
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (unary_expression
+          (cast_expression
+            (identifier)
+            (type_name))))
+      (assignment_statement
+        (identifier)
+        (cast_expression
+          (dot_index_expression
+            (identifier)
+            (identifier))
+          (type_name)))
+      (assignment_statement
+        (identifier)
+        (binary_expression
+          (identifier)
+          (cast_expression
+            (identifier)
+            (type_name))))
+      (assignment_statement
+        (identifier)
+        (function_call
+          (method_index_expression
+            (parenthesized_expression
+              (cast_expression
+                (identifier)
+                (type_name)))
+            (identifier))
+          (arguments
+            (number))))
+      (assignment_statement
+        (identifier)
+        (cast_expression
+          (cast_expression
+            (identifier)
+            (type_name))
+          (type_name)))
+      (assignment_statement
+        (identifier)
+        (cast_expression
+          (function_call
+            (identifier)
+            (arguments
+              (identifier)))
+          (type_name))))))
+
+================================================================================
+A cast needs the name of a class
+:error
+================================================================================
+
+function f()
+    x = a as
+end
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+Several values need a call to be given and a name for each
+:error
+================================================================================
+
+function f()
+    bool ok, = g()
+end
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+A skipped value is not a declaration of one variable
+:error
+================================================================================
+
+function f()
+    _ = g()
+end
+
+--------------------------------------------------------------------------------
+
+

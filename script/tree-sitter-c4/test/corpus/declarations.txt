@@ -1,0 +1,178 @@
+================================================================================
+Hello world
+================================================================================
+
+function Hello(string who) : string
+    return 'Hello, ' .. who .. '!'
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (builtin_type)
+        (identifier)))
+    (builtin_type)
+    (block
+      (return_statement
+        (binary_expression
+          (string
+            (string_content))
+          (binary_expression
+            (identifier)
+            (string
+              (string_content))))))))
+
+================================================================================
+Script variables
+================================================================================
+
+-- the state of the script
+int total = 0
+float scale = 2.5
+bool enabled = true
+string title = 'report'
+vec2 gravity = vec2(0.0, -9.81)
+EntityRef target = nil
+int uninitialized
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comment)
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (true))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (string
+      (string_content)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (function_call
+      (builtin_type)
+      (arguments
+        (number)
+        (unary_expression
+          (number)))))
+  (variable_declaration
+    (type_name)
+    (identifier)
+    (nil))
+  (variable_declaration
+    (builtin_type)
+    (identifier)))
+
+================================================================================
+Include and import
+================================================================================
+
+include('common')
+import('Counter') as Counter
+import('Bar')
+;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (include_statement
+    (string
+      (string_content)))
+  (import_statement
+    (string
+      (string_content))
+    (identifier))
+  (import_statement
+    (string
+      (string_content))))
+
+================================================================================
+Export
+================================================================================
+
+export function Add(int amount) : int
+    return amount
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (builtin_type)
+        (identifier)))
+    (builtin_type)
+    (block
+      (return_statement
+        (identifier)))))
+
+================================================================================
+Function without a result and without parameters
+================================================================================
+
+function Nothing()
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)))
+
+================================================================================
+Host types as parameters and results
+================================================================================
+
+function Update(Entity e, double game_time, double dt)
+end
+function Find(Scene s) : Entity
+    return s:GetEntity(0)
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (type_name)
+        (identifier))
+      (parameter
+        (builtin_type)
+        (identifier))
+      (parameter
+        (builtin_type)
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (type_name)
+        (identifier)))
+    (type_name)
+    (block
+      (return_statement
+        (function_call
+          (method_index_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (number)))))))

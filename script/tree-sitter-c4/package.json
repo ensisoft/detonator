@@ -1,0 +1,7 @@
+{
+  "name": "tree-sitter-c4",
+  "version": "0.1.0",
+  "description": "Tree-sitter grammar for C4, the Detonator scripting language",
+  "license": "GPL-3.0-or-later",
+  "main": "grammar.js"
+}

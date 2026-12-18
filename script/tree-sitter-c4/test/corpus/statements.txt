@@ -1,0 +1,387 @@
+================================================================================
+Local variables
+================================================================================
+
+function f()
+    int a = 1
+    Entity e = nil
+    Foobar f = Make()
+    float uninit
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (variable_declaration
+        (builtin_type)
+        (identifier)
+        (number))
+      (variable_declaration
+        (type_name)
+        (identifier)
+        (nil))
+      (variable_declaration
+        (type_name)
+        (identifier)
+        (function_call
+          (identifier)
+          (arguments)))
+      (variable_declaration
+        (builtin_type)
+        (identifier)))))
+
+================================================================================
+Assignments
+================================================================================
+
+function f()
+    x = 1
+    e.velocity = v
+    e.velocity.x = 1.0
+    a:b().c = 2
+    x += 1
+    x -= 1
+    x *= 2
+    x /= 2
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (number))
+      (assignment_statement
+        (dot_index_expression
+          (identifier)
+          (identifier))
+        (identifier))
+      (assignment_statement
+        (dot_index_expression
+          (dot_index_expression
+            (identifier)
+            (identifier))
+          (identifier))
+        (number))
+      (assignment_statement
+        (dot_index_expression
+          (function_call
+            (method_index_expression
+              (identifier)
+              (identifier))
+            (arguments))
+          (identifier))
+        (number))
+      (assignment_statement
+        (identifier)
+        (number))
+      (assignment_statement
+        (identifier)
+        (number))
+      (assignment_statement
+        (identifier)
+        (number))
+      (assignment_statement
+        (identifier)
+        (number)))))
+
+================================================================================
+Calls
+================================================================================
+
+function f()
+    Foo()
+    math.max(1, 2)
+    node:SetTranslation(pos)
+    a.b:c(1)(2)
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (function_call
+        (identifier)
+        (arguments))
+      (function_call
+        (dot_index_expression
+          (identifier)
+          (identifier))
+        (arguments
+          (number)
+          (number)))
+      (function_call
+        (method_index_expression
+          (identifier)
+          (identifier))
+        (arguments
+          (identifier)))
+      (function_call
+        (function_call
+          (method_index_expression
+            (dot_index_expression
+              (identifier)
+              (identifier))
+            (identifier))
+          (arguments
+            (number)))
+        (arguments
+          (number))))))
+
+================================================================================
+A call followed by a parenthesis is one call
+================================================================================
+
+function f()
+    g()
+    (h)(x)
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (function_call
+        (function_call
+          (function_call
+            (identifier)
+            (arguments))
+          (arguments
+            (identifier)))
+        (arguments
+          (identifier))))))
+
+================================================================================
+If
+================================================================================
+
+function f()
+    if a then
+    elseif b then
+        return 1
+    elseif c then
+        x = 1
+    else
+        x = 2
+    end
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (if_statement
+        (identifier)
+        (elseif_statement
+          (identifier)
+          (block
+            (return_statement
+              (number))))
+        (elseif_statement
+          (identifier)
+          (block
+            (assignment_statement
+              (identifier)
+              (number))))
+        (else_statement
+          (block
+            (assignment_statement
+              (identifier)
+              (number))))))))
+
+================================================================================
+While, break and continue
+================================================================================
+
+function f()
+    while total > 100 do
+        total /= 2
+        if total == 77 then break end
+        if total == 2 then continue end
+    end
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (while_statement
+        (binary_expression
+          (identifier)
+          (number))
+        (block
+          (assignment_statement
+            (identifier)
+            (number))
+          (if_statement
+            (binary_expression
+              (identifier)
+              (number))
+            (block
+              (break_statement)))
+          (if_statement
+            (binary_expression
+              (identifier)
+              (number))
+            (block
+              (continue_statement))))))))
+
+================================================================================
+For
+================================================================================
+
+function f()
+    for int i = 0, n do
+    end
+    for unsigned i = 0, n, 2 do
+        total += i
+    end
+    for float x = 0.0, 1.0, 0.1 do
+    end
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (for_statement
+        (builtin_type)
+        (identifier)
+        (number)
+        (identifier))
+      (for_statement
+        (builtin_type)
+        (identifier)
+        (number)
+        (identifier)
+        (number)
+        (block
+          (assignment_statement
+            (identifier)
+            (identifier))))
+      (for_statement
+        (builtin_type)
+        (identifier)
+        (number)
+        (number)
+        (number)))))
+
+================================================================================
+For in
+================================================================================
+
+function f()
+    for Entity b in Scene:ListEntitiesByClassName('Bullet/Player') do
+        if b == nil then break end
+    end
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (for_in_statement
+        (type_name)
+        (identifier)
+        (function_call
+          (method_index_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (string
+              (string_content))))
+        (block
+          (if_statement
+            (binary_expression
+              (identifier)
+              (nil))
+            (block
+              (break_statement))))))))
+
+================================================================================
+Return
+================================================================================
+
+function f()
+    return
+end
+function g() : int
+    return 1;
+end
+function h()
+    x = 1
+    return;;
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (return_statement)))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (builtin_type)
+    (block
+      (return_statement
+        (number))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (number))
+      (return_statement))))
+
+================================================================================
+Semicolons
+================================================================================
+
+function f()
+    ;
+    x = 1; y = 2;
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (assignment_statement
+        (identifier)
+        (number))
+      (assignment_statement
+        (identifier)
+        (number)))))

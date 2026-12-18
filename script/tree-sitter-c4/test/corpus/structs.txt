@@ -1,0 +1,54 @@
+================================================================================
+A struct
+================================================================================
+
+struct Particle
+    vec2 position
+    float life = 2.0
+    Entity.Flags flags
+    string name = 'p'
+end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    (identifier)
+    (struct_field
+      (builtin_type)
+      (identifier))
+    (struct_field
+      (builtin_type)
+      (identifier)
+      (number))
+    (struct_field
+      (type_name
+        (identifier)
+        (identifier))
+      (identifier))
+    (struct_field
+      (builtin_type)
+      (identifier)
+      (string
+        (string_content)))))
+
+================================================================================
+A struct between functions
+================================================================================
+
+function f() end
+struct Empty
+end
+function g() end
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters))
+  (struct_declaration
+    (identifier))
+  (function_declaration
+    (identifier)
+    (parameters)))

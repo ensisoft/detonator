@@ -1,0 +1,323 @@
+================================================================================
+Literals
+================================================================================
+
+int a = 5
+int b = 0xFFFF
+unsigned c = 7u
+float d = 1.5
+float e = .5
+float f = 1e-3
+float g = 2.
+bool h = true
+bool i = false
+string j = nil
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (true))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (false))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (nil)))
+
+================================================================================
+Strings
+================================================================================
+
+string a = 'one'
+string b = "two"
+string c = 'it\'s\n'
+string d = ''
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (string
+      (string_content)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (string
+      (string_content)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (string
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (string)))
+
+================================================================================
+Comments
+================================================================================
+
+-- a line
+int a = 1 -- another
+--[[ a block
+comment ]]
+int b = 2 --[[ inside ]] + 1
+--[[]]
+--
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comment)
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (number))
+  (comment)
+  (comment)
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (number)
+      (comment)
+      (number)))
+  (comment)
+  (comment))
+
+================================================================================
+Operator precedence
+================================================================================
+
+float a = 1 + 2 * 3
+float b = -x * y
+bool c = not a and b or c
+bool d = a < b == c
+float e = (a + b) * c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (number)
+      (binary_expression
+        (number)
+        (number))))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (unary_expression
+        (identifier))
+      (identifier)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (unary_expression
+          (identifier))
+        (identifier))
+      (identifier)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (identifier)
+        (identifier))
+      (identifier)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (parenthesized_expression
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (identifier))))
+
+================================================================================
+Concatenation is right associative and looser than the additive operators
+================================================================================
+
+string a = 'a' .. 'b' .. 'c'
+string b = 'a' .. 1 + 2
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (string
+        (string_content))
+      (binary_expression
+        (string
+          (string_content))
+        (string
+          (string_content)))))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (binary_expression
+      (string
+        (string_content))
+      (binary_expression
+        (number)
+        (number)))))
+
+================================================================================
+Unary operators bind looser than the postfix operators
+================================================================================
+
+float a = -a.b
+bool b = not a:b()
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (unary_expression
+      (dot_index_expression
+        (identifier)
+        (identifier))))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (unary_expression
+      (function_call
+        (method_index_expression
+          (identifier)
+          (identifier))
+        (arguments)))))
+
+================================================================================
+Conversions and constructors
+================================================================================
+
+float a = float(i)
+vec2 v = vec2(1.0, 2.0)
+mat4 m = mat4()
+mat4 n = mat4(c0, c1, c2, c3)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (function_call
+      (builtin_type)
+      (arguments
+        (identifier))))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (function_call
+      (builtin_type)
+      (arguments
+        (number)
+        (number))))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (function_call
+      (builtin_type)
+      (arguments)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (function_call
+      (builtin_type)
+      (arguments
+        (identifier)
+        (identifier)
+        (identifier)
+        (identifier)))))
+
+================================================================================
+Members and method calls
+================================================================================
+
+float a = e.velocity.x
+string s = e:GetName():len()
+int n = Counter.Add(5)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (dot_index_expression
+      (dot_index_expression
+        (identifier)
+        (identifier))
+      (identifier)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (function_call
+      (method_index_expression
+        (function_call
+          (method_index_expression
+            (identifier)
+            (identifier))
+          (arguments))
+        (identifier))
+      (arguments)))
+  (variable_declaration
+    (builtin_type)
+    (identifier)
+    (function_call
+      (dot_index_expression
+        (identifier)
+        (identifier))
+      (arguments
+        (number)))))
