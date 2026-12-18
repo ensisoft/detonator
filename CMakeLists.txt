@@ -626,6 +626,7 @@ if (BUILD_QT_STUFF)
         editor/app/resource.cpp
         editor/app/resource_cache.cpp
         editor/app/lua-tools.cpp
+        editor/app/c4-tools.cpp
         editor/app/lua-doc.cpp
         editor/app/code-theme.cpp
         editor/app/code-tools.cpp
@@ -993,6 +994,7 @@ if (BUILD_QT_STUFF)
             editor/app/unit_test/unit_test_lua_tool.cpp
             editor/app/utility.cpp
             editor/app/lua-tools.cpp
+            editor/app/c4-tools.cpp
             base/assert.cpp)
     target_include_directories(unit_test_lua_tool  PRIVATE "${CMAKE_CURRENT_LIST_DIR}/third_party/tree-sitter/include")
     target_include_directories(unit_test_lua_tool  PRIVATE "${CMAKE_CURRENT_LIST_DIR}/editor/app/unit_test")
