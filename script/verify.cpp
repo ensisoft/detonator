@@ -50,6 +50,12 @@ public:
             if (array.offset % 16 != 0 || end > mProgram.global_bytes)
                 return Fail("an array of the script variables is outside of their storage");
         }
+        for (const auto& vec : mProgram.global_vectors)
+        {
+            const uint64_t end = static_cast<uint64_t>(vec.offset) + kVectorHeaderSize;
+            if (vec.offset % 16 != 0 || end > mProgram.global_bytes)
+                return Fail("a vector of the script variables is outside of their storage");
+        }
         for (mFunc=0; mFunc<mProgram.functions.size(); ++mFunc)
         {
             if (!VerifyFunction(mProgram.functions[mFunc]))
@@ -180,7 +186,12 @@ private:
             if (static_cast<int64_t>(array.offset) == offset)
                 return true;
         }
-        return Fail("the offset %d is not the place of an array of the script variables", offset);
+        for (const auto& vec : mProgram.global_vectors)
+        {
+            if (static_cast<int64_t>(vec.offset) == offset)
+                return true;
+        }
+        return Fail("the offset %d is not the place of an array or a vector of the script variables", offset);
     }
 
     bool VerifyJump(const Function& fn, int64_t offset)

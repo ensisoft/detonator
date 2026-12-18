@@ -878,7 +878,7 @@ Implemented 2026-12-18 (`script/allocator.h`, `allocator.cpp`). All the memory t
 
 ### User defined types and containers
 
-**Design, 2026-12-18. The structs and the arrays are implemented (see "Structs: what is implemented" and "Arrays: what is implemented" below), the vector and the dict are not** (the object literals and the allocator, which they build on, are).
+**Design, 2026-12-18. The structs, the arrays and the vectors are implemented (see "Structs: what is implemented", "Arrays: what is implemented" and "Vectors: what is implemented" below), the dict is not** (the object literals and the allocator, which they build on, are).
 It is the language's answer to what Lua does with tables: the types are known when the script is compiled, so there are no
 dynamic tables, but the same convenience of grouping values and passing them to the API (`{ name = 'x', position = p }`)
 and of keeping many of them (vectors, dictionaries).
@@ -1103,6 +1103,26 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
 - **Not done:** an array of strings, of arrays or of containers, an array as a field of a struct (an error), as a parameter or a result of an exported function, `==`, a keyed literal
   `{ [i] = v }`, an array as an entity property, the memory limit of the arena is the only one (a script that makes too many arrays gets "the script used too much memory for the arrays").
   Then the `vector` and the `dict`.
+
+#### Vectors: what is implemented (2026-12-18)
+
+- **Syntax:** `vector<T>`, `{ a, b }` and `vector<T>{ ... }`, `v[i]` (read and write, the same code as the array: `ElementPath`), `for T x in v do`, and the methods
+  `Count() Add(x) Add() Insert(i, x) Remove(i) Pop() Clear()`. `Add()` adds the starting value of the element (the defaults of a struct, through `VEC_ADD_D` and a blob).
+- **Memory:** the header (`VectorHeader`, 32 bytes: count, stride, capacity, version, the pointer to the buffer, flags) never moves. The buffer is in the arena until
+  it passes 4 KiB (`kVectorSpillThreshold`), then in the allocator with the `Persistent` tag, and the arena has a finalizer that gives it back (`Arena::RegisterFinalizer`, the
+  buffer is released when the next call starts). The buffer of a script variable is always in the allocator. It is released when the VM is initialized again and in the destructor
+  (`VM::ReleaseGlobalVectors`). The headers of the script variables are in the byte block of the arrays (`Program::global_vectors`, `ARR_GADDR` gives the address).
+  The growth doubles (at least 4 elements). An allocation that fails is a script error ("the script used too much memory for the vectors").
+- **Instructions:** `VEC_NEW VEC_IDX VEC_ADD VEC_ADD_D VEC_INSERT VEC_REMOVE VEC_POP VEC_CLEAR VEC_COUNT VEC_VERSION VEC_CHECK VEC_COPY`. The elements are loaded and stored
+  with the same `LD*`/`ST*` as the arrays.
+- **The address of an element is worked out late.** `v[i] = f()` where `f` adds to `v` moves the buffer, so the address of `v[i]` is computed after the value (`MemPath::pending`,
+  `ResolvePath`). A loaded element and a field of it are read in the same instruction as the address, so that there is no window.
+- **The loop** keeps the version of the vector and checks it at the top of every round, also before the end test, so a change in the last round is found. A change of the
+  number of the elements (also by a function that the loop calls, and by the assignment of the vector) is a script error, a change of a value is fine.
+- **Copying:** `b = a` and `vector<T> b = a` copy the elements (`VEC_COPY`, which reserves room in the destination, arena or allocator as the destination is),
+  passing is the address. The literal builds the vector straight in the destination.
+- **Not done:** strings, arrays and vectors as the elements (the copy of a buffer that has strings or other buffers needs the descriptor driven copy, shared with the dict), a vector as a field of a
+  struct, in the signature of an exported function, `==`, `Reserve`/`Resize`, the sort, the tree-sitter grammar.
 
 #### Settled in the discussion of 2026-12-18
 

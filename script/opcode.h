@@ -138,6 +138,19 @@ namespace script
         X(ARR_GADDR, Reg,    Imm32,   None)    /* R(a) = the array at the byte offset imm32 in the storage of the script variables */ \
         X(ARR_IDX,  Reg,     Reg,     Reg)     /* R(a) = the address of the element R(c) of the array R(b), an error if out of range */ \
         X(ARR_COPY, Reg,     Reg,     None)    /* the elements of the array R(a) = the elements of the array R(b) */ \
+        /* vectors: a register holds the address of the header. A new element is zero (or the blob) and its address is the result */ \
+        X(VEC_NEW,  Reg,     Imm16,   Imm16)   /* R(a) = a new empty vector in the arena, elements of b bytes, room for c */ \
+        X(VEC_IDX,  Reg,     Reg,     Reg)     /* R(a) = the address of the element R(c) of the vector R(b), an error if out of range */ \
+        X(VEC_ADD,  Reg,     Reg,     None)    /* R(a) = the address of a new zero element at the end of the vector R(b) */ \
+        X(VEC_ADD_D, Reg,    Reg,     Blob)    /* the same, the element is the bytes of the blob c */ \
+        X(VEC_INSERT, Reg,   Reg,     Reg)     /* R(a) = the address of a new zero element at the index R(c) of the vector R(b) */ \
+        X(VEC_REMOVE, Reg,   Reg,     None)    /* remove the element R(b) of the vector R(a), an error if out of range */ \
+        X(VEC_POP,  Reg,     Reg,     None)    /* remove the last element of the vector R(b), R(a) = its address (an error if empty) */ \
+        X(VEC_CLEAR, Reg,    None,    None)    /* the vector R(a) has no elements */ \
+        X(VEC_COUNT, Reg,    Reg,     None)    /* R(a) = the number of elements of the vector R(b) */ \
+        X(VEC_VERSION, Reg,  Reg,     None)    /* R(a) = the version of the vector R(b) */ \
+        X(VEC_CHECK, Reg,    Reg,     None)    /* an error if the version of the vector R(a) is not R(b): it was changed in a loop */ \
+        X(VEC_COPY, Reg,     Reg,     None)    /* the elements of the vector R(a) = the elements of the vector R(b) */ \
         /* loads and stores in the memory form. The address is in a register and c is the offset from it in bytes. */ \
         X(LD8,      Reg,     Reg,     Imm16)   /* R(a) = bool at R(b) + c */ \
         X(LD32,     Reg,     Reg,     Imm16)   /* R(a) = int, unsigned or float */ \

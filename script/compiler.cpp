@@ -91,6 +91,9 @@ struct StructInfo;
 // array<Element, Count>. The arrays with the same element and the same number are the same type, one ArrayInfo for both.
 struct ArrayInfo;
 
+// vector<Element>: the same element is the same type, one VectorInfo for all the uses.
+struct VectorInfo;
+
 // The number of registers that a value of the type takes.
 unsigned Slots(const TypeRef& type);
 
@@ -166,6 +169,12 @@ unsigned Slots(const TypeRef& type)
 struct ArrayInfo {
     TypeRef element;
     unsigned count  = 0;
+    // the size of an element in memory
+    unsigned stride = 0;
+};
+
+struct VectorInfo {
+    TypeRef element;
     // the size of an element in memory
     unsigned stride = 0;
 };
@@ -426,7 +435,48 @@ private:
             const auto& info = *static_cast<const ArrayInfo*>(type.cls);
             return "array<" + Describe(info.element) + ", " + std::to_string(info.count) + ">";
         }
+        if (type.type == Type::Vector)
+            return "vector<" + Describe(static_cast<const VectorInfo*>(type.cls)->element) + ">";
         return TypeName(type.type);
+    }
+
+    static bool IsContainer(const TypeRef& type)
+    { return type.type == Type::Array || type.type == Type::Vector; }
+
+    // The type of the elements of an array or a vector, the same for both.
+    TypeRef ElementOf(const TypeRef& type) const
+    {
+        if (type.type == Type::Vector)
+            return static_cast<const VectorInfo*>(type.cls)->element;
+        return static_cast<const ArrayInfo*>(type.cls)->element;
+    }
+
+    // The type of the elements that a container is made of, from the type that is written.
+    TypeRef ResolveElementType(const ast::TypeSpec& spec, const std::string& noun)
+    {
+        const auto element = ResolveType(*spec.element);
+        switch (element.type)
+        {
+            case Type::Bool: case Type::Int: case Type::Unsigned: case Type::Float: case Type::Double:
+            case Type::Vec2: case Type::Vec3: case Type::Vec4: case Type::Mat2: case Type::Mat3: case Type::Mat4:
+                break;
+            case Type::Struct:
+                if (ContainsString(element))
+                    Fail(spec.element->loc, noun + " of " + Describe(element) + " is not supported yet, the struct has a string");
+                break;
+            case Type::String:
+                Fail(spec.element->loc, noun + " of strings is not supported yet");
+            case Type::Array:
+                Fail(spec.element->loc, noun + " of arrays is not supported yet");
+            case Type::Vector:
+                Fail(spec.element->loc, noun + " of vectors is not supported yet");
+            default:
+                Fail(spec.element->loc, noun + " cannot hold " + Describe(element));
+        }
+        const auto layout = LayoutOf(element);
+        if (layout.size > kMaxArrayStride)
+            Fail(spec.element->loc, "the elements are too large, " + Describe(element) + " takes " + std::to_string(layout.size) + " bytes");
+        return element;
     }
 
     // The type of the value nil, an object that isn't there.
@@ -767,7 +817,9 @@ private:
                 Fail(field.type.loc, "the field '" + field.name + "' cannot hold " + Describe(f.type) +
                      ", a struct holds values (an object belongs to the engine and is only valid for the call)");
             if (f.type.type == Type::Array)
-                Fail(field.type.loc, "the field '" + field.name + "' cannot be an array, a struct has values (use a vector or a variable of its own)");
+                Fail(field.type.loc, "the field '" + field.name + "' cannot be an array, a struct has values (use a variable of its own)");
+            if (f.type.type == Type::Vector)
+                Fail(field.type.loc, "the field '" + field.name + "' cannot be a vector, a struct has values (use a variable of its own)");
             if (field.default_value && f.type.type == Type::Struct)
                 Fail(field.loc, "the field '" + field.name + "' is a struct, it has the defaults of the struct and cannot have a value of its own");
             f.slot = info.slots;
@@ -869,9 +921,9 @@ private:
     // Put the starting value of the type in the registers: zero, and the defaults of the structs.
     void EmitDefaultValue(const TypeRef& type, uint16_t reg)
     {
-        if (type.type == Type::Array)
+        if (IsContainer(type))
         {
-            EmitNewArray(reg, *static_cast<const ArrayInfo*>(type.cls), true);
+            EmitNewContainer(reg, type, true);
             return;
         }
         if (type.type == Type::Struct)
@@ -956,6 +1008,18 @@ private:
             EmitFillArray(reg, info);
     }
 
+    // A new array or vector, in memory of the call, in the register.
+    void EmitNewContainer(uint16_t reg, const TypeRef& type, bool defaults)
+    {
+        if (type.type == Type::Array)
+        {
+            EmitNewArray(reg, *static_cast<const ArrayInfo*>(type.cls), defaults);
+            return;
+        }
+        NoteReg(reg + 1u);
+        mAsm.Emit(Op::VEC_NEW, reg, static_cast<const VectorInfo*>(type.cls)->stride, 0);
+    }
+
     // The value of a type from the memory form, the address is in a register.
     void EmitLoadMem(const TypeRef& type, uint16_t dest, uint16_t addr, unsigned offset)
     {
@@ -1017,7 +1081,21 @@ private:
         uint16_t reg = 0;
         unsigned offset = 0;
         TypeRef type;
+        // The address of an element of a vector is worked out as late as possible, after the value
+        // that is stored is computed (it can change the vector and move its buffer).
+        bool pending = false;
+        uint16_t vec = 0;
+        uint16_t index = 0;
     };
+
+    void ResolvePath(MemPath& path)
+    {
+        if (!path.pending)
+            return;
+        path.reg = Alloc();
+        mAsm.Emit(Op::VEC_IDX, path.reg, path.vec, path.index);
+        path.pending = false;
+    }
 
     // The place of the element i of an array in a register, when i is known.
     MemPath ElementAt(uint16_t array, const ArrayInfo& info, unsigned i)
@@ -1076,14 +1154,25 @@ private:
         }
         ASSERT(expr.kind == ast::ExprKind::Index);
         auto array = Eval(*expr.operands[0]);
-        if (array.type.type != Type::Array)
-            Fail(expr.loc, "only an array can be indexed, not " + Describe(array.type));
-        const auto& info = *static_cast<const ArrayInfo*>(array.type.cls);
+        if (!IsContainer(array.type))
+            Fail(expr.loc, "only an array or a vector can be indexed, not " + Describe(array.type));
+        const bool is_vector = array.type.type == Type::Vector;
         const auto array_reg = Reg(array);
         auto index = Eval(*expr.operands[1]);
         Adapt(index, TypeRef{Type::Unsigned, nullptr}, expr.operands[1]->loc);
-        ExpectType(expr.operands[1]->loc, index.type, TypeRef{Type::Unsigned, nullptr}, "the index of the array");
+        ExpectType(expr.operands[1]->loc, index.type, TypeRef{Type::Unsigned, nullptr},
+                   is_vector ? "the index of the vector" : "the index of the array");
         mLoc = expr.loc;
+        if (is_vector)
+        {
+            MemPath path;
+            path.type    = ElementOf(array.type);
+            path.pending = true;
+            path.vec     = array_reg;
+            path.index   = Reg(index);
+            return path;
+        }
+        const auto& info = *static_cast<const ArrayInfo*>(array.type.cls);
         if (index.is_const)
         {
             const auto i = index.constant.u;
@@ -1103,26 +1192,47 @@ private:
     Value EvalElement(const ast::Expr& expr, int hint)
     {
         const auto mark = mNextReg;
-        const auto path = ElementPath(expr);
-        const auto dest = FinishDestN(hint, mark, Slots(path.type));
-        EmitLoadMem(path.type, dest, path.reg, path.offset);
+        auto path = ElementPath(expr);
+        ResolvePath(path);
+        return LoadElement(path, hint, mark);
+    }
+
+    // The value at the place, in registers. The registers of a value that has several are not the ones
+    // of the address: it is loaded above them and moved.
+    Value LoadElement(const MemPath& path, int hint, uint16_t mark)
+    {
+        const auto width = Slots(path.type);
+        if (width == 1)
+        {
+            const auto dest = FinishDest(hint, mark);
+            EmitLoadMem(path.type, dest, path.reg, path.offset);
+            return InReg(path.type, dest);
+        }
+        const auto window = static_cast<uint16_t>(std::max<unsigned>(mNextReg, path.reg + 1u));
+        NoteReg(window + width);
+        EmitLoadMem(path.type, window, path.reg, path.offset);
+        const auto dest = FinishDestN(hint, mark, width);
+        EmitMoveN(dest, window, width);
         return InReg(path.type, dest);
     }
 
     // a[i] = value, a[i].field = value
     void CompileAssignElement(const ast::Stmt& stmt)
     {
-        const auto path = ElementPath(*stmt.target);
+        auto path = ElementPath(*stmt.target);
         const auto reg = mNextReg;
         const auto got = EvalTo(*stmt.value, reg, &path.type);
         ExpectType(stmt.value->loc, got, path.type, "the value assigned to the element");
+        mNextReg = static_cast<uint16_t>(reg + Slots(path.type));
+        NoteReg(mNextReg);
         mLoc = stmt.loc;
+        ResolvePath(path);
         EmitStoreMem(path.type, path.reg, path.offset, reg);
     }
 
-    // The array in the register is replaced by the contents of the other: the copy of the values.
-    void EmitCopyArray(uint16_t dest, uint16_t src)
-    { mAsm.Emit(Op::ARR_COPY, dest, src); }
+    // The array or the vector in the register is replaced by the contents of the other: the copy of the values.
+    void EmitCopyContainer(const TypeRef& type, uint16_t dest, uint16_t src)
+    { mAsm.Emit(type.type == Type::Vector ? Op::VEC_COPY : Op::ARR_COPY, dest, src); }
 
     // { a, b, c } where the type is an array
     Value EvalArrayLiteral(const ast::Expr& expr, const TypeRef& type, int hint)
@@ -1165,6 +1275,144 @@ private:
         return InReg(type, array);
     }
 
+    // { a, b, c } where the type is a vector
+    Value EvalVectorLiteral(const ast::Expr& expr, const TypeRef& type, int hint)
+    {
+        const auto& info = *static_cast<const VectorInfo*>(type.cls);
+        mLoc = expr.loc;
+        const auto mark = mNextReg;
+        const bool direct = hint >= 0 && hint >= mark;
+        const auto vec = direct ? static_cast<uint16_t>(hint) : Alloc();
+        NoteReg(vec + 1u);
+        mAsm.Emit(Op::VEC_NEW, vec, info.stride, std::min<size_t>(expr.operands.size(), 0xffff));
+        if (mNextReg <= vec)
+            mNextReg = static_cast<uint16_t>(vec + 1);
+        const auto top = mNextReg;
+        for (size_t i=0; i<expr.operands.size(); ++i)
+        {
+            const auto& init = *expr.operands[i];
+            if (!init.text.empty())
+                Fail(init.loc, "the values of a vector have no names, but '" + init.text + "' is written");
+            const auto reg = mNextReg;
+            const auto got = EvalTo(*init.operands[0], reg, &info.element);
+            ExpectType(init.operands[0]->loc, got, info.element, "the value of the element " + std::to_string(i));
+            mNextReg = static_cast<uint16_t>(reg + Slots(info.element));
+            mLoc = init.loc;
+            const auto addr = Alloc();
+            mAsm.Emit(Op::VEC_ADD, addr, vec);
+            EmitStoreMem(info.element, addr, 0, reg);
+            mNextReg = top;
+        }
+        mLoc = expr.loc;
+        if (hint >= 0)
+        {
+            if (!direct)
+                mAsm.Emit(Op::MOV, static_cast<uint16_t>(hint), vec);
+            mNextReg = mark;
+            return InReg(type, static_cast<uint16_t>(hint));
+        }
+        mNextReg = static_cast<uint16_t>(mark + 1);
+        return InReg(type, vec);
+    }
+
+    // object:Method(...) of a vector
+    Value EvalVectorMethod(const ast::Expr& call, Value& self, int hint, uint16_t mark)
+    {
+        const auto& info = *static_cast<const VectorInfo*>(self.type.cls);
+        const TypeRef unsigned_type {Type::Unsigned, nullptr};
+        const auto vec = Reg(self);
+        mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(vec + 1));
+        mLoc = call.loc;
+
+        // an argument that is an index
+        const auto eval_index = [&](size_t n, const char* what) {
+            auto index = Eval(*call.operands[n]);
+            Adapt(index, unsigned_type, call.operands[n]->loc);
+            ExpectType(call.operands[n]->loc, index.type, unsigned_type, what);
+            return Reg(index);
+        };
+        // the value is stored in a new element, after it is computed: it can change the vector
+        const auto eval_value = [&](size_t n, const char* what) {
+            const auto reg = mNextReg;
+            const auto got = EvalTo(*call.operands[n], reg, &info.element);
+            ExpectType(call.operands[n]->loc, got, info.element, what);
+            mNextReg = static_cast<uint16_t>(reg + Slots(info.element));
+            NoteReg(mNextReg);
+            return reg;
+        };
+
+        const auto& name = call.text;
+        if (name == "Count")
+        {
+            ExpectArgCount(call, "Count", 0);
+            const auto dest = FinishDest(hint, mark);
+            mAsm.Emit(Op::VEC_COUNT, dest, vec);
+            return InReg(unsigned_type, dest);
+        }
+        if (name == "Clear")
+        {
+            ExpectArgCount(call, "Clear", 0);
+            mAsm.Emit(Op::VEC_CLEAR, vec);
+            mNextReg = mark;
+            return Value{};
+        }
+        if (name == "Add")
+        {
+            if (call.operands.size() > 2)
+                ExpectArgCount(call, "Add", 1);
+            if (call.operands.size() == 1)
+            {
+                // a new element that has the starting value
+                const auto addr = Alloc();
+                if (HasDefaults(info.element))
+                    mAsm.Emit(Op::VEC_ADD_D, addr, vec, DefaultBlob(*static_cast<const StructInfo*>(info.element.cls)));
+                else mAsm.Emit(Op::VEC_ADD, addr, vec);
+            }
+            else
+            {
+                const auto reg = eval_value(1, "the value that is added");
+                mLoc = call.loc;
+                const auto addr = Alloc();
+                mAsm.Emit(Op::VEC_ADD, addr, vec);
+                EmitStoreMem(info.element, addr, 0, reg);
+            }
+            mNextReg = mark;
+            return Value{};
+        }
+        if (name == "Insert")
+        {
+            ExpectArgCount(call, "Insert", 2);
+            const auto index = eval_index(1, "the index of the new element");
+            const auto reg = eval_value(2, "the value that is inserted");
+            mLoc = call.loc;
+            const auto addr = Alloc();
+            mAsm.Emit(Op::VEC_INSERT, addr, vec, index);
+            EmitStoreMem(info.element, addr, 0, reg);
+            mNextReg = mark;
+            return Value{};
+        }
+        if (name == "Remove")
+        {
+            ExpectArgCount(call, "Remove", 1);
+            const auto index = eval_index(1, "the index of the element");
+            mLoc = call.loc;
+            mAsm.Emit(Op::VEC_REMOVE, vec, index);
+            mNextReg = mark;
+            return Value{};
+        }
+        if (name == "Pop")
+        {
+            // take the last element: the value is the result
+            ExpectArgCount(call, "Pop", 0);
+            MemPath path;
+            path.type = info.element;
+            path.reg  = Alloc();
+            mAsm.Emit(Op::VEC_POP, path.reg, vec);
+            return LoadElement(path, hint, mark);
+        }
+        Fail(call.loc, "a vector has no method '" + name + "', it has Count(), Add(value), Insert(index, value), Remove(index), Pop() and Clear()");
+    }
+
     // --- declarations ---
     // The memory form of a type: the size and the alignment.
     MemoryLayout LayoutOf(const TypeRef& type) const
@@ -1197,30 +1445,12 @@ private:
     // array<element, count>
     TypeRef ResolveArrayType(const ast::TypeSpec& spec)
     {
-        const auto element = ResolveType(*spec.element);
-        switch (element.type)
-        {
-            case Type::Bool: case Type::Int: case Type::Unsigned: case Type::Float: case Type::Double:
-            case Type::Vec2: case Type::Vec3: case Type::Vec4: case Type::Mat2: case Type::Mat3: case Type::Mat4:
-                break;
-            case Type::Struct:
-                if (ContainsString(element))
-                    Fail(spec.element->loc, "an array of " + Describe(element) + " is not supported yet, the struct has a string");
-                break;
-            case Type::String:
-                Fail(spec.element->loc, "an array of strings is not supported yet");
-            case Type::Array:
-                Fail(spec.element->loc, "an array of arrays is not supported yet");
-            default:
-                Fail(spec.element->loc, "an array cannot hold " + Describe(element));
-        }
+        const auto element = ResolveElementType(spec, "an array");
         if (spec.count == 0)
             Fail(spec.loc, "an array needs at least one element");
         if (spec.count > kMaxArrayCount)
             Fail(spec.loc, "the array is too large, it can have " + std::to_string(kMaxArrayCount) + " elements at most");
         const auto layout = LayoutOf(element);
-        if (layout.size > kMaxArrayStride)
-            Fail(spec.element->loc, "the elements are too large, " + Describe(element) + " takes " + std::to_string(layout.size) + " bytes");
         for (const auto& info : mArrays)
         {
             if (info->element == element && info->count == spec.count)
@@ -1234,13 +1464,29 @@ private:
         return TypeRef{Type::Array, mArrays.back().get()};
     }
 
+    // vector<element>
+    TypeRef ResolveVectorType(const ast::TypeSpec& spec)
+    {
+        const auto element = ResolveElementType(spec, "a vector");
+        for (const auto& info : mVectors)
+        {
+            if (info->element == element)
+                return TypeRef{Type::Vector, info.get()};
+        }
+        auto info = std::make_unique<VectorInfo>();
+        info->element = element;
+        info->stride  = LayoutOf(element).size;
+        mVectors.push_back(std::move(info));
+        return TypeRef{Type::Vector, mVectors.back().get()};
+    }
+
     TypeRef ResolveType(const ast::TypeSpec& spec)
     {
         TypeRef ret;
         if (spec.container == ast::Container::Array)
             return ResolveArrayType(spec);
         if (spec.container == ast::Container::Vector)
-            Fail(spec.loc, "the vector is not supported yet, only the array");
+            return ResolveVectorType(spec);
         if (spec.container == ast::Container::Dict)
             Fail(spec.loc, "the dict is not supported yet, only the array");
         if (spec.builtin)
@@ -1352,6 +1598,17 @@ private:
             mGlobals.push_back(std::move(var));
             return;
         }
+        if (var.type.type == Type::Vector)
+        {
+            // the header is in the byte storage of the VM, the elements are in memory that the VM gives
+            if (static_cast<uint64_t>(mProgram.global_bytes) + kVectorHeaderSize > 0x10000000)
+                Fail(stmt.loc, "the script variables take too much memory");
+            var.index = mProgram.global_bytes;
+            mProgram.global_vectors.push_back(Program::GlobalVector {mProgram.global_bytes, static_cast<const VectorInfo*>(var.type.cls)->stride});
+            mProgram.global_bytes += kVectorHeaderSize;
+            mGlobals.push_back(std::move(var));
+            return;
+        }
         // (the index is the first of the slots of the variable, a matrix has several)
         var.index = mNumGlobalSlots;
         mNumGlobalSlots += Slots(var.type);
@@ -1409,6 +1666,8 @@ private:
                     Fail(fn.params[i].loc, "an exported function cannot take a struct yet");
                 if (info.params[i].type == Type::Array)
                     Fail(fn.params[i].loc, "an exported function cannot take an array yet");
+                if (info.params[i].type == Type::Vector)
+                    Fail(fn.params[i].loc, "an exported function cannot take a vector yet");
             }
             if (IsMatrix(info.ret.type))
                 Fail(fn.ret.loc, "an exported function cannot return a matrix yet");
@@ -1416,6 +1675,8 @@ private:
                 Fail(fn.ret.loc, "an exported function cannot return a struct yet");
             if (info.ret.type == Type::Array)
                 Fail(fn.ret.loc, "an exported function cannot return an array yet");
+            if (info.ret.type == Type::Vector)
+                Fail(fn.ret.loc, "an exported function cannot return a vector yet");
             if (IsSelf(info.ret))
                 Fail(fn.ret.loc, "an exported function cannot use Self, use " + mSelf->type_name);
             if (const auto* cls = ClassOfType(info.ret); cls && cls->kind == Kind::Owned)
@@ -1647,13 +1908,13 @@ private:
     // The store of a script variable, a column at a time for a matrix.
     void EmitStoreGlobal(const GlobalVar& var, uint16_t reg)
     {
-        if (var.type.type == Type::Array)
+        if (IsContainer(var.type))
         {
             // the array of the variable gets the values of the other
             const auto addr = static_cast<uint16_t>(std::max<unsigned>(mNextReg, reg + 1u));
             NoteReg(addr + 1u);
             mAsm.Emit(Op::ARR_GADDR, addr, var.index);
-            EmitCopyArray(addr, reg);
+            EmitCopyContainer(var.type, addr, reg);
             return;
         }
         EmitStoreSlots(var.index, var.type, reg);
@@ -2064,15 +2325,15 @@ private:
         // straight into the variable. The variable isn't visible in its own
         // initializer.
         const auto reg = mNextReg;
-        if (stmt.value && type.type == Type::Array && stmt.value->kind != ast::ExprKind::Object)
+        if (stmt.value && IsContainer(type) && stmt.value->kind != ast::ExprKind::Object)
         {
             // an array is copied, the variable is not another name for the array that the value is
-            EmitNewArray(reg, *static_cast<const ArrayInfo*>(type.cls), false);
+            EmitNewContainer(reg, type, false);
             mNextReg = static_cast<uint16_t>(reg + 1);
             const auto source = mNextReg;
             const auto got = EvalTo(*stmt.value, source, &type);
             ExpectType(stmt.value->loc, got, type, "the value of '" + stmt.name + "'");
-            EmitCopyArray(reg, source);
+            EmitCopyContainer(type, reg, source);
         }
         else if (stmt.value)
         {
@@ -2098,7 +2359,7 @@ private:
             {
                 if (local->read_only)
                     Fail(target.loc, "cannot assign to the loop variable '" + local->name + "'");
-                if (local->type.type == Type::Array)
+                if (IsContainer(local->type))
                 {
                     // the values are copied to the array that the variable is
                     const auto array = local->reg;
@@ -2106,7 +2367,7 @@ private:
                     const auto source = mNextReg;
                     const auto got = EvalTo(*stmt.value, source, &type);
                     ExpectType(stmt.value->loc, got, type, "the value assigned to '" + target.text + "'");
-                    EmitCopyArray(array, source);
+                    EmitCopyContainer(type, array, source);
                     return;
                 }
                 const auto got = EvalTo(*stmt.value, local->reg, &local->type);
@@ -2475,6 +2736,49 @@ private:
         mAsm.Bind(end);
     }
 
+    // for Type name in vector ... end: the variable is a copy of the element. A change of the number of
+    // elements in the loop is an error of the script.
+    void CompileForInVector(const ast::Stmt& stmt, const TypeRef& type, uint16_t list, const TypeRef& list_type)
+    {
+        const auto& info = *static_cast<const VectorInfo*>(list_type.cls);
+        ExpectType(stmt.type.loc, info.element, type, "the elements of the loop");
+        const auto version = mNextReg;
+        const auto count   = static_cast<uint16_t>(version + 1);
+        const auto index   = static_cast<uint16_t>(version + 2);
+        const auto var     = static_cast<uint16_t>(version + 3);
+        mNextReg = static_cast<uint16_t>(var + Slots(type));
+        NoteReg(mNextReg);
+        AddLocal(stmt.loc, stmt.name, type, var, true);
+        mLocalsTop = mNextReg;
+        const auto addr = mNextReg;
+        NoteReg(addr + 1u);
+
+        mLoc = stmt.value->loc;
+        mAsm.Emit(Op::VEC_VERSION, version, list);
+        mAsm.Emit(Op::VEC_COUNT, count, list);
+        mAsm.EmitImm(Op::LOADI, index, 0);
+        auto top = mAsm.NewLabel();
+        auto end = mAsm.NewLabel();
+        mAsm.Bind(top);
+        // the check is before the test of the end: a change in the last round is found too
+        mAsm.Emit(Op::VEC_CHECK, list, version);
+        mAsm.Branch(Op::JLE_U, count, index, end);
+        mAsm.Emit(Op::VEC_IDX, addr, list, index);
+        EmitLoadMem(info.element, var, addr, 0);
+
+        auto next = mAsm.NewLabel();
+        mLoops.push_back(Loop{end, next});
+        CompileBlock(stmt.blocks[0]);
+        mLoops.pop_back();
+        mAsm.Bind(next);
+
+        mLoc = stmt.loc;
+        mNextReg = mLocalsTop;
+        mAsm.Emit(Op::ADDI_I, index, index, 1);
+        mAsm.Jump(top);
+        mAsm.Bind(end);
+    }
+
     void CompileForIn(const ast::Stmt& stmt)
     {
         const auto type = ResolveType(stmt.type);
@@ -2491,6 +2795,12 @@ private:
         if (list_type.type == Type::Array)
         {
             CompileForInArray(stmt, type, list, list_type);
+            PopScope(scope);
+            return;
+        }
+        if (list_type.type == Type::Vector)
+        {
+            CompileForInVector(stmt, type, list, list_type);
             PopScope(scope);
             return;
         }
@@ -2849,7 +3159,7 @@ private:
         if (const auto* global = FindGlobal(expr.text))
         {
             const auto mark = mNextReg;
-            if (global->type.type == Type::Array)
+            if (IsContainer(global->type))
             {
                 // the address of the array in the storage of the script variables
                 const auto where = FinishDest(hint, mark);
@@ -3714,14 +4024,14 @@ private:
         if (expr.type_spec)
         {
             const auto type = ResolveType(*expr.type_spec);
-            if (type.type != Type::Array)
+            if (!IsContainer(type))
                 Fail(expr.loc, "this '{ ... }' cannot make " + Describe(type));
-            if (wanted && wanted->type == Type::Array && *wanted != type)
+            if (wanted && IsContainer(*wanted) && *wanted != type)
                 Fail(expr.loc, "this '{ ... }' makes " + Describe(type) + " but " + Describe(*wanted) + " is needed here");
-            return EvalArrayLiteral(expr, type, hint);
+            return type.type == Type::Vector ? EvalVectorLiteral(expr, type, hint) : EvalArrayLiteral(expr, type, hint);
         }
-        if (wanted && wanted->type == Type::Array && expr.text.empty())
-            return EvalArrayLiteral(expr, *wanted, hint);
+        if (wanted && IsContainer(*wanted) && expr.text.empty())
+            return wanted->type == Type::Vector ? EvalVectorLiteral(expr, *wanted, hint) : EvalArrayLiteral(expr, *wanted, hint);
         // the values that have no name are for an array
         for (const auto& init : expr.operands)
         {
@@ -4394,6 +4704,8 @@ private:
             mNextReg = base;
             return MakeConst(Type::Unsigned, MakeSlot(static_cast<uint32_t>(static_cast<const ArrayInfo*>(self_value.type.cls)->count)));
         }
+        if (self_value.type.type == Type::Vector)
+            return EvalVectorMethod(call, self_value, hint, base);
         if (IsMatrix(self_value.type.type))
             return EvalMatrixMethod(call, self_value, hint, base);
         MoveTo(self_value, base);
@@ -4527,6 +4839,7 @@ private:
     // the structs of the script (the ones that it includes too)
     std::vector<std::unique_ptr<StructInfo>> mStructs;
     std::vector<std::unique_ptr<ArrayInfo>> mArrays;
+    std::vector<std::unique_ptr<VectorInfo>> mVectors;
     // the blocks of bytes with the starting value of the elements of the arrays, for each struct
     std::map<const StructInfo*, uint32_t> mBlobs;
     bool mDefaultsChecked = false;

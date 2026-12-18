@@ -97,6 +97,7 @@
   <a href="#matrices">Matrices</a>
   <a href="#structs">Structs</a>
   <a href="#arrays">Arrays</a>
+  <a href="#vectors">Vectors</a>
   <a href="#include">Including code</a>
   <a href="#import">Import and export</a>
   <a href="#hosttypes">Host defined types</a>
@@ -587,7 +588,62 @@ end</code></pre>
   <li>An array that a function makes lives until the outermost call of the script ends. Making a very large number of arrays in a
       loop is an error of the script ("the script used too much memory for the arrays").</li>
   <li>Not supported yet: arrays of strings or of arrays, an array as the field of a struct, an array as a parameter or a result of
-      an <code>export function</code>, and <code>==</code> on arrays. The <code>vector</code> and the <code>dict</code> come later.</li>
+      an <code>export function</code>, and <code>==</code> on arrays. The <code>dict</code> comes later.</li>
+</ul>
+
+<h2 id="vectors">Vectors</h2>
+<p>A <code>vector&lt;Type&gt;</code> is a list of values of the same type that grows and shrinks. It holds what an array can hold (numbers, bools, vectors,
+matrices and structs without strings). Indexing, the literals, copying, passing and the loop work as they do for arrays.</p>
+<pre class="c4"><code>struct Shot
+    vec2 position
+    float life = 1.5
+end
+
+vector&lt;Shot&gt; shots                        -- a script variable: it keeps its shots from call to call
+
+function Fire(vec2 where)
+    shots:Add({ position = where })       -- the life of the new shot is 1.5
+end
+
+function Update(float dt) : unsigned
+    unsigned i = 0
+    while i < shots:Count() do            -- (Count() - 1 would wrap around when there is nothing)
+        shots[i].life -= dt
+        i += 1
+    end
+    -- the dead are taken out from the end, so that the indices that are not looked at yet stay
+    unsigned n = shots:Count()
+    while n &gt; 0 do
+        n -= 1
+        if shots[n].life &lt;= 0.0 then
+            shots:Remove(n)
+        end
+    end
+    return shots:Count()
+end
+
+function Numbers() : int
+    vector&lt;int&gt; v = { 3, 1, 2 }
+    v:Add(10)
+    v:Insert(0, 7)                        -- 7 3 1 2 10
+    int last = v:Pop()                    -- 10, and v is 7 3 1 2
+    int total = 0
+    for int x in v do
+        total += x
+    end
+    return total + last
+end</code></pre>
+<ul>
+  <li>The methods: <code>Count()</code>, <code>Add(value)</code> (and <code>Add()</code>, which adds an element that has the starting value),
+      <code>Insert(index, value)</code>, <code>Remove(index)</code>, <code>Pop()</code> (takes the last element and gives it) and <code>Clear()</code>.
+      <code>Insert</code> can use the index <code>Count()</code>, the others need an index that exists.</li>
+  <li>A <code>[index]</code> or an index that is out of range is an error of the script, and so is <code>Pop()</code> of a vector that has nothing.</li>
+  <li>Changing the number of the elements of a vector in the loop that goes through it is an error of the script (even in a function that the loop calls). Changing the values
+      is fine. Collect the changes and make them after the loop.</li>
+  <li>Assigning a vector copies the elements (<code>b = a</code>), passing it to a function does not.
+      A vector that a function makes is given up when the outermost call ends. A vector that is a script variable keeps its elements, and its memory is counted by the
+      allocator of the application: when it is used up the script gets an error ("the script used too much memory for the vectors").</li>
+  <li>Not supported yet: vectors of strings, arrays or vectors, a vector as a field of a struct, as a parameter or a result of an <code>export function</code>, and <code>==</code>.</li>
 </ul>
 
 <h2 id="include">Including code</h2>
@@ -774,6 +830,7 @@ scripts that called each other.</p>
   <tr><td>Convert</td><td><code>int(x) unsigned(x) float(x) double(x) tostring(x)</code></td></tr>
   <tr><td>Method</td><td><code>object:Method(arguments)</code></td></tr>
   <tr><td>Array</td><td><code>array&lt;float, 4&gt; a = { 1.0, 2.0 }</code>, <code>a[i]</code> (unsigned, from 0), <code>a:Count()</code>, <code>for float x in a do ... end</code></td></tr>
+  <tr><td>Vector</td><td><code>vector&lt;int&gt; v = { 1, 2 }</code>, <code>v:Add(x)</code>, <code>v:Insert(i, x)</code>, <code>v:Remove(i)</code>, <code>v:Pop()</code>, <code>v:Clear()</code>, <code>v:Count()</code>, <code>v[i]</code></td></tr>
   <tr><td>Struct</td><td><code>struct Name  type field  type field = default  end</code>, made with <code>Name{ field = value }</code> or <code>{ field = value }</code></td></tr>
   <tr><td>Make an object</td><td><code>EntityArgs{ name = 'x', position = p }</code>, or just <code>{ name = 'x' }</code> where the type is known</td></tr>
   <tr><td>Field</td><td><code>object.name</code></td></tr>
@@ -788,7 +845,7 @@ parameter.</p>
 <table>
   <tr><th>Keyword</th><th>What it is for</th></tr>
   <tr><td><code>and</code> <code>or</code> <code>not</code></td><td>The logic operators.</td></tr>
-  <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>The containers: <code>array&lt;int, 4&gt;</code>. Only the array works yet.</td></tr>
+  <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>The containers: <code>array&lt;int, 4&gt;</code>, <code>vector&lt;int&gt;</code>. The <code>dict</code> does not work yet.</td></tr>
   <tr><td><code>as</code></td><td>Gives the name for an imported script: <code>import('Counter') as Count</code>.</td></tr>
   <tr><td><code>break</code></td><td>Leaves the loop that it is in.</td></tr>
   <tr><td><code>continue</code></td><td>Goes on with the next round of the loop that it is in.</td></tr>

@@ -2251,6 +2251,7 @@ void unit_test_compile_string_variables_use_the_allocator()
                 end
             end
         )");
+        Allocator::ResetHighWater(Allocator::Tag::Persistent);
         Allocator::SetLimit(Allocator::Tag::Persistent, 1000);
         const auto store = s.Find("store");
         const Slot arg = I(10000000);
@@ -2416,6 +2417,13 @@ void unit_test_compile_arrays()
             Particle p = a[1]
             return p.position.x * 100.0 + p.position.y * 10.0 + p.life + float(p.count)
         end
+        function struct_by_variable_index(unsigned i) : float
+            array<Particle, 3> a
+            a[2].position = vec2(1.0, 2.0)
+            a[2].count = 5
+            Particle p = a[i]
+            return p.position.x * 100.0 + p.position.y * 10.0 + p.life + float(p.count)
+        end
         function struct_element_assign() : float
             array<Particle, 2> a
             Particle p = { life = 9.0, count = 3 }
@@ -2499,6 +2507,8 @@ void unit_test_compile_arrays()
     TEST_REQUIRE(s.Call("struct_alive").i == 1);
     TEST_REQUIRE(Near(s.Call("struct_fields").f, 1000.0f + 20.0f + 3.0f + 4.0f));
     TEST_REQUIRE(s.Call("struct_element_assign").f == 9.0f);
+    TEST_REQUIRE(Near(s.Call("struct_by_variable_index", {u(2)}).f, 100.0f + 20.0f + 2.0f + 5.0f));
+    TEST_REQUIRE(Near(s.Call("struct_by_variable_index", {u(0)}).f, 2.0f));
     TEST_REQUIRE(Near(s.Call("struct_literal").f, 500.0f + 20.0f + 7.0f));
     TEST_REQUIRE(s.Call("struct_loop").f == 6.0f);
 
@@ -2555,6 +2565,451 @@ void unit_test_compile_arrays_use_the_arena()
     TEST_REQUIRE(s.Call("many", {MakeSlot(100)}).f == 100.0f);
 }
 
+void unit_test_compile_vector_containers()
+{
+    TEST_CASE(test::Type::Feature)
+
+    Script s(R"(
+        struct Particle
+            vec2 position
+            float life = 2.0
+            bool alive = true
+            int count
+        end
+        vector<int> numbers
+        vector<Particle> particles
+        vector<float> weights = { 0.5, 1.5, 2.5 }
+
+        function empty() : unsigned
+            vector<int> v
+            return v:Count()
+        end
+        function add_and_read() : int
+            vector<int> v
+            v:Add(10)
+            v:Add(20)
+            v:Add(30)
+            return v[0] * 10000 + v[1] * 100 + v[2] + int(v:Count()) * 1000000
+        end
+        function literal() : int
+            vector<int> v = { 1, 2, 3, 4 }
+            return v[0] * 1000 + v[1] * 100 + v[2] * 10 + v[3]
+        end
+        function typed_literal() : float
+            vector<float> v = vector<float>{ 1.0, 2.0, 3.0 }
+            return v[2] + float(v:Count())
+        end
+        function empty_literal() : unsigned
+            vector<int> v = {}
+            return v:Count()
+        end
+        function write(unsigned i, int x) : int
+            vector<int> v = { 0, 0, 0 }
+            v[i] = x
+            v[i] += 1
+            return v[i]
+        end
+        function insert_and_remove() : int
+            vector<int> v = { 1, 2, 3 }
+            v:Insert(1, 15)
+            v:Insert(4, 99)
+            v:Remove(0)
+            -- 15 2 3 99
+            return v[0] * 1000000 + v[1] * 10000 + v[2] * 100 + v[3] - 99 * 0 + int(v:Count())
+        end
+        function pop() : int
+            vector<int> v = { 1, 2, 3 }
+            int last = v:Pop()
+            return last * 100 + int(v:Count()) * 10 + v[1]
+        end
+        function clear() : unsigned
+            vector<int> v = { 1, 2, 3 }
+            v:Clear()
+            v:Add(5)
+            return v:Count()
+        end
+        function sum() : int
+            vector<int> v = { 1, 2, 3, 4 }
+            int total = 0
+            for int x in v do
+                total += x
+            end
+            return total
+        end
+        function sum_empty() : int
+            vector<int> v
+            int total = 7
+            for int x in v do
+                total += x
+            end
+            return total
+        end
+        function grow(int n) : int
+            vector<int> v
+            for int i = 1, n do
+                v:Add(i)
+            end
+            return v[unsigned(n - 1)] * 10 + int(v:Count())
+        end
+        function grow_sum(int n) : int
+            vector<int> v
+            for int i = 1, n do
+                v:Add(i)
+            end
+            int total = 0
+            for int x in v do
+                total += x
+            end
+            return total
+        end
+        function copy_is_a_copy() : int
+            vector<int> a = { 1, 2, 3 }
+            vector<int> b = a
+            b[0] = 100
+            b:Add(4)
+            return a[0] * 1000 + int(a:Count()) * 100 + b[0] + int(b:Count()) * 10000
+        end
+        function assign_copies() : int
+            vector<int> a = { 1, 2, 3 }
+            vector<int> b = { 9 }
+            b = a
+            a[1] = 50
+            return b[1] * 10 + int(b:Count())
+        end
+        function change(vector<int> v)
+            v[0] = 99
+            v:Add(7)
+        end
+        function by_reference() : int
+            vector<int> v = { 1, 2, 3 }
+            change(v)
+            return v[0] * 100 + int(v:Count())
+        end
+        function assign_to_parameter(vector<int> v)
+            v = { 4, 5 }
+        end
+        function parameter_is_written_through() : int
+            vector<int> v = { 1, 2, 3 }
+            assign_to_parameter(v)
+            return int(v:Count()) * 10 + v[1]
+        end
+        function make() : vector<int>
+            vector<int> v = { 5, 6 }
+            return v
+        end
+        function returned() : int
+            vector<int> v = make()
+            v:Add(7)
+            return v[0] * 100 + v[1] * 10 + v[2]
+        end
+        function vectors() : float
+            vector<vec3> v
+            v:Add(vec3(1.0, 2.0, 3.0))
+            v:Add()
+            v[1] = v[0]
+            v[1].y = 20.0
+            return v[0].y + v[1].y + v[1].z
+        end
+        function matrices() : float
+            vector<mat3> v
+            v:Add(mat3(2.0))
+            mat3 m = v[0]
+            vec3 r = m * vec3(1.0, 1.0, 1.0)
+            return r.x + r.y
+        end
+        function struct_defaults() : float
+            vector<Particle> v
+            v:Add()
+            v:Add()
+            return v[1].life + float(v[0].count)
+        end
+        function struct_fields() : float
+            vector<Particle> v
+            v:Add()
+            v:Add({ life = 9.0, count = 3 })
+            v[0].position = vec2(1.0, 2.0)
+            v[0].position.x = 10.0
+            v[0].life += 1.0
+            unsigned i = 1
+            Particle p = v[i]
+            return v[0].position.x * 100.0 + v[0].position.y * 10.0 + v[0].life + p.life * 1000.0 + float(p.count)
+        end
+        function struct_literal() : float
+            vector<Particle> v = { { life = 5.0 }, { count = 7 } }
+            return v[0].life * 100.0 + v[1].life * 10.0 + float(v[1].count)
+        end
+        function struct_loop() : float
+            vector<Particle> v
+            v:Add()
+            v:Add({ life = 4.0 })
+            float total = 0.0
+            for Particle p in v do
+                total += p.life
+            end
+            return total
+        end
+        function modify_value_in_loop() : int
+            vector<int> v = { 1, 2, 3 }
+            for int x in v do
+                v[0] = 100
+            end
+            return v[0]
+        end
+        function add_in_loop()
+            vector<int> v = { 1, 2, 3 }
+            for int x in v do
+                v:Add(x)
+            end
+        end
+        function remove_in_last_round()
+            vector<int> v = { 1, 2, 3 }
+            for int x in v do
+                if x == 3 then
+                    v:Clear()
+                end
+            end
+        end
+        function add_in_loop_by_call()
+            vector<int> v = { 1, 2, 3 }
+            for int x in v do
+                grow_it(v)
+            end
+        end
+        function grow_it(vector<int> v)
+            v:Add(1)
+        end
+        function value_that_changes_the_vector(vector<int> v) : int
+            v:Add(1)
+            return 5
+        end
+        function store_after_the_value() : int
+            -- the call moves the buffer of the vector while the element is written
+            vector<int> v = { 1 }
+            v[0] = value_that_changes_the_vector(v)
+            int i = 0
+            for int k = 1, 20 do
+                v[0] = value_that_changes_the_vector(v)
+            end
+            return v[0] * 100 + int(v:Count())
+        end
+        function pop_empty()
+            vector<int> v
+            int x = v:Pop()
+        end
+        function remove_out_of_range()
+            vector<int> v = { 1 }
+            v:Remove(1)
+        end
+        function insert_out_of_range()
+            vector<int> v = { 1 }
+            v:Insert(2, 5)
+        end
+
+        function globals_add(int x)
+            numbers:Add(x)
+        end
+        function globals_count() : unsigned
+            return numbers:Count()
+        end
+        function globals_get(unsigned i) : int
+            return numbers[i]
+        end
+        function globals_copy_in() : int
+            vector<int> a = { 1, 2, 3, 4 }
+            numbers = a
+            a[0] = 100
+            return numbers[0] * 10 + int(numbers:Count())
+        end
+        function globals_literal() : int
+            numbers = { 9, 8, 7 }
+            return numbers[2]
+        end
+        function globals_pass() : int
+            grow_it(numbers)
+            return int(numbers:Count())
+        end
+        function globals_clear()
+            numbers:Clear()
+        end
+        function global_particles() : float
+            particles:Add()
+            return particles[particles:Count() - 1].life
+        end
+        function global_defaults() : float
+            return weights[0] + weights[1] + weights[2]
+        end
+        function global_loop() : int
+            int total = 0
+            for int x in numbers do
+                total += x
+            end
+            return total
+        end
+        function global_grow(int n)
+            for int i = 1, n do
+                numbers:Add(i)
+            end
+        end
+    )");
+
+    const auto u = [](uint32_t v) { return MakeSlot(v); };
+    TEST_REQUIRE(s.Call("empty").u == 0u);
+    TEST_REQUIRE(s.Call("add_and_read").i == 3000000 + 10 * 10000 + 20 * 100 + 30);
+    TEST_REQUIRE(s.Call("literal").i == 1234);
+    TEST_REQUIRE(s.Call("typed_literal").f == 6.0f);
+    TEST_REQUIRE(s.Call("empty_literal").u == 0u);
+    TEST_REQUIRE(s.Call("write", {u(2), MakeSlot(10)}).i == 11);
+    TEST_REQUIRE(s.Call("insert_and_remove").i == 15 * 1000000 + 2 * 10000 + 3 * 100 + 99 + 4);
+    TEST_REQUIRE(s.Call("pop").i == 300 + 20 + 2);
+    TEST_REQUIRE(s.Call("clear").u == 1u);
+    TEST_REQUIRE(s.Call("sum").i == 10);
+    TEST_REQUIRE(s.Call("sum_empty").i == 7);
+    TEST_REQUIRE(s.Call("grow", {MakeSlot(1000)}).i == 1000 * 10 + 1000);
+    TEST_REQUIRE(s.Call("grow_sum", {MakeSlot(5000)}).i == 5000 * 5001 / 2);
+    TEST_REQUIRE(s.Call("copy_is_a_copy").i == 1000 + 300 + 100 + 40000);
+    TEST_REQUIRE(s.Call("assign_copies").i == 23);
+    TEST_REQUIRE(s.Call("by_reference").i == 9904);
+    TEST_REQUIRE(s.Call("parameter_is_written_through").i == 25);
+    TEST_REQUIRE(s.Call("returned").i == 567);
+    TEST_REQUIRE(Near(s.Call("vectors").f, 2.0f + 20.0f + 3.0f));
+    TEST_REQUIRE(Near(s.Call("matrices").f, 4.0f));
+    TEST_REQUIRE(Near(s.Call("struct_defaults").f, 2.0f));
+    TEST_REQUIRE(Near(s.Call("struct_fields").f, 1000.0f + 20.0f + 3.0f + 9000.0f + 3.0f));
+    TEST_REQUIRE(Near(s.Call("struct_literal").f, 500.0f + 20.0f + 7.0f));
+    TEST_REQUIRE(Near(s.Call("struct_loop").f, 6.0f));
+    TEST_REQUIRE(s.Call("modify_value_in_loop").i == 100);
+    TEST_REQUIRE(s.Call("store_after_the_value").i == 500 + 22);
+
+    const auto fails = [&](const char* name, const char* text) {
+        const auto fn = s.Find(name);
+        Slot result {};
+        std::string error;
+        const bool ok = s.vm.TryCall(fn, nullptr, 0, &result, &error);
+        if (ok || error.find(text) == std::string::npos)
+            std::fprintf(stderr, "%s: expected '%s' got ok=%d '%s'\n", name, text, ok, error.c_str());
+        TEST_REQUIRE(!ok);
+        TEST_REQUIRE(Contains(error, text));
+    };
+    fails("add_in_loop", "the vector was changed while the loop goes through it");
+    fails("remove_in_last_round", "the vector was changed while the loop goes through it");
+    fails("add_in_loop_by_call", "the vector was changed while the loop goes through it");
+    fails("pop_empty", "the vector is empty");
+    fails("remove_out_of_range", "the index 1 is out of range, the vector has 1 elements");
+    fails("insert_out_of_range", "the index 2 is out of range, the vector has 1 elements");
+
+    // the vectors that are script variables keep their elements from a call to the next
+    TEST_REQUIRE(s.Call("globals_count").u == 0u);
+    s.Call("globals_add", {MakeSlot(5)});
+    s.Call("globals_add", {MakeSlot(6)});
+    TEST_REQUIRE(s.Call("globals_count").u == 2u);
+    TEST_REQUIRE(s.Call("globals_get", {u(1)}).i == 6);
+    TEST_REQUIRE(s.Call("globals_copy_in").i == 10 + 4);
+    TEST_REQUIRE(s.Call("globals_literal").i == 7);
+    TEST_REQUIRE(s.Call("globals_pass").i == 4);
+    TEST_REQUIRE(s.Call("global_loop").i == 9 + 8 + 7 + 1);
+    s.Call("globals_clear");
+    TEST_REQUIRE(s.Call("globals_count").u == 0u);
+    s.Call("global_grow", {MakeSlot(3000)});
+    TEST_REQUIRE(s.Call("globals_count").u == 3000u);
+    TEST_REQUIRE(s.Call("globals_get", {u(2999)}).i == 3000);
+    TEST_REQUIRE(s.Call("global_particles").f == 2.0f);
+    TEST_REQUIRE(s.Call("global_particles").f == 2.0f);
+    TEST_REQUIRE(Near(s.Call("global_defaults").f, 4.5f));
+    {
+        const auto fn = s.Find("globals_get");
+        const Slot arg = u(3000);
+        Slot result {};
+        std::string error;
+        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the index 3000 is out of range, the vector has 3000 elements"));
+    }
+}
+
+void unit_test_compile_vectors_use_the_allocator()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using Tag = Allocator::Tag;
+    const auto before = Allocator::GetStats(Tag::Persistent).in_use;
+    {
+        Script s(R"(
+            vector<float> big
+            function fill(int n) : float
+                vector<float> v
+                for int i = 1, n do
+                    v:Add(1.0)
+                end
+                return float(v:Count())
+            end
+            function fill_big(int n)
+                for int i = 1, n do
+                    big:Add(1.0)
+                end
+            end
+            function nothing()
+            end
+        )");
+        // a vector that grows past the threshold is in the allocator for the length of the call
+        TEST_REQUIRE(s.Call("fill", {MakeSlot(10000)}).f == 10000.0f);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
+        s.Call("nothing");
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+
+        // a small one never leaves the arena
+        TEST_REQUIRE(s.Call("fill", {MakeSlot(100)}).f == 100.0f);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+
+        // the limit is an error of the script, and the VM is fine afterwards
+        Allocator::SetLimit(Tag::Persistent, before + 16 * 1024);
+        const auto fn = s.Find("fill");
+        const Slot arg = MakeSlot(100000);
+        Slot result {};
+        std::string error;
+        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the script used too much memory for the vectors"));
+        s.Call("nothing");
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+        TEST_REQUIRE(!s.vm.TryCall(s.Find("fill_big"), &arg, 1, &result, &error));
+        Allocator::SetLimit(Tag::Persistent, 0);
+        s.Call("fill_big", {MakeSlot(10)});
+        // the buffers of the script variables are given back with the VM
+    }
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+}
+
+void unit_test_compile_vector_errors()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const auto error = [](const std::string& source) { return CompileError(source); };
+    TEST_REQUIRE(Contains(error("function f() vector<string> v end"), "a vector of strings is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() vector<array<int, 2>> v end"), "a vector of arrays is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() vector<vector<int>> v end"), "a vector of vectors is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() array<vector<int>, 2> v end"), "an array of vectors is not supported yet"));
+    TEST_REQUIRE(Contains(error("struct S string name end\nfunction f() vector<S> v end"), "the struct has a string"));
+    TEST_REQUIRE(Contains(error("struct S vector<int> a end"), "cannot be a vector"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> v end"), "the dict is not supported yet"));
+    // the type of the elements is part of the type
+    TEST_REQUIRE(Contains(error("function f() vector<int> a = vector<float>{ 1.0 } end"), "makes vector<float> but vector<int> is needed"));
+    TEST_REQUIRE(Contains(error("function g(vector<int> a) end\nfunction f() vector<float> a g(a) end"), "must be vector<int> but it is vector<float>"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a array<int, 2> b = a end"), "must be array<int, 2> but it is vector<int>"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a = { 1.5 } end"), "the value of the element 0 must be int but it is float"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a = { x = 1 } end"), "the values of a vector have no names"));
+    // the index and the methods
+    TEST_REQUIRE(Contains(error("function f() vector<int> a int i = 0 a[i] = 1 end"), "the index of the vector must be unsigned but it is int"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a a:Size() end"), "a vector has no method 'Size'"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a a:Add('x') end"), "the value that is added must be int but it is string"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a a:Add(1, 2) end"), "'Add' takes 1 argument but 2 are given"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a a:Insert(1) end"), "'Insert' takes 2 arguments but 1 is given"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a int i = 0 a:Remove(i) end"), "the index of the element must be unsigned but it is int"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> a a:Count(1) end"), "'Count' takes 0 arguments but 1 is given"));
+    TEST_REQUIRE(Contains(error("function f() : int vector<int> a return a:Clear() end"), "this call doesn't return a value"));
+    TEST_REQUIRE(Contains(error("function f() : int vector<int> a return a == a end"), "the operator '=='"));
+    TEST_REQUIRE(Contains(error("export function f(vector<int> a) end"), "an exported function cannot take a vector yet"));
+    TEST_REQUIRE(Contains(error("export function f() : vector<int> vector<int> a return a end"), "an exported function cannot return a vector yet"));
+    TEST_REQUIRE(CompileError("vector<int> a\nfunction f() a:Add(1) a[0] = 3 end").empty());
+}
+
 void unit_test_compile_array_errors()
 {
     TEST_CASE(test::Type::Feature)
@@ -2567,7 +3022,6 @@ void unit_test_compile_array_errors()
     TEST_REQUIRE(Contains(error("function f() array<Node, 2> a end"), "an array cannot hold"));
     TEST_REQUIRE(Contains(error("struct S string name end\nfunction f() array<S, 2> a end"), "the struct has a string"));
     TEST_REQUIRE(Contains(error("struct S array<int, 2> a end"), "cannot be an array"));
-    TEST_REQUIRE(Contains(error("function f() vector<int> v end"), "the vector is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() dict<int, int> v end"), "the dict is not supported yet"));
     // the type of the elements and the number are part of the type
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a = array<int, 3>{ 1, 2, 3 } end"), "makes array<int, 3> but array<int, 2> is needed"));
@@ -2579,7 +3033,7 @@ void unit_test_compile_array_errors()
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a int i = 0 a[i] = 1 end"), "the index of the array must be unsigned but it is int (convert it with unsigned(...))"));
     TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[2] end"), "the index 2 is out of range, the array has 2 elements"));
     TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[-1] end"), "cannot be an unsigned"));
-    TEST_REQUIRE(Contains(error("function f() : int int a return a[0] end"), "only an array can be indexed, not int"));
+    TEST_REQUIRE(Contains(error("function f() : int int a return a[0] end"), "only an array or a vector can be indexed, not int"));
     TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[0].x end"), "the type 'int' has no field 'x'"));
     TEST_REQUIRE(Contains(error("struct P float x end\nfunction f() : float array<P, 2> a return a[0].y end"), "the struct 'P' has no field 'y'"));
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a a[0] = 'text' end"), "the value assigned to the element must be int but it is string"));
@@ -7062,11 +7516,14 @@ int test_main(int argc, char* argv[])
     unit_test_compile_arrays();
     unit_test_compile_arrays_use_the_arena();
     unit_test_compile_array_errors();
+    unit_test_compile_vector_containers();
+    unit_test_compile_vector_errors();
     unit_test_compile_struct_variables();
     unit_test_compile_struct_layout();
     unit_test_compile_struct_include();
     unit_test_compile_struct_errors();
     unit_test_compile_string_variables_use_the_allocator();
+    unit_test_compile_vectors_use_the_allocator();
     unit_test_compile_bitwise();
     unit_test_compile_literals();
     unit_test_compile_doubles();

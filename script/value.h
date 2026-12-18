@@ -44,7 +44,10 @@ namespace script
         Struct,
         // array<Element, Count>. A value of it is a register with the address of the array in memory (the header
         // and then the elements, see ArrayHeader). The element type and the count are known to the compiler only.
-        Array
+        Array,
+        // vector<Element>: a register with the address of the header of a growable array (VectorHeader). The type of
+        // the elements is known to the compiler only.
+        Vector
     };
 
     // The name of the type in the language.
@@ -68,6 +71,7 @@ namespace script
             case Type::Object:   return "object";
             case Type::Struct:   return "struct";
             case Type::Array:    return "array";
+            case Type::Vector:   return "vector";
         }
         return "?";
     }
@@ -117,6 +121,36 @@ namespace script
     constexpr uint32_t kArrayHeaderSize = 16;
     static_assert(sizeof(ArrayHeader) == kArrayHeaderSize);
 
+    // A vector is a header and a buffer of elements in the memory form that is somewhere else, because the buffer
+    // grows. A register that holds a vector holds the address of the header, which never moves. The buffer is in
+    // the arena until it passes kVectorSpillThreshold, then it is in the shared allocator (Persistent) and the
+    // arena has a finalizer that gives it back. The buffer of a script variable is always in the allocator.
+    struct VectorHeader {
+        uint32_t count;
+        // the size of an element in bytes
+        uint32_t stride;
+        // the number of elements that the buffer has room for
+        uint32_t capacity;
+        // changed every time the number of elements changes, so that a loop notices
+        uint32_t version;
+        char* data;
+        uint32_t flags;
+        uint32_t reserved;
+    };
+    constexpr uint32_t kVectorHeaderSize = 32;
+    static_assert(sizeof(VectorHeader) == kVectorHeaderSize);
+    // the buffer is always in the allocator: the vector is a script variable
+    constexpr uint32_t kVectorPersistent = 1;
+    // the buffer is in the allocator, and has to be given back
+    constexpr uint32_t kVectorSpilled    = 2;
+    // the arena has the finalizer of the vector
+    constexpr uint32_t kVectorFinalizer  = 4;
+    // the buffers that are bigger than this are not in the arena (a call that grows a vector would
+    // keep the old buffers until it ends, and the arena keeps only its first chunk when it is reset)
+    constexpr size_t kVectorSpillThreshold = 4096;
+    // the largest buffer
+    constexpr uint64_t kMaxVectorBytes = 0x40000000;
+
     // The layout in memory of a type that is not a struct.
     inline MemoryLayout MemoryLayoutOf(Type type) noexcept
     {
@@ -138,6 +172,7 @@ namespace script
             case Type::Void:
             case Type::Struct:
             case Type::Array:
+            case Type::Vector:
                 break;
         }
         return {0, 1};

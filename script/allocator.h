@@ -87,6 +87,10 @@ namespace script
         // makes the next allocations fail. Meant to be set by the host at the start.
         static void SetLimit(Tag tag, size_t bytes);
 
+        // The high water mark starts again from what is in use now. For the tests and for a host that
+        // measures one phase of the program.
+        static void ResetHighWater(Tag tag);
+
         // Use another allocator. Only when nothing is allocated, for example at the start of the
         // program, before any VM exists.
         static void SetBackend(const Backend& backend);

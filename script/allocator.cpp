@@ -114,6 +114,12 @@ Allocator::Stats Allocator::GetStats(Tag tag)
     return stats;
 }
 
+void Allocator::ResetHighWater(Tag tag)
+{
+    auto& state = StateOf(tag);
+    state.high_water.store(state.in_use.load(std::memory_order_relaxed), std::memory_order_relaxed);
+}
+
 size_t Allocator::GetTotalInUse()
 {
     size_t total = 0;

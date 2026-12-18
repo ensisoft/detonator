@@ -29,6 +29,7 @@
 
 #include "base/assert.h"
 #include "script/native.h"
+#include "script/vector.h"
 #include "script/verify.h"
 #include "script/vm.h"
 
@@ -149,7 +150,18 @@ VM::VM(size_t stack_slots, size_t max_frames, size_t arena_limit)
   , mMaxFrames(max_frames)
 {}
 
-VM::~VM() = default;
+VM::~VM()
+{
+    ReleaseGlobalVectors();
+}
+
+void VM::ReleaseGlobalVectors()
+{
+    auto* bytes = reinterpret_cast<char*>(mGlobalBytes.data());
+    for (const auto offset : mGlobalVectors)
+        VectorRelease(reinterpret_cast<VectorHeader*>(bytes + offset));
+    mGlobalVectors.clear();
+}
 
 bool VM::Load(const Program* program, std::string* error)
 {
@@ -349,12 +361,21 @@ size_t VM::ClearDeadReferences()
 // the same call can still be using it.
 void VM::ResetGlobalArrays()
 {
+    ReleaseGlobalVectors();
     mGlobalBytes.assign((mProgram->global_bytes + 15) / 16, MakeSlot(0));
     auto* bytes = reinterpret_cast<char*>(mGlobalBytes.data());
     for (const auto& array : mProgram->global_arrays)
     {
         const ArrayHeader header {array.count, array.stride, {0, 0}};
         std::memcpy(bytes + array.offset, &header, sizeof(header));
+    }
+    for (const auto& vec : mProgram->global_vectors)
+    {
+        VectorHeader header {};
+        header.stride = vec.stride;
+        header.flags  = kVectorPersistent;
+        std::memcpy(bytes + vec.offset, &header, sizeof(header));
+        mGlobalVectors.push_back(vec.offset);
     }
 }
 
@@ -784,6 +805,128 @@ Slot VM::Run(const Function* fn)
         std::memmove(dst + kArrayHeaderSize, src + kArrayHeaderSize, static_cast<size_t>(dst_header.count) * dst_header.stride);
         NEXT();
     }
+
+    // vectors: the header is where the register points, the elements are in its buffer
+    #define VECTOR(reg) (static_cast<VectorHeader*>((reg).p))
+    CASE(VEC_NEW) {
+        auto* vec = reinterpret_cast<VectorHeader*>(arena->AllocateAligned(kVectorHeaderSize, 16));
+        if (SCRIPT_UNLIKELY(!vec))
+            FAIL("the script used too much memory for the vectors");
+        std::memset(static_cast<void*>(vec), 0, kVectorHeaderSize);
+        vec->stride = pc->b;
+        if (pc->c && SCRIPT_UNLIKELY(!VectorReserve(vec, pc->c, arena)))
+            FAIL("the script used too much memory for the vectors");
+        RA = MakeSlot(static_cast<void*>(vec));
+        NEXT();
+    }
+    CASE(VEC_IDX) {
+        auto* vec = VECTOR(RB);
+        const uint32_t index = RC.u;
+        if (SCRIPT_UNLIKELY(index >= vec->count))
+        {
+            char message[96];
+            std::snprintf(message, sizeof(message), "the index %u is out of range, the vector has %u elements",
+                          static_cast<unsigned>(index), static_cast<unsigned>(vec->count));
+            FAIL(message);
+        }
+        RA = MakeSlot(static_cast<void*>(vec->data + static_cast<size_t>(index) * vec->stride));
+        NEXT();
+    }
+    CASE(VEC_ADD)
+    CASE(VEC_ADD_D) {
+        auto* vec = VECTOR(RB);
+        if (SCRIPT_UNLIKELY(vec->count == 0xffffffffu || !VectorReserve(vec, vec->count + 1, arena)))
+            FAIL("the script used too much memory for the vectors");
+        char* element = vec->data + static_cast<size_t>(vec->count) * vec->stride;
+        if (pc->GetOp() == Op::VEC_ADD_D)
+        {
+            const auto& blob = blobs[pc->c];
+            if (SCRIPT_UNLIKELY(blob.size() != vec->stride))
+                FAIL("the starting value does not fit the elements of the vector");
+            std::memcpy(element, blob.data(), vec->stride);
+        }
+        else std::memset(element, 0, vec->stride);
+        vec->count++;
+        vec->version++;
+        RA = MakeSlot(static_cast<void*>(element));
+        NEXT();
+    }
+    CASE(VEC_INSERT) {
+        auto* vec = VECTOR(RB);
+        const uint32_t index = RC.u;
+        if (SCRIPT_UNLIKELY(index > vec->count))
+        {
+            char message[96];
+            std::snprintf(message, sizeof(message), "the index %u is out of range, the vector has %u elements",
+                          static_cast<unsigned>(index), static_cast<unsigned>(vec->count));
+            FAIL(message);
+        }
+        if (SCRIPT_UNLIKELY(vec->count == 0xffffffffu || !VectorReserve(vec, vec->count + 1, arena)))
+            FAIL("the script used too much memory for the vectors");
+        char* element = vec->data + static_cast<size_t>(index) * vec->stride;
+        std::memmove(element + vec->stride, element, static_cast<size_t>(vec->count - index) * vec->stride);
+        std::memset(element, 0, vec->stride);
+        vec->count++;
+        vec->version++;
+        RA = MakeSlot(static_cast<void*>(element));
+        NEXT();
+    }
+    CASE(VEC_REMOVE) {
+        auto* vec = VECTOR(RA);
+        const uint32_t index = RB.u;
+        if (SCRIPT_UNLIKELY(index >= vec->count))
+        {
+            char message[96];
+            std::snprintf(message, sizeof(message), "the index %u is out of range, the vector has %u elements",
+                          static_cast<unsigned>(index), static_cast<unsigned>(vec->count));
+            FAIL(message);
+        }
+        char* element = vec->data + static_cast<size_t>(index) * vec->stride;
+        std::memmove(element, element + vec->stride, static_cast<size_t>(vec->count - index - 1) * vec->stride);
+        vec->count--;
+        vec->version++;
+        NEXT();
+    }
+    CASE(VEC_POP) {
+        auto* vec = VECTOR(RB);
+        if (SCRIPT_UNLIKELY(vec->count == 0))
+            FAIL("the vector is empty, there is nothing to take");
+        vec->count--;
+        vec->version++;
+        // the element is still in the buffer until the next one is added
+        RA = MakeSlot(static_cast<void*>(vec->data + static_cast<size_t>(vec->count) * vec->stride));
+        NEXT();
+    }
+    CASE(VEC_CLEAR) {
+        auto* vec = VECTOR(RA);
+        vec->count = 0;
+        vec->version++;
+        NEXT();
+    }
+    CASE(VEC_COUNT) { RA = MakeSlot(VECTOR(RB)->count); NEXT(); }
+    CASE(VEC_VERSION) { RA = MakeSlot(VECTOR(RB)->version); NEXT(); }
+    CASE(VEC_CHECK) {
+        if (SCRIPT_UNLIKELY(VECTOR(RA)->version != RB.u))
+            FAIL("the vector was changed while the loop goes through it");
+        NEXT();
+    }
+    CASE(VEC_COPY) {
+        auto* dst = VECTOR(RA);
+        const auto* src = VECTOR(RB);
+        if (SCRIPT_UNLIKELY(dst->stride != src->stride))
+            FAIL("the vectors are not of the same type");
+        if (dst != src)
+        {
+            if (SCRIPT_UNLIKELY(!VectorReserve(dst, src->count, arena)))
+                FAIL("the script used too much memory for the vectors");
+            if (src->count)
+                std::memcpy(dst->data, src->data, static_cast<size_t>(src->count) * src->stride);
+            dst->count = src->count;
+        }
+        dst->version++;
+        NEXT();
+    }
+    #undef VECTOR
 
     // loads and stores in the memory form
     #define ADDR_B (static_cast<char*>(RB.p) + pc->c)

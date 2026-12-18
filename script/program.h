@@ -155,6 +155,12 @@ namespace script
             uint32_t stride = 0;
         };
         std::vector<GlobalArray> global_arrays;
+        // The vectors that are script variables: only the header is in the block (kVectorHeaderSize bytes).
+        struct GlobalVector {
+            uint32_t offset = 0;
+            uint32_t stride = 0;
+        };
+        std::vector<GlobalVector> global_vectors;
         // The structs that the script declares, and the ones of the scripts that it includes.
         std::vector<StructType> structs;
         std::vector<Slot> constants;

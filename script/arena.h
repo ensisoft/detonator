@@ -127,6 +127,16 @@ namespace script
             return object;
         }
 
+        // Run the function with the object when the arena is reset (in the reverse order of making them). Used
+        // by the things that own memory that is not in the arena. Returns false when there are too many.
+        bool RegisterFinalizer(void* object, void (*destroy)(void*))
+        {
+            if (mFinalizers.size() >= kMaxFinalizers)
+                return false;
+            mFinalizers.push_back(Finalizer {object, destroy});
+            return true;
+        }
+
         // Like Allocate but the address has the alignment (a power of two,
         // at most kMaxAlignment).
         char* AllocateAligned(size_t size, size_t alignment)

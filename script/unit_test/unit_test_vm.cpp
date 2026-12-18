@@ -411,7 +411,7 @@ void unit_test_arrays_in_memory()
         as.EmitImm(Op::ARR_GADDR, 0, 16);
         as.Emit(Op::RET0);
         as.EndFunction();
-        ExpectRejected(program, "is not the place of an array of the script variables");
+        ExpectRejected(program, "is not the place of an array or a vector of the script variables");
     }
     {
         Program program;
@@ -423,6 +423,191 @@ void unit_test_arrays_in_memory()
         as.Emit(Op::RET0);
         as.EndFunction();
         ExpectRejected(program, "outside of their storage");
+    }
+}
+
+void unit_test_vectors_in_memory()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // add, insert, remove, pop and the count of a vector of ints
+    {
+        Program program;
+        Assembler as(program);
+        as.BeginFunction("f", 0, 16);
+        as.Emit(Op::VEC_NEW, 0, 4, 0);
+        for (int value : {10, 20, 30})
+        {
+            as.Emit(Op::VEC_ADD, 2, 0);
+            as.EmitImm(Op::LOADI, 1, value);
+            as.Emit(Op::ST32, 2, 1, 0);
+        }
+        // insert 15 at the index 1: 10 15 20 30
+        as.EmitImm(Op::LOADI, 3, 1);
+        as.Emit(Op::VEC_INSERT, 2, 0, 3);
+        as.EmitImm(Op::LOADI, 1, 15);
+        as.Emit(Op::ST32, 2, 1, 0);
+        // remove the first: 15 20 30
+        as.EmitImm(Op::LOADI, 3, 0);
+        as.Emit(Op::VEC_REMOVE, 0, 3);
+        // take the last: 30, the vector is 15 20
+        as.Emit(Op::VEC_POP, 2, 0);
+        as.Emit(Op::LD32, 4, 2, 0);
+        as.Emit(Op::VEC_COUNT, 5, 0);
+        // the element 1 is 20
+        as.EmitImm(Op::LOADI, 3, 1);
+        as.Emit(Op::VEC_IDX, 2, 0, 3);
+        as.Emit(Op::LD32, 6, 2, 0);
+        // count * 10000 + popped * 100 + element
+        as.EmitImm(Op::LOADI, 7, 10000);
+        as.Emit(Op::MUL_I, 7, 5, 7);
+        as.EmitImm(Op::LOADI, 8, 100);
+        as.Emit(Op::MUL_I, 8, 4, 8);
+        as.Emit(Op::ADD_I, 7, 7, 8);
+        as.Emit(Op::ADD_I, 7, 7, 6);
+        as.Emit(Op::RET, 7);
+        as.EndFunction();
+
+        // the errors
+        as.BeginFunction("empty_pop", 0, 4);
+        as.Emit(Op::VEC_NEW, 0, 4, 0);
+        as.Emit(Op::VEC_POP, 1, 0);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        as.BeginFunction("out_of_range", 1, 4);
+        as.Emit(Op::VEC_NEW, 1, 4, 0);
+        as.Emit(Op::VEC_ADD, 2, 1);
+        as.Emit(Op::VEC_IDX, 2, 1, 0);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        as.BeginFunction("loop_check", 0, 8);
+        as.Emit(Op::VEC_NEW, 0, 4, 0);
+        as.Emit(Op::VEC_VERSION, 1, 0);
+        as.Emit(Op::VEC_CHECK, 0, 1);
+        as.Emit(Op::VEC_ADD, 2, 0);
+        as.Emit(Op::VEC_CHECK, 0, 1);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        TEST_REQUIRE(vm.Call(0).i == 2 * 10000 + 30 * 100 + 20);
+        Slot result {};
+        TEST_REQUIRE(!vm.TryCall(1, nullptr, 0, &result, &error));
+        TEST_REQUIRE(Contains(error, "the vector is empty"));
+        const Slot arg = U(1);
+        TEST_REQUIRE(!vm.TryCall(2, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the index 1 is out of range, the vector has 1 elements"));
+        TEST_REQUIRE(!vm.TryCall(3, nullptr, 0, &result, &error));
+        TEST_REQUIRE(Contains(error, "the vector was changed while the loop goes through it"));
+    }
+
+    // a buffer that grows past the threshold is in the allocator, and is given back when the next call begins
+    {
+        using Tag = Allocator::Tag;
+        const auto before = Allocator::GetStats(Tag::Persistent).in_use;
+        Program program;
+        Assembler as(program);
+        // 3000 elements of 4 bytes
+        as.BeginFunction("fill", 0, 8);
+        as.Emit(Op::VEC_NEW, 0, 4, 0);
+        as.EmitImm(Op::LOADI, 1, 0);
+        as.EmitImm(Op::LOADI, 2, 3000);
+        auto top = as.NewLabel();
+        auto end = as.NewLabel();
+        as.Bind(top);
+        as.Branch(Op::JLE_I, 2, 1, end);
+        as.Emit(Op::VEC_ADD, 3, 0);
+        as.Emit(Op::ST32, 3, 1, 0);
+        as.Emit(Op::ADDI_I, 1, 1, 1);
+        as.Jump(top);
+        as.Bind(end);
+        // the last element and the count
+        as.EmitImm(Op::LOADI, 4, 2999);
+        as.Emit(Op::VEC_IDX, 3, 0, 4);
+        as.Emit(Op::LD32, 5, 3, 0);
+        as.Emit(Op::RET, 5);
+        as.EndFunction();
+        as.BeginFunction("nothing", 0, 2);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        TEST_REQUIRE(vm.Call(0).i == 2999);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
+        vm.Call(1);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+
+        // when the allocator refuses, the script gets an error
+        Allocator::SetLimit(Tag::Persistent, before + 1024);
+        Slot result {};
+        TEST_REQUIRE(!vm.TryCall(0, nullptr, 0, &result, &error));
+        TEST_REQUIRE(Contains(error, "the script used too much memory for the vectors"));
+        Allocator::SetLimit(Tag::Persistent, 0);
+        TEST_REQUIRE(vm.Call(0).i == 2999);
+    }
+    TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
+
+    // a vector that is a script variable keeps its elements, its buffer is in the allocator and the VM gives it back
+    {
+        using Tag = Allocator::Tag;
+        Program program;
+        Assembler as(program);
+        program.global_bytes = 32;
+        program.global_vectors.push_back(Program::GlobalVector {0, 4});
+        as.BeginFunction("push", 1, 6);
+        as.EmitImm(Op::ARR_GADDR, 2, 0);
+        as.Emit(Op::VEC_ADD, 3, 2);
+        as.Emit(Op::ST32, 3, 0, 0);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        as.BeginFunction("sum", 0, 8);
+        as.EmitImm(Op::ARR_GADDR, 0, 0);
+        as.Emit(Op::VEC_COUNT, 1, 0);
+        as.Emit(Op::RET, 1);
+        as.EndFunction();
+        {
+            VM vm(256, 8);
+            std::string error;
+            TEST_REQUIRE(vm.Load(&program, &error));
+            TEST_REQUIRE(vm.Call(1).u == 0u);
+            for (int i=0; i<10; ++i)
+                vm.Call(0, {I(i)});
+            TEST_REQUIRE(vm.Call(1).u == 10u);
+            TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > 0);
+            // the VM starts again
+            TEST_REQUIRE(vm.TryInitialize(&error));
+            TEST_REQUIRE(vm.Call(1).u == 0u);
+            TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 0);
+            vm.Call(0, {I(1)});
+            TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > 0);
+        }
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 0);
+    }
+
+    // the verifier
+    {
+        Program program;
+        Assembler as(program);
+        program.global_bytes = 16;
+        program.global_vectors.push_back(Program::GlobalVector {0, 4});
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "a vector of the script variables is outside of their storage");
+    }
+    {
+        Program program;
+        Assembler as(program);
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::VEC_NEW, 0, 4, 0);
+        as.Emit(Op::VEC_ADD_D, 1, 0, 2);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "block of bytes 2 does not exist");
     }
 }
 
@@ -2023,6 +2208,7 @@ int test_main(int argc, char* argv[])
     unit_test_integer_ops();
     unit_test_bitwise_ops();
     unit_test_arrays_in_memory();
+    unit_test_vectors_in_memory();
     unit_test_float_ops();
     unit_test_control_flow();
     unit_test_calls();
