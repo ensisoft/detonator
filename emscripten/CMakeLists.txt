@@ -60,6 +60,7 @@ add_executable(UnitTest
     ../script/ast.cpp
     ../script/builtin/math.cpp
     ../script/compiler.cpp
+    ../script/allocator.cpp
     ../script/lexer.cpp
     ../script/opcode.cpp
     ../script/parser.cpp

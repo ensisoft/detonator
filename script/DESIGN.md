@@ -454,7 +454,42 @@ the callbacks of the engine.
 
 ## Open decisions
 
-None at present.
+### The graveyard of the persistent strings has no limit unless the host sets one (found 2026-12-18)
+
+A string that a script stores in a script variable (`STOREG_S`) is copied to a block that the VM owns
+(`mGlobalStrings`). When the variable is assigned again the old block is not freed, it is moved to
+`mGraveyard`, because a register of the same call can still hold a pointer to it (`string a = s ... s = 'x' ...
+use a`). The graveyard is emptied when the next call from the host begins (`TryCall`, and `Load` and
+`TryInitialize`). The blocks stay at their address until then.
+
+The problem: nothing bounds the graveyard. The arena has a limit (4 MB by default) and a script that makes too much
+gets "the script used too much memory for strings", but the graveyard blocks are not counted against it. A loop
+that stores a string that doesn't come from the arena adds a block to the graveyard on every iteration:
+
+```
+for int i = 0, 10000000 do
+    name = 'hello'     -- a literal. It uses no arena memory, STOREG_S still copies it
+end
+```
+
+By reading the code, this keeps 10 million small blocks until the call ends. (`s = s .. 'x'` is bounded because
+each concatenation also takes arena space and hits the arena limit first.) This is not measured yet. It is the kind
+of mistake that scripts are allowed to make (see "Runtime errors"): the result must be a script error, not the
+host running out of memory.
+
+**Status (2026-12-18):** the mechanism is in: the blocks come from the `Allocator` (see "The allocator" at the end) with the tag
+`Persistent`, they are counted while they live, and a limit on that tag makes the loop above a script error ("the script used too
+much memory for the strings of its variables", tested). The limit is off by default and nothing sets it yet: the host
+(the engine) still has to choose a number and call `Allocator::SetLimit(Allocator::Tag::Persistent, bytes)` at the start. Until
+then the problem stays as it was. (The graveyard vector itself, 24 bytes for each block, is not counted.)
+
+The other options that were considered:
+- Hand the old block to the arena's finalizer list, which has a cap (`kMaxFinalizers`), so the existing limit bounds it.
+- Free the old block at once when it can be shown that no register holds it. This is not decidable in general,
+  and an approximation (a stored string that was never read since the last store) is complicated.
+
+Related, for the containers (list, dict) that are planned: they would be stored by copying into memory that the VM
+owns, the same way. They need the same budget, and the same rule for the replaced copy. (The design of the containers is not written down yet.)
 
 ## Prototype status (2026-12-15)
 
@@ -814,3 +849,28 @@ the types known at compile time: there are no tables in the language.
 - **Not done:** fields that are not bound (`EntityArgs.vars` and `GameEvent.values` are set with the `SetVar*` /
   `Set*` methods, there is no key = value form for names that are not known), constructors with arguments
   (`Type{ ... }` for `Pair(a, b, c)`), script defined types (structs), and the tree-sitter grammar.
+
+### The allocator
+
+Implemented 2026-12-18 (`script/allocator.h`, `allocator.cpp`). All the memory that the scripts take from the system goes through
+`script::Allocator`, one allocator that every VM shares. (Not called a heap: that is the C word, C++ says free store.)
+
+- **Tags, counters and limits.** Every kind of memory has a tag (`Arena`, `Persistent`; adding one is a line in the enum,
+  in `kNumTags` and in `TagName`). Every tag has its own counters (bytes in use, high water mark, number of blocks) and its own
+  limit, so the memory can be tuned by what it is for: "4 MiB for the arena of each VM, X MiB for everything that the scripts
+  keep". The most that the scripts can take from the system is the sum of the limits that are set. A limit of 0 is none and is the default.
+- **Two limits for the arena.** The arena keeps its own limit for each VM (the bytes that one call allocates, 4 MiB, `VM`'s third
+  constructor argument). The limit of the tag `Arena` is for the chunks of all the VMs together. A chunk that the tag refuses is the same
+  as the arena's own limit being reached: the allocation returns nullptr and the script gets the "too much memory" error.
+- **A thin layer.** The default backend is `malloc` and `free` (the aligned `operator new` for an alignment above that of `malloc`).
+  `Allocator::SetBackend` swaps it, before anything is allocated, for jemalloc, mimalloc or the system calls. The memory is
+  given back with its size and its alignment, so the allocator keeps no header and the counters are exact.
+  `MemoryBlock` is a move only owner of one block.
+- **Failure is not an exception.** `Allocate` returns nullptr when the limit is reached or the system has no memory. The caller makes it
+  a script error (the persistent strings do; `STOREG_S` fails with "the script used too much memory for the strings of its variables").
+- **Threads.** The counters are atomic (relaxed). The limit is checked after the bytes are counted and taken back if over,
+  so two threads cannot both slip under it.
+- **What uses it now:** the chunks of the arenas and the strings that the script variables keep (and the graveyard of the replaced
+  ones). The buffers of the containers (the part that spills out of the arena, and the persistent ones) will be the next users, with the
+  tags that they need (see the plan for the containers). Chunks of the arena are no longer zero filled, they were before.
+- **Not done:** the engine doesn't set any limit yet, and `emscripten/CMakeLists.txt` lists `allocator.cpp` but the WASM build has not been run.

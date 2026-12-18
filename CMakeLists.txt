@@ -419,6 +419,7 @@ add_library(ScriptLib
     script/builtin/math.cpp
     script/ast.cpp
     script/compiler.cpp
+    script/allocator.cpp
     script/lexer.cpp
     script/opcode.cpp
     script/parser.cpp

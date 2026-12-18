@@ -19,12 +19,14 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <string>
 #include <string_view>
 
 #include "base/test_minimal.h"
 #include "script/arena.h"
 #include "script/assembler.h"
+#include "script/allocator.h"
 #include "script/native.h"
 #include "script/verify.h"
 #include "script/vm.h"
@@ -1416,6 +1418,167 @@ void unit_test_native_strings_and_doubles()
     TEST_REQUIRE(RunNative(registry, "Half", D(0.1 + 0.2)).d == (0.1 + 0.2) * 0.5);
 }
 
+namespace {
+// counts what the allocator asks of its backend
+size_t g_backend_allocs = 0;
+size_t g_backend_frees = 0;
+void* CountingAllocate(size_t size, size_t alignment)
+{
+    ++g_backend_allocs;
+    return ::operator new(size, std::align_val_t(alignment));
+}
+void CountingRelease(void* ptr, size_t, size_t alignment)
+{
+    ++g_backend_frees;
+    ::operator delete(ptr, std::align_val_t(alignment));
+}
+} // namespace
+
+void unit_test_allocator()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using Tag = Allocator::Tag;
+    // nothing is left allocated by the other tests, the numbers are from now on
+    TEST_REQUIRE(Allocator::GetTotalInUse() == 0);
+
+    // every tag has its own counters
+    void* a = Allocator::Allocate(Tag::Persistent, 100);
+    void* b = Allocator::Allocate(Tag::Persistent, 50, 1);
+    void* c = Allocator::Allocate(Tag::Arena, 1000);
+    TEST_REQUIRE(a && b && c);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 150);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).count == 2);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Arena).in_use == 1000);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Arena).count == 1);
+    TEST_REQUIRE(Allocator::GetTotalInUse() == 1150);
+    std::memset(a, 1, 100);
+    std::memset(c, 2, 1000);
+
+    Allocator::Free(Tag::Persistent, a, 100);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 50);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).count == 1);
+    // the high water mark stays
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).high_water >= 150);
+    Allocator::Free(Tag::Persistent, b, 50, 1);
+    Allocator::Free(Tag::Arena, c, 1000);
+    Allocator::Free(Tag::Arena, nullptr, 10);
+    TEST_REQUIRE(Allocator::GetTotalInUse() == 0);
+    TEST_REQUIRE(Allocator::Allocate(Tag::Arena, 0) == nullptr);
+
+    // alignment
+    for (size_t alignment : {1u, 8u, 16u, 32u, 64u, 256u})
+    {
+        void* p = Allocator::Allocate(Tag::Persistent, 40, alignment);
+        TEST_REQUIRE(p);
+        TEST_REQUIRE(reinterpret_cast<uintptr_t>(p) % alignment == 0);
+        Allocator::Free(Tag::Persistent, p, 40, alignment);
+    }
+
+    // the limit of a tag is for that tag only
+    Allocator::SetLimit(Tag::Persistent, 100);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).limit == 100);
+    void* p1 = Allocator::Allocate(Tag::Persistent, 60);
+    TEST_REQUIRE(p1);
+    TEST_REQUIRE(Allocator::Allocate(Tag::Persistent, 41) == nullptr);
+    // a failed allocation counts for nothing
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 60);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).count == 1);
+    void* p2 = Allocator::Allocate(Tag::Persistent, 40);
+    TEST_REQUIRE(p2);
+    TEST_REQUIRE(Allocator::Allocate(Tag::Persistent, 1) == nullptr);
+    void* other = Allocator::Allocate(Tag::Arena, 100000);
+    TEST_REQUIRE(other);
+    Allocator::Free(Tag::Arena, other, 100000);
+    // giving the memory back makes room
+    Allocator::Free(Tag::Persistent, p1, 60);
+    void* p3 = Allocator::Allocate(Tag::Persistent, 50);
+    TEST_REQUIRE(p3);
+    // a limit that is lower than what is in use frees nothing and refuses more
+    Allocator::SetLimit(Tag::Persistent, 10);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 90);
+    TEST_REQUIRE(Allocator::Allocate(Tag::Persistent, 1) == nullptr);
+    Allocator::Free(Tag::Persistent, p2, 40);
+    Allocator::Free(Tag::Persistent, p3, 50);
+    Allocator::SetLimit(Tag::Persistent, 0);
+    TEST_REQUIRE(Allocator::GetTotalInUse() == 0);
+
+    // the block that gives the memory back
+    {
+        MemoryBlock block(Tag::Persistent, 64);
+        TEST_REQUIRE(block && block.Size() == 64);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 64);
+        MemoryBlock moved(std::move(block));
+        TEST_REQUIRE(!block && moved && Allocator::GetStats(Tag::Persistent).in_use == 64);
+        MemoryBlock other_block(Tag::Persistent, 16);
+        moved = std::move(other_block);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 16);
+    }
+    TEST_REQUIRE(Allocator::GetTotalInUse() == 0);
+    {
+        Allocator::SetLimit(Tag::Persistent, 8);
+        MemoryBlock too_big(Tag::Persistent, 16);
+        TEST_REQUIRE(!too_big && too_big.Size() == 0);
+        Allocator::SetLimit(Tag::Persistent, 0);
+    }
+
+    // another allocator can be used
+    g_backend_allocs = 0;
+    g_backend_frees = 0;
+    Allocator::Backend counting;
+    counting.allocate = &CountingAllocate;
+    counting.release  = &CountingRelease;
+    Allocator::SetBackend(counting);
+    {
+        MemoryBlock block(Tag::Arena, 128);
+        TEST_REQUIRE(block);
+        TEST_REQUIRE(g_backend_allocs == 1 && g_backend_frees == 0);
+    }
+    TEST_REQUIRE(g_backend_allocs == 1 && g_backend_frees == 1);
+    Allocator::ResetBackend();
+
+    TEST_REQUIRE(!Allocator::Report().empty());
+    TEST_REQUIRE(std::string(Allocator::TagName(Tag::Arena)) == "arena");
+}
+
+// The arenas get their memory from the allocator, with the tag of the arenas, and the limit of the
+// tag is for all of them.
+void unit_test_arena_uses_the_allocator()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using Tag = Allocator::Tag;
+    TEST_REQUIRE(Allocator::GetStats(Tag::Arena).in_use == 0);
+    {
+        Arena first(100000);
+        Arena second(100000);
+        TEST_REQUIRE(first.Allocate(10));
+        TEST_REQUIRE(second.Allocate(10));
+        // a chunk of 4 KiB each, and it is counted for both
+        TEST_REQUIRE(Allocator::GetStats(Tag::Arena).count == 2);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Arena).in_use == 2 * 4096);
+        // more chunks, the sizes grow
+        TEST_REQUIRE(first.Allocate(5000));
+        TEST_REQUIRE(Allocator::GetStats(Tag::Arena).count == 3);
+        // reset keeps the first chunk and gives the others back
+        first.Reset();
+        TEST_REQUIRE(Allocator::GetStats(Tag::Arena).count == 2);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 0);
+
+        // the limit of the tag is the memory of all the arenas, not the bytes of one
+        Allocator::SetLimit(Tag::Arena, Allocator::GetStats(Tag::Arena).in_use + 100);
+        // fits in what the arena has
+        TEST_REQUIRE(first.Allocate(100));
+        // needs a new chunk and the tag has no room: the same as the arena's own limit
+        TEST_REQUIRE(first.Allocate(100000 - 1000) == nullptr);
+        TEST_REQUIRE(second.Allocate(8000) == nullptr);
+        Allocator::SetLimit(Tag::Arena, 0);
+        TEST_REQUIRE(first.Allocate(8000));
+    }
+    TEST_REQUIRE(Allocator::GetStats(Tag::Arena).in_use == 0);
+    TEST_REQUIRE(Allocator::GetStats(Tag::Arena).count == 0);
+}
+
 void unit_test_arena()
 {
     TEST_CASE(test::Type::Feature)
@@ -1635,6 +1798,8 @@ int test_main(int argc, char* argv[])
     unit_test_global_strings();
     unit_test_native_strings_and_doubles();
     unit_test_arena();
+    unit_test_allocator();
+    unit_test_arena_uses_the_allocator();
     unit_test_verifier();
     return 0;
 }

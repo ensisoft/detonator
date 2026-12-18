@@ -27,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "script/allocator.h"
 #include "script/value.h"
 
 #if defined(__SANITIZE_ADDRESS__)
@@ -80,14 +81,18 @@ namespace script
                 // The chunks grow so that there are only a few of them.
                 size_t chunk_size = mChunks.empty() ? 4096 : std::min<size_t>(mChunks.back().size * 2, 1024 * 1024);
                 chunk_size = std::max(chunk_size, size);
+                // the memory comes from the shared allocator, with the tag of the arenas. It can be
+                // refused when the limit of the tag has been reached.
                 Chunk chunk;
-                chunk.data = std::make_unique<char[]>(chunk_size);
+                chunk.data = MemoryBlock(Allocator::Tag::Arena, chunk_size, kMaxAlignment);
+                if (!chunk.data)
+                    return nullptr;
                 chunk.size = chunk_size;
                 chunk.used = 0;
                 mChunks.push_back(std::move(chunk));
             }
             auto& chunk = mChunks.back();
-            char* ptr = chunk.data.get() + chunk.used;
+            char* ptr = chunk.data.Data() + chunk.used;
             chunk.used += size;
             mUsed += size;
             #if defined(SCRIPT_ASAN)
@@ -131,7 +136,7 @@ namespace script
             if (!mChunks.empty())
             {
                 auto& chunk = mChunks.back();
-                const auto address = reinterpret_cast<uintptr_t>(chunk.data.get() + chunk.used);
+                const auto address = reinterpret_cast<uintptr_t>(chunk.data.Data() + chunk.used);
                 const size_t padding = (alignment - (address & (alignment - 1))) & (alignment - 1);
                 if (chunk.size - chunk.used >= size + padding)
                 {
@@ -202,19 +207,19 @@ namespace script
         {
             #if defined(SCRIPT_ASAN)
             if (!mChunks.empty())
-                ASAN_POISON_MEMORY_REGION(mChunks.front().data.get(), mChunks.front().size);
+                ASAN_POISON_MEMORY_REGION(mChunks.front().data.Data(), mChunks.front().size);
             #endif
         }
         void Unpoison()
         {
             #if defined(SCRIPT_ASAN)
             for (auto& chunk : mChunks)
-                ASAN_UNPOISON_MEMORY_REGION(chunk.data.get(), chunk.size);
+                ASAN_UNPOISON_MEMORY_REGION(chunk.data.Data(), chunk.size);
             #endif
         }
     private:
         struct Chunk {
-            std::unique_ptr<char[]> data;
+            MemoryBlock data;
             size_t size = 0;
             size_t used = 0;
         };

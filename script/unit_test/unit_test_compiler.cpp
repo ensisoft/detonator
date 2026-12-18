@@ -42,6 +42,7 @@
 #include <string>
 
 #include "base/test_minimal.h"
+#include "script/allocator.h"
 #include "script/builtin/math.h"
 #include "script/compiler.h"
 #include "script/native.h"
@@ -2202,6 +2203,68 @@ bool Fails(VM* vm, uint32_t function, std::initializer_list<Slot> args, std::str
 {
     Slot result {};
     return !vm->TryCall(function, args.begin(), args.size(), &result, error);
+}
+
+void unit_test_compile_string_variables_use_the_allocator()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The strings that the script variables keep are copied to memory of the allocator (with the tag
+    // Persistent), and the old copy of a variable waits until the next call.
+    TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
+    {
+        Script s(R"(
+            string name
+            function store(int n)
+                for int i = 0, n do
+                    name = 'hello'
+                end
+            end
+            function length() : unsigned return name:len() end
+        )");
+        TEST_REQUIRE(s.Call("length").u == 0u);
+        // an empty string takes no memory
+        TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
+
+        s.Call("store", {I(1)});
+        TEST_REQUIRE(s.Call("length").u == 5u);
+        TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 5);
+
+        // every store of the loop leaves the old copy until the call ends (the loop has 11
+        // iterations, both ends are included). The next call frees them.
+        s.Call("store", {I(10)});
+        TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 5 + 5 * 11);
+        s.Call("length");
+        TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 5);
+    }
+    TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
+    TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).count == 0);
+
+    // A loop that stores a string without using the arena is stopped by the limit of the
+    // allocator and not by the memory of the machine.
+    {
+        Script s(R"(
+            string name
+            function store(int n)
+                for int i = 0, n do
+                    name = 'hello'
+                end
+            end
+        )");
+        Allocator::SetLimit(Allocator::Tag::Persistent, 1000);
+        const auto store = s.Find("store");
+        const Slot arg = I(10000000);
+        Slot result {};
+        std::string error;
+        const bool ok = s.vm.TryCall(store, &arg, 1, &result, &error);
+        Allocator::SetLimit(Allocator::Tag::Persistent, 0);
+        TEST_REQUIRE(!ok);
+        TEST_REQUIRE(Contains(error, "the script used too much memory for the strings of its variables"));
+        TEST_REQUIRE(Contains(error, "at store"));
+        TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use <= 1000);
+        TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).high_water <= 1000 + 5);
+    }
+    TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
 }
 
 void unit_test_compile_object_literals()
@@ -6209,6 +6272,7 @@ int test_main(int argc, char* argv[])
 {
     unit_test_compile_arithmetic();
     unit_test_compile_object_literals();
+    unit_test_compile_string_variables_use_the_allocator();
     unit_test_compile_bitwise();
     unit_test_compile_literals();
     unit_test_compile_doubles();

@@ -141,8 +141,9 @@ size_t FormatReal(char* buffer, T value)
 
 } // namespace
 
-VM::VM(size_t stack_slots, size_t max_frames)
+VM::VM(size_t stack_slots, size_t max_frames, size_t arena_limit)
   : mStack(std::make_unique<Slot[]>(stack_slots))
+  , mArena(arena_limit)
   , mFrames(std::make_unique<Frame[]>(max_frames))
   , mStackSize(stack_slots)
   , mMaxFrames(max_frames)
@@ -344,19 +345,22 @@ size_t VM::ClearDeadReferences()
 // long as the variable holds it. The new copy is made first because the value
 // can be the old string of the variable. The old string is freed later since
 // the same call can still be using it.
-void VM::StoreGlobalString(uint32_t index, StringRef text)
+bool VM::StoreGlobalString(uint32_t index, StringRef text)
 {
-    std::unique_ptr<char[]> copy;
+    MemoryBlock copy;
     if (text.size)
     {
-        copy = std::make_unique<char[]>(text.size);
-        std::memcpy(copy.get(), text.data, text.size);
+        copy = MemoryBlock(Allocator::Tag::Persistent, text.size, 1);
+        if (!copy)
+            return false;
+        std::memcpy(copy.Data(), text.data, text.size);
     }
     auto& holder = mGlobalStrings[index];
     if (holder)
         mGraveyard.push_back(std::move(holder));
     holder = std::move(copy);
-    mGlobals[index] = MakeSlot(StringRef {holder.get(), text.size});
+    mGlobals[index] = MakeSlot(StringRef {holder.Data(), text.size});
+    return true;
 }
 
 // Where an instruction is: the function, and the script and line when known.
@@ -643,7 +647,8 @@ Slot VM::Run(const Function* fn)
     CASE(STOREG_S) {
         // (not done here, the handlers must not have objects with destructors
         // because the dispatch jumps out of them.)
-        StoreGlobalString(pc->a, RB.s);
+        if (SCRIPT_UNLIKELY(!StoreGlobalString(pc->a, RB.s)))
+            FAIL("the script used too much memory for the strings of its variables");
         NEXT();
     }
 

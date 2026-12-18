@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "script/arena.h"
+#include "script/allocator.h"
 #include "script/program.h"
 
 namespace script
@@ -36,7 +37,11 @@ namespace script
     class VM
     {
     public:
-        explicit VM(size_t stack_slots = 64 * 1024, size_t max_frames = 256);
+        static constexpr size_t kDefaultArenaLimit = 4 * 1024 * 1024;
+
+        // The arena limit is the most that a call can allocate for the values that it makes (see Arena),
+        // for each VM.
+        explicit VM(size_t stack_slots = 64 * 1024, size_t max_frames = 256, size_t arena_limit = kDefaultArenaLimit);
         ~VM();
 
         VM(const VM&) = delete;
@@ -119,7 +124,8 @@ namespace script
             const Function* ret_fn;
         };
         Slot Run(const Function* entry);
-        void StoreGlobalString(uint32_t index, StringRef text);
+        // Returns false when there is no memory for the copy (the limit of the allocator).
+        bool StoreGlobalString(uint32_t index, StringRef text);
         void CallExternal(uint32_t index, Slot* window, const Function* fn, const Instr* pc, const Frame* top);
         void CallNative(uint32_t index, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
         std::string Describe(const Function* fn, const Instr* pc) const;
@@ -157,8 +163,9 @@ namespace script
         // The strings that the script variables hold, one for each variable.
         // The string of a variable is replaced when it's assigned but the value
         // may still be in use in the same call so the old string is freed later.
-        std::vector<std::unique_ptr<char[]>> mGlobalStrings;
-        std::vector<std::unique_ptr<char[]>> mGraveyard;
+        // The memory comes from the Allocator with the tag Persistent.
+        std::vector<MemoryBlock> mGlobalStrings;
+        std::vector<MemoryBlock> mGraveyard;
         std::unique_ptr<Frame[]> mFrames;
         size_t mStackSize = 0;
         size_t mMaxFrames = 0;
