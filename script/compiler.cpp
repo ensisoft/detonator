@@ -84,6 +84,13 @@ struct TypeRef {
     { return !(*this == other); }
 };
 
+// A struct that the script defines. In registers a struct is one slot for each of its fields, in the order of the
+// declaration, and a field that is a struct or a matrix takes as many slots as that is.
+struct StructInfo;
+
+// The number of registers that a value of the type takes.
+unsigned Slots(const TypeRef& type);
+
 // The result of compiling an expression. It's either a constant that is not
 // in any register yet, or it's in a register. The register can be the
 // register of a local variable, such values must not be modified.
@@ -104,6 +111,53 @@ struct Value {
     int64_t ival = 0;
     double dval = 0.0;
 };
+
+// The most registers that a struct can take when it is used as a value (a variable, a parameter, a result).
+constexpr unsigned kMaxStructSlots = 32;
+
+struct FieldInfo {
+    std::string name;
+    TypeRef type;
+    SourceLoc loc;
+    // the first slot of the field in the struct
+    unsigned slot = 0;
+    // where the field is in memory
+    unsigned offset = 0;
+    // The default value, a constant expression in the source, or nullptr (zero).
+    const ast::Expr* default_value = nullptr;
+};
+
+struct StructInfo {
+    std::string name;
+    SourceLoc loc;
+    std::string file;
+    std::vector<FieldInfo> fields;
+    // The slots of all the fields.
+    unsigned slots = 0;
+    // The size and the alignment in memory.
+    unsigned size = 0;
+    unsigned alignment = 1;
+    // 0 not resolved yet, 1 being resolved (to find a struct that contains itself), 2 resolved
+    int state = 0;
+    const ast::StructDecl* decl = nullptr;
+
+    const FieldInfo* FindField(const std::string& field) const
+    {
+        for (const auto& f : fields)
+        {
+            if (f.name == field)
+                return &f;
+        }
+        return nullptr;
+    }
+};
+
+unsigned Slots(const TypeRef& type)
+{
+    if (type.type == Type::Struct)
+        return static_cast<const StructInfo*>(type.cls)->slots;
+    return SlotCount(type.type);
+}
 
 struct Local {
     std::string name;
@@ -309,10 +363,12 @@ public:
         std::vector<ast::StmtPtr> variables;
         std::vector<std::string> variable_files;
         std::vector<ast::Function> functions;
-        Collect(main, "", variables, variable_files, functions);
+        std::vector<ast::StructDecl> structs;
+        Collect(main, "", variables, variable_files, functions, structs);
 
         // Then find the script's variables and the signatures of the functions
         // so that the functions can be called before they have been defined.
+        DeclareStructs(structs);
         for (size_t i=0; i<variables.size(); ++i)
             DeclareVariable(*variables[i], variable_files[i]);
         for (const auto& fn : functions)
@@ -348,6 +404,8 @@ private:
                 return *name;
             return "object";
         }
+        if (type.type == Type::Struct)
+            return static_cast<const StructInfo*>(type.cls)->name;
         return TypeName(type.type);
     }
 
@@ -414,7 +472,7 @@ private:
     // --- combining the scripts ---
     void Collect(ast::Module& module, const std::string& file,
                  std::vector<ast::StmtPtr>& variables, std::vector<std::string>& variable_files,
-                 std::vector<ast::Function>& functions)
+                 std::vector<ast::Function>& functions, std::vector<ast::StructDecl>& structs)
     {
         mFile = file;
         for (const auto& include : module.includes)
@@ -441,12 +499,17 @@ private:
             }
             mIncluded.insert(include.path);
             mIncludeStack.push_back(include.path);
-            Collect(included, include.path, variables, variable_files, functions);
+            Collect(included, include.path, variables, variable_files, functions, structs);
             mIncludeStack.pop_back();
             mFile = file;
         }
         for (const auto& import : module.imports)
             ResolveImport(import, file);
+        for (auto& decl : module.structs)
+        {
+            decl.file = file;
+            structs.push_back(std::move(decl));
+        }
         for (auto& var : module.variables)
         {
             variables.push_back(std::move(var));
@@ -597,6 +660,211 @@ private:
         return CallResult(fn->ret, base, hint);
     }
 
+    // --- structs ---
+    StructInfo* FindStruct(const std::string& name) const
+    {
+        for (const auto& info : mStructs)
+        {
+            if (info->name == name)
+                return info.get();
+        }
+        return nullptr;
+    }
+
+    // Find the structs first, so that they can use each other in any order, then work out the fields.
+    void DeclareStructs(const std::vector<ast::StructDecl>& decls)
+    {
+        for (const auto& decl : decls)
+        {
+            mFile = decl.file;
+            if (FindStruct(decl.name))
+                Fail(decl.loc, "'" + decl.name + "' is already the name of a struct");
+            CheckNewName(decl.loc, decl.name);
+            auto info = std::make_unique<StructInfo>();
+            info->name = decl.name;
+            info->loc  = decl.loc;
+            info->file = decl.file;
+            info->decl = &decl;
+            mStructs.push_back(std::move(info));
+        }
+        for (const auto& info : mStructs)
+            ResolveStruct(*info);
+
+        // what the VM and the host can see of them
+        for (const auto& info : mStructs)
+        {
+            StructType type;
+            type.name      = info->name;
+            type.slots     = info->slots;
+            type.size      = info->size;
+            type.alignment = info->alignment;
+            for (const auto& field : info->fields)
+            {
+                StructType::Field f;
+                f.name   = field.name;
+                f.type   = field.type.type;
+                f.slot   = field.slot;
+                f.offset = field.offset;
+                if (field.type.type == Type::Struct)
+                {
+                    for (size_t i=0; i<mStructs.size(); ++i)
+                    {
+                        if (mStructs[i].get() == field.type.cls)
+                            f.struct_index = static_cast<uint32_t>(i);
+                    }
+                }
+                type.fields.push_back(std::move(f));
+            }
+            mProgram.structs.push_back(std::move(type));
+        }
+    }
+
+    void ResolveStruct(StructInfo& info)
+    {
+        if (info.state == 2)
+            return;
+        const auto file = mFile;
+        mFile = info.file;
+        if (info.state == 1)
+            Fail(info.loc, "the struct '" + info.name + "' contains itself");
+        info.state = 1;
+        if (info.decl->fields.empty())
+            Fail(info.loc, "the struct '" + info.name + "' has no fields");
+        unsigned end = 0;
+        for (const auto& field : info.decl->fields)
+        {
+            mFile = info.file;
+            if (info.FindField(field.name))
+                Fail(field.loc, "the field '" + field.name + "' is declared twice in '" + info.name + "'");
+            FieldInfo f;
+            f.name = field.name;
+            f.loc  = field.loc;
+            f.type = ResolveType(field.type);
+            mFile = info.file;
+            if (f.type.type == Type::Void)
+                Fail(field.type.loc, "a field needs a type");
+            if (f.type.type == Type::Object)
+                Fail(field.type.loc, "the field '" + field.name + "' cannot hold " + Describe(f.type) +
+                     ", a struct holds values (an object belongs to the engine and is only valid for the call)");
+            if (field.default_value && f.type.type == Type::Struct)
+                Fail(field.loc, "the field '" + field.name + "' is a struct, it has the defaults of the struct and cannot have a value of its own");
+            f.slot = info.slots;
+            info.slots += Slots(f.type);
+            // the place in memory: the next multiple of the alignment of the field
+            MemoryLayout layout;
+            if (f.type.type == Type::Struct)
+            {
+                const auto* inner = static_cast<const StructInfo*>(f.type.cls);
+                layout.size = inner->size;
+                layout.alignment = inner->alignment;
+            }
+            else layout = MemoryLayoutOf(f.type.type);
+            end = (end + layout.alignment - 1) / layout.alignment * layout.alignment;
+            f.offset = end;
+            end += layout.size;
+            info.alignment = std::max(info.alignment, layout.alignment);
+            f.default_value = field.default_value.get();
+            info.fields.push_back(std::move(f));
+        }
+        info.size  = (end + info.alignment - 1) / info.alignment * info.alignment;
+        info.state = 2;
+        mFile = file;
+    }
+
+    // A struct is made of registers and a function has only so many of them.
+    void CheckValueType(SourceLoc loc, const TypeRef& type)
+    {
+        if (type.type == Type::Struct && Slots(type) > kMaxStructSlots)
+            Fail(loc, "the struct '" + Describe(type) + "' takes " + std::to_string(Slots(type)) +
+                 " slots as a value, the most is " + std::to_string(kMaxStructSlots));
+    }
+
+    std::string NoFieldMessage(const StructInfo& info, const std::string& name) const
+    {
+        std::string message = "the struct '" + info.name + "' has no field '" + name + "'";
+        if (!info.fields.empty())
+        {
+            message += " (the fields are: ";
+            for (size_t i=0; i<info.fields.size(); ++i)
+                message += (i ? ", " : "") + info.fields[i].name;
+            message += ")";
+        }
+        return message;
+    }
+
+    // The value of the default of a field. It is a constant, it is found when it is first needed, in the
+    // code of a function.
+    const Value& FieldDefault(const StructInfo& info, const FieldInfo& field)
+    {
+        const auto it = mDefaults.find(&field);
+        if (it != mDefaults.end())
+            return it->second;
+        const auto file = mFile;
+        const auto loc  = mLoc;
+        mFile = info.file;
+        mLoc  = field.default_value->loc;
+        auto value = Eval(*field.default_value);
+        Adapt(value, field.type, field.default_value->loc);
+        if (!value.is_const)
+            Fail(field.default_value->loc, "the default value of '" + field.name + "' must be a constant");
+        ExpectType(field.default_value->loc, value.type, field.type, "the default value of '" + field.name + "'");
+        mFile = file;
+        mLoc  = loc;
+        return mDefaults.emplace(&field, value).first->second;
+    }
+
+    // Find the mistakes in the defaults of all the structs. In the code of a function.
+    void CheckStructDefaults()
+    {
+        if (mDefaultsChecked)
+            return;
+        mDefaultsChecked = true;
+        for (const auto& info : mStructs)
+        {
+            for (const auto& field : info->fields)
+            {
+                if (field.default_value)
+                    FieldDefault(*info, field);
+            }
+        }
+    }
+
+    // Does a new value of the type start with something else than zero?
+    bool HasDefaults(const TypeRef& type) const
+    {
+        if (type.type != Type::Struct)
+            return false;
+        for (const auto& field : static_cast<const StructInfo*>(type.cls)->fields)
+        {
+            if (field.default_value || HasDefaults(field.type))
+                return true;
+        }
+        return false;
+    }
+
+    // Put the starting value of the type in the registers: zero, and the defaults of the structs.
+    void EmitDefaultValue(const TypeRef& type, uint16_t reg)
+    {
+        if (type.type == Type::Struct)
+        {
+            const auto* info = static_cast<const StructInfo*>(type.cls);
+            NoteReg(reg + info->slots);
+            for (const auto& field : info->fields)
+            {
+                if (field.default_value)
+                    LoadConst(static_cast<uint16_t>(reg + field.slot), FieldDefault(*info, field));
+                else EmitDefaultValue(field.type, static_cast<uint16_t>(reg + field.slot));
+            }
+            return;
+        }
+        // all the lanes are zero so the same constant works for every type
+        Slot zero;
+        ZeroSlot(zero);
+        NoteReg(reg + Slots(type));
+        for (unsigned i=0; i<Slots(type); ++i)
+            mAsm.Emit(Op::LOADK, reg + i, Constant(zero));
+    }
+
     // --- declarations ---
     TypeRef ResolveType(const ast::TypeSpec& spec)
     {
@@ -627,6 +895,13 @@ private:
         }
         if (mSelf && spec.name == "Self")
             return SelfType();
+        if (auto* decl = FindStruct(spec.name))
+        {
+            ResolveStruct(*decl);
+            ret.type = Type::Struct;
+            ret.cls  = decl;
+            return ret;
+        }
         const auto* cls = mRegistry->FindClass(spec.name);
         if (!cls)
             Fail(spec.loc, "unknown type '" + spec.name + "'");
@@ -646,6 +921,8 @@ private:
             Fail(loc, "'" + name + "' is the name of an object of the host and cannot be used as a name");
         if (FindImport(name))
             Fail(loc, "'" + name + "' is the name of an imported script and cannot be used as a name");
+        if (FindStruct(name))
+            Fail(loc, "'" + name + "' is the name of a struct and cannot be used as a name");
         for (const auto& var : mGlobals)
         {
             if (var.name == name)
@@ -667,6 +944,7 @@ private:
         var.type = ResolveType(stmt.type);
         if (var.type.type == Type::Void)
             Fail(stmt.type.loc, "a variable needs a type");
+        CheckValueType(stmt.type.loc, var.type);
         const ClassDesc* weak = nullptr;
         if (var.type.type == Type::Object)
         {
@@ -689,7 +967,7 @@ private:
         }
         // (the index is the first of the slots of the variable, a matrix has several)
         var.index = mNumGlobalSlots;
-        mNumGlobalSlots += SlotCount(var.type.type);
+        mNumGlobalSlots += Slots(var.type);
         if (mNumGlobalSlots > 0xffff)
             Fail(stmt.loc, "too many script variables");
         if (weak)
@@ -709,6 +987,7 @@ private:
         info.name  = fn.name;
         info.index = static_cast<uint32_t>(mFunctions.size());
         info.ret   = ResolveType(fn.ret);
+        CheckValueType(fn.ret.loc, info.ret);
 
         // The functions that the host calls have fixed parameters, and the
         // first one is the object that the script runs for.
@@ -722,6 +1001,7 @@ private:
             auto type = callback && i == 0 ? SelfType() : ResolveType(param.type);
             if (type.type == Type::Void)
                 Fail(param.loc, "a parameter needs a type");
+            CheckValueType(param.loc, type);
             info.params.push_back(type);
         }
         if (fn.exported)
@@ -738,9 +1018,13 @@ private:
                     Fail(fn.params[i].loc, "an exported function cannot use Self, use " + mSelf->type_name);
                 if (IsMatrix(info.params[i].type))
                     Fail(fn.params[i].loc, "an exported function cannot take a matrix yet");
+                if (info.params[i].type == Type::Struct)
+                    Fail(fn.params[i].loc, "an exported function cannot take a struct yet");
             }
             if (IsMatrix(info.ret.type))
                 Fail(fn.ret.loc, "an exported function cannot return a matrix yet");
+            if (info.ret.type == Type::Struct)
+                Fail(fn.ret.loc, "an exported function cannot return a struct yet");
             if (IsSelf(info.ret))
                 Fail(fn.ret.loc, "an exported function cannot use Self, use " + mSelf->type_name);
             if (const auto* cls = ClassOfType(info.ret); cls && cls->kind == Kind::Owned)
@@ -852,12 +1136,12 @@ private:
         // (a matrix parameter takes several registers)
         unsigned param_slots = 0;
         for (const auto& param : info.params)
-            param_slots += SlotCount(param.type);
+            param_slots += Slots(param);
         const auto index = mAsm.BeginFunction(fn.name, static_cast<uint16_t>(param_slots), 1);
         // the functions are compiled in the order that they were declared.
         ASSERT(index == info.index);
         mProgram.functions[index].file = fn.file;
-        mProgram.functions[index].num_results = static_cast<uint16_t>(SlotCount(info.ret.type));
+        mProgram.functions[index].num_results = static_cast<uint16_t>(Slots(info.ret));
         if (info.exported)
         {
             mProgram.functions[index].exported  = true;
@@ -870,6 +1154,7 @@ private:
         mReturnType = info.ret;
         mNextReg    = 0;
         mMaxReg     = std::max<size_t>(param_slots, 1);
+        CheckStructDefaults();
 
         unsigned next_param = 0;
         for (size_t i=0; i<fn.params.size(); ++i)
@@ -884,7 +1169,7 @@ private:
             local.name = fn.params[i].name;
             local.type = info.params[i];
             local.reg  = static_cast<uint16_t>(next_param);
-            next_param += SlotCount(local.type.type);
+            next_param += Slots(local.type);
             mLocals.push_back(std::move(local));
         }
         mNextReg   = static_cast<uint16_t>(param_slots);
@@ -902,8 +1187,8 @@ private:
     void CompileInitializer(const std::vector<ast::StmtPtr>& variables, const std::vector<std::string>& files)
     {
         bool any = false;
-        for (const auto& var : variables)
-            any = any || var->value;
+        for (size_t i=0; i<variables.size(); ++i)
+            any = any || variables[i]->value || HasDefaults(mGlobals[i].type);
         if (!any)
             return;
 
@@ -918,12 +1203,24 @@ private:
         mNextReg    = 0;
         mLocalsTop  = 0;
         mMaxReg     = 1;
+        CheckStructDefaults();
 
         for (size_t i=0; i<variables.size(); ++i)
         {
             const auto& stmt = *variables[i];
             if (!stmt.value)
+            {
+                // a struct that has defaults starts with them
+                if (HasDefaults(mGlobals[i].type))
+                {
+                    mFile = files[i];
+                    const auto reg = mNextReg;
+                    EmitDefaultValue(mGlobals[i].type, reg);
+                    EmitStoreGlobal(mGlobals[i], reg);
+                    mNextReg = mLocalsTop;
+                }
                 continue;
+            }
             mFile = files[i];
             const auto& var = mGlobals[i];
             const auto reg = mNextReg;
@@ -948,14 +1245,24 @@ private:
 
     // The store of a script variable, a column at a time for a matrix.
     void EmitStoreGlobal(const GlobalVar& var, uint16_t reg)
+    { EmitStoreSlots(var.index, var.type, reg); }
+
+    // The slots of a value, one by one: the strings are copied to memory that stays (STOREG_S).
+    void EmitStoreSlots(uint32_t first, const TypeRef& type, uint16_t reg)
     {
-        if (var.type.type == Type::String)
+        if (type.type == Type::Struct)
         {
-            mAsm.Emit(Op::STOREG_S, var.index, reg);
+            for (const auto& field : static_cast<const StructInfo*>(type.cls)->fields)
+                EmitStoreSlots(first + field.slot, field.type, static_cast<uint16_t>(reg + field.slot));
             return;
         }
-        for (unsigned i=0; i<SlotCount(var.type.type); ++i)
-            mAsm.Emit(Op::STOREG, var.index + i, reg + i);
+        if (type.type == Type::String)
+        {
+            mAsm.Emit(Op::STOREG_S, first, reg);
+            return;
+        }
+        for (unsigned i=0; i<Slots(type); ++i)
+            mAsm.Emit(Op::STOREG, first + i, reg + i);
     }
 
     // Move a window of registers. The destination is below the source or the
@@ -1159,7 +1466,7 @@ private:
             LoadConst(dest, value);
         else
         {
-            const auto width = SlotCount(value.type.type);
+            const auto width = Slots(value.type);
             NoteReg(dest + width);
             EmitMoveN(dest, value.reg, width);
         }
@@ -1224,6 +1531,8 @@ private:
             Fail(loc, "'" + name + "' is already the name of a function");
         if (FindImport(name))
             Fail(loc, "'" + name + "' is the name of an imported script and cannot be used as a name");
+        if (FindStruct(name))
+            Fail(loc, "'" + name + "' is the name of a struct and cannot be used as a name");
     }
 
     Local* FindLocal(const std::string& name)
@@ -1272,7 +1581,7 @@ private:
         local.reg       = reg;
         local.read_only = read_only;
         mLocals.push_back(std::move(local));
-        mLocalsTop = static_cast<uint16_t>(std::max<unsigned>(mLocalsTop, reg + SlotCount(type.type)));
+        mLocalsTop = static_cast<uint16_t>(std::max<unsigned>(mLocalsTop, reg + Slots(type)));
         mNextReg   = mLocalsTop;
         NoteReg(mNextReg);
     }
@@ -1336,6 +1645,7 @@ private:
         const auto type = ResolveType(stmt.type);
         if (type.type == Type::Void)
             Fail(stmt.type.loc, "a variable needs a type");
+        CheckValueType(stmt.type.loc, type);
 
         // The variable gets the next free register. The value is
         // computed there too so that for example a call can build its result
@@ -1351,12 +1661,8 @@ private:
         {
             if (type.type == Type::Object)
                 Fail(stmt.loc, "a variable of the type '" + Describe(type) + "' needs a value");
-            NoteReg(reg + SlotCount(type.type));
-            // all the lanes are zero so the same constant works for every type
-            Slot zero;
-            ZeroSlot(zero);
-            for (unsigned i=0; i<SlotCount(type.type); ++i)
-                mAsm.Emit(Op::LOADK, reg + i, Constant(zero));
+            // zero, and the defaults of a struct
+            EmitDefaultValue(type, reg);
         }
         AddLocal(stmt.loc, stmt.name, type, reg, false);
     }
@@ -1387,6 +1693,10 @@ private:
                 Fail(target.loc, "'" + target.text + "' is an object of the host and cannot be assigned to");
             Fail(target.loc, "unknown name '" + target.text + "'");
         }
+
+        // a field of a struct (and a component of a vector in it): s.field = value, s.field.x = value
+        if (TryCompileAssignStructPath(stmt))
+            return;
 
         // object.property = value
         const auto& object = *target.operands[0];
@@ -1451,6 +1761,85 @@ private:
             mAsm.Emit(Op::SET_LANE, vec_reg, value_reg, lane);
             mAsm.Emit(Op::STOREG, global->index, vec_reg);
         }
+    }
+
+    // target = value where the target is a field of a struct that is a local or a script variable, at any depth,
+    // and maybe the component of a vector at the end. Returns false when the target is not that.
+    bool TryCompileAssignStructPath(const ast::Stmt& stmt)
+    {
+        const auto& target = *stmt.target;
+        std::vector<const ast::Expr*> chain;
+        const ast::Expr* root_expr = &target;
+        while (root_expr->kind == ast::ExprKind::Field)
+        {
+            chain.push_back(root_expr);
+            root_expr = root_expr->operands[0].get();
+        }
+        if (root_expr->kind != ast::ExprKind::Name)
+            return false;
+        auto* local = FindLocal(root_expr->text);
+        const auto* global = local ? nullptr : FindGlobal(root_expr->text);
+        const auto root_type = local ? local->type : (global ? global->type : TypeRef{});
+        if (root_type.type != Type::Struct)
+            return false;
+        if (local && local->read_only)
+            Fail(target.loc, "cannot assign to the loop variable '" + local->name + "'");
+
+        // from the variable to the field that is assigned
+        TypeRef type = root_type;
+        unsigned offset = 0;
+        bool lane = false;
+        unsigned lane_index = 0;
+        for (size_t i=chain.size(); i>0; --i)
+        {
+            const auto& step = *chain[i-1];
+            if (type.type == Type::Struct)
+            {
+                const auto* info = static_cast<const StructInfo*>(type.cls);
+                const auto* field = info->FindField(step.text);
+                if (!field)
+                    Fail(step.loc, NoFieldMessage(*info, step.text));
+                offset += field->slot;
+                type = field->type;
+            }
+            else if (IsVector(type.type) && i == 1)
+            {
+                lane_index = Lane(step.loc, type.type, step.text);
+                lane = true;
+                type = TypeRef{Type::Float, nullptr};
+            }
+            else Fail(step.loc, "the type '" + Describe(type) + "' has no field '" + step.text + "'");
+        }
+
+        if (local && !lane)
+        {
+            // the value is made where the field is
+            const auto dest = static_cast<uint16_t>(local->reg + offset);
+            const auto got = EvalTo(*stmt.value, dest, &type);
+            ExpectType(stmt.value->loc, got, type, "the value assigned to '" + target.text + "'");
+            return true;
+        }
+        const auto value_reg = mNextReg;
+        const auto got = EvalTo(*stmt.value, value_reg, &type);
+        ExpectType(stmt.value->loc, got, type, "the value assigned to '" + target.text + "'");
+        // keep the value safe from the temporaries that are used from here on
+        mNextReg = static_cast<uint16_t>(value_reg + Slots(type));
+        NoteReg(mNextReg);
+        if (local)
+        {
+            mAsm.Emit(Op::SET_LANE, local->reg + offset, value_reg, lane_index);
+            return true;
+        }
+        const auto slot = global->index + offset;
+        if (lane)
+        {
+            const auto vec_reg = Alloc();
+            mAsm.Emit(Op::LOADG, vec_reg, slot);
+            mAsm.Emit(Op::SET_LANE, vec_reg, value_reg, lane_index);
+            mAsm.Emit(Op::STOREG, slot, vec_reg);
+        }
+        else EmitStoreSlots(slot, type, value_reg);
+        return true;
     }
 
     void CompileExpressionStatement(const ast::Stmt& stmt)
@@ -1705,7 +2094,7 @@ private:
         Adapt(value, mReturnType, stmt.value->loc);
         ExpectType(stmt.value->loc, value.type, mReturnType, "the returned value");
         const auto reg = Reg(value);
-        const auto width = SlotCount(value.type.type);
+        const auto width = Slots(value.type);
         if (width > 1)
         {
             // the matrix is returned in the first registers of the frame
@@ -1973,8 +2362,8 @@ private:
         if (const auto* global = FindGlobal(expr.text))
         {
             const auto mark = mNextReg;
-            const auto dest = FinishDestN(hint, mark, SlotCount(global->type.type));
-            for (unsigned i=0; i<SlotCount(global->type.type); ++i)
+            const auto dest = FinishDestN(hint, mark, Slots(global->type));
+            for (unsigned i=0; i<Slots(global->type); ++i)
                 mAsm.Emit(Op::LOADG, dest + i, global->index + i);
             return InReg(global->type, dest);
         }
@@ -1993,6 +2382,34 @@ private:
         if (mRegistry->IsLibrary(expr.text))
             Fail(expr.loc, "'" + expr.text + "' is a library, use it like " + expr.text + ".name");
         Fail(expr.loc, "unknown name '" + expr.text + "'");
+    }
+
+    // Is the expression a script variable that is a struct, or a field of one (and so on)? Then
+    // the variable and the number of the first slot of the field in it.
+    bool GlobalStructPath(const ast::Expr& expr, const GlobalVar** root, unsigned* offset, TypeRef* type)
+    {
+        if (expr.kind == ast::ExprKind::Name)
+        {
+            if (FindLocal(expr.text))
+                return false;
+            const auto* var = FindGlobal(expr.text);
+            if (!var || var->type.type != Type::Struct)
+                return false;
+            *root   = var;
+            *offset = 0;
+            *type   = var->type;
+            return true;
+        }
+        if (expr.kind != ast::ExprKind::Field)
+            return false;
+        if (!GlobalStructPath(*expr.operands[0], root, offset, type) || type->type != Type::Struct)
+            return false;
+        const auto* field = static_cast<const StructInfo*>(type->cls)->FindField(expr.text);
+        if (!field)
+            return false;
+        *offset += field->slot;
+        *type    = field->type;
+        return true;
     }
 
     // The lane of a vector that a field name refers to.
@@ -2021,8 +2438,31 @@ private:
         }
         if (object.kind == ast::ExprKind::Name && FindImport(object.text))
             Fail(expr.loc, "'" + object.text + "' is an imported script, call its functions like " + object.text + "." + expr.text + "(...)");
+        // a field of a struct that is a script variable: only the slots of the field are loaded
+        {
+            const GlobalVar* root = nullptr;
+            unsigned offset = 0;
+            TypeRef field_type;
+            if (GlobalStructPath(expr, &root, &offset, &field_type))
+            {
+                const auto mark = mNextReg;
+                const auto dest = FinishDestN(hint, mark, Slots(field_type));
+                for (unsigned i=0; i<Slots(field_type); ++i)
+                    mAsm.Emit(Op::LOADG, dest + i, root->index + offset + i);
+                return InReg(field_type, dest);
+            }
+        }
         const auto mark = mNextReg;
         auto value = Eval(object);
+        if (value.type.type == Type::Struct)
+        {
+            // the registers of the field are some of the registers of the struct
+            const auto* info = static_cast<const StructInfo*>(value.type.cls);
+            const auto* field = info->FindField(expr.text);
+            if (!field)
+                Fail(expr.loc, NoFieldMessage(*info, expr.text));
+            return InReg(field->type, static_cast<uint16_t>(value.reg + field->slot));
+        }
         if (value.type.type == Type::Object)
         {
             if (!IsSelf(value.type))
@@ -2222,7 +2662,7 @@ private:
     Value Unary(Op op, Value& value, int hint, uint16_t mark)
     {
         const auto src  = Reg(value);
-        const auto dest = FinishDestN(hint, mark, SlotCount(value.type.type));
+        const auto dest = FinishDestN(hint, mark, Slots(value.type));
         mAsm.Emit(op, dest, src);
         return InReg(value.type, dest);
     }
@@ -2627,7 +3067,7 @@ private:
         auto& second = info.swap ? lhs : rhs;
         const auto a = Reg(first);
         const auto b = Reg(second);
-        const auto dest = FinishDestN(hint, mark, SlotCount(info.result.type));
+        const auto dest = FinishDestN(hint, mark, Slots(info.result));
         mAsm.Emit(info.op, dest, a, b);
         return InReg(info.result, dest);
     }
@@ -2705,6 +3145,65 @@ private:
         Fail(expr.loc, "this expression cannot be called");
     }
 
+    // { name = value, ... } or Struct{ name = value, ... }: a value of a struct of the script. The fields that
+    // are written are set, in the order that they are written, and the others have the defaults of the struct.
+    // The registers are the same ones that the variable has, so there is no object and nothing to call.
+    Value EvalStructLiteral(const ast::Expr& expr, const StructInfo& info, int hint)
+    {
+        const TypeRef type {Type::Struct, &info};
+        CheckValueType(expr.loc, type);
+        mLoc = expr.loc;
+
+        std::vector<const FieldInfo*> given;
+        for (const auto& init : expr.operands)
+        {
+            const auto* field = info.FindField(init->text);
+            if (!field)
+                Fail(init->loc, NoFieldMessage(info, init->text));
+            if (std::find(given.begin(), given.end(), field) != given.end())
+                Fail(init->loc, "the field '" + init->text + "' is given twice");
+            given.push_back(field);
+        }
+
+        // A destination that is in use (a variable that the values can read) must not be written before the
+        // values are done, so the struct is made in temporary registers and moved at the end.
+        const auto mark = mNextReg;
+        const bool direct = hint >= 0 && hint >= mark;
+        const auto base = direct ? static_cast<uint16_t>(hint) : mark;
+        NoteReg(base + info.slots);
+        mNextReg = static_cast<uint16_t>(std::max<unsigned>(mNextReg, base + info.slots));
+        const auto top = mNextReg;
+
+        for (const auto& field : info.fields)
+        {
+            if (std::find(given.begin(), given.end(), &field) == given.end())
+            {
+                if (field.default_value)
+                    LoadConst(static_cast<uint16_t>(base + field.slot), FieldDefault(info, field));
+                else EmitDefaultValue(field.type, static_cast<uint16_t>(base + field.slot));
+            }
+        }
+        for (size_t i=0; i<expr.operands.size(); ++i)
+        {
+            const auto& init = *expr.operands[i];
+            const auto& field = *given[i];
+            const auto got = EvalTo(*init.operands[0], static_cast<uint16_t>(base + field.slot), &field.type);
+            ExpectType(init.operands[0]->loc, got, field.type, "the value of the field '" + init.text + "'");
+            mNextReg = top;
+        }
+
+        mLoc = expr.loc;
+        if (hint >= 0)
+        {
+            if (!direct)
+                EmitMoveN(static_cast<uint16_t>(hint), base, info.slots);
+            mNextReg = mark;
+            return InReg(type, static_cast<uint16_t>(hint));
+        }
+        mNextReg = static_cast<uint16_t>(mark + info.slots);
+        return InReg(type, base);
+    }
+
     // { name = value, ... } or Type{ name = value, ... }: make an object of an Owned class
     // of the host and set its fields, in the order that they are written. The fields that are
     // not given have what the constructor gave them. The type is written before the brace, or
@@ -2715,6 +3214,14 @@ private:
     Value EvalObject(const ast::Expr& expr, const TypeRef* wanted, int hint)
     {
         mLoc = expr.loc;
+        // a struct of the script
+        if (!expr.text.empty())
+        {
+            if (const auto* info = FindStruct(expr.text))
+                return EvalStructLiteral(expr, *info, hint);
+        }
+        else if (wanted && wanted->type == Type::Struct)
+            return EvalStructLiteral(expr, *static_cast<const StructInfo*>(wanted->cls), hint);
         const ClassDesc* cls = nullptr;
         if (!expr.text.empty())
         {
@@ -2992,7 +3499,7 @@ private:
         {
             const auto a = Reg(args[0]);
             const auto b = args.size() > 1 ? Reg(args[1]) : 0;
-            const auto dest = FinishDestN(hint, mark, SlotCount(ret.type));
+            const auto dest = FinishDestN(hint, mark, Slots(ret));
             mAsm.Emit(desc.intrinsic, dest, a, b);
             return InReg(ret, dest);
         }
@@ -3013,7 +3520,7 @@ private:
             return InReg(ret, base);
         }
         mNextReg = mark;
-        const auto dest = FinishDestN(hint, mark, SlotCount(ret.type));
+        const auto dest = FinishDestN(hint, mark, Slots(ret));
         mAsm.Emit(Op::CALL_NATIVE, dest, picked_index, base);
         return InReg(ret, dest);
     }
@@ -3245,7 +3752,7 @@ private:
             const auto got = EvalTo(*call.operands[i+1], reg, &fn.params[i]);
             ExpectType(call.operands[i+1]->loc, got, fn.params[i],
                        "argument " + std::to_string(i+1) + " of '" + fn.name + "'");
-            offset += SlotCount(fn.params[i].type);
+            offset += Slots(fn.params[i]);
             mNextReg = static_cast<uint16_t>(base + offset);
             NoteReg(mNextReg);
         }
@@ -3263,7 +3770,7 @@ private:
             mNextReg = base;
             return InReg(type, base);
         }
-        const auto width = SlotCount(type.type);
+        const auto width = Slots(type);
         if (hint >= 0)
         {
             NoteReg(hint + width);
@@ -3301,7 +3808,7 @@ private:
             const auto got = EvalTo(*call.operands[first_arg + i], reg, &want);
             ExpectType(call.operands[first_arg + i]->loc, got, want,
                        "argument " + std::to_string(i+1) + " of '" + desc.name + "'");
-            offset += SlotCount(want.type);
+            offset += Slots(want);
             mNextReg = static_cast<uint16_t>(base + offset);
             NoteReg(mNextReg);
         }
@@ -3316,7 +3823,7 @@ private:
             return InReg(ret, base);
         }
         mNextReg = base;
-        const auto dest = FinishDestN(hint, base, SlotCount(ret.type));
+        const auto dest = FinishDestN(hint, base, Slots(ret));
         mAsm.Emit(Op::CALL_NATIVE, dest, native, base);
         return InReg(ret, dest);
     }
@@ -3494,6 +4001,11 @@ private:
     std::vector<ImportInfo> mImports;
     bool mInInitializer = false;
     std::vector<GlobalVar> mGlobals;
+    // the structs of the script (the ones that it includes too)
+    std::vector<std::unique_ptr<StructInfo>> mStructs;
+    bool mDefaultsChecked = false;
+    // the values of the defaults of the fields, worked out when they are first needed
+    std::map<const FieldInfo*, Value> mDefaults;
     // the number of slots that the script variables take
     uint32_t mNumGlobalSlots = 0;
     std::vector<FunctionInfo> mFunctions;

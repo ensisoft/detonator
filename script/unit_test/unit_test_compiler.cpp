@@ -2267,6 +2267,468 @@ void unit_test_compile_string_variables_use_the_allocator()
     TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
 }
 
+void unit_test_compile_structs()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // A struct is a value that is made of registers, one for each field. The defaults are the starting
+    // value wherever one is made.
+    Script s(R"(
+        struct Particle
+            vec2 position
+            vec2 velocity
+            float life = 2.0
+            int count
+            bool alive = true
+            string name = 'p'
+        end
+        struct Pair
+            Particle first
+            Particle second
+            float scale = 0.5
+        end
+
+        function defaults() : float
+            Particle p
+            return p.life
+        end
+        function zero_fields() : int
+            Particle p
+            return p.count
+        end
+        function default_bool() : bool
+            Particle p
+            return p.alive
+        end
+        function default_string() : bool
+            Particle p
+            return p.name == 'p'
+        end
+        function write_read(float v) : float
+            Particle p
+            p.life = v
+            p.life += 1.0
+            return p.life
+        end
+        function vector_field() : float
+            Particle p
+            p.position = vec2(1.0, 2.0)
+            p.position.x = 10.0
+            p.velocity.y += 4.0
+            return p.position.x * 100.0 + p.position.y * 10.0 + p.velocity.y
+        end
+        function copy_is_a_copy() : float
+            Particle p
+            p.life = 3.0
+            Particle q = p
+            q.life = 7.0
+            return p.life * 10.0 + q.life
+        end
+        function assign_copies() : float
+            Particle p
+            Particle q
+            p.life = 3.0
+            q = p
+            p.life = 9.0
+            return q.life
+        end
+        function nested() : float
+            Pair pair
+            pair.first.life = 5.0
+            pair.second.position.y = 6.0
+            pair.second.velocity = vec2(1.0, 2.0)
+            pair.scale *= 4.0
+            return pair.first.life + pair.second.position.y + pair.second.velocity.y + pair.scale
+        end
+        function nested_defaults() : float
+            Pair pair
+            return pair.first.life + pair.second.life + pair.scale
+        end
+        function take(Particle p) : float
+            p.life = p.life + 100.0
+            return p.life
+        end
+        function pass_by_value() : float
+            Particle p
+            p.life = 1.0
+            const_unused()
+            float got = take(p)
+            return p.life * 1000.0 + got
+        end
+        function const_unused() end
+        function make(float life) : Particle
+            Particle p
+            p.life = life
+            p.count = 7
+            return p
+        end
+        function returned() : float
+            Particle p = make(4.0)
+            return p.life * 10.0 + float(p.count)
+        end
+        function returned_field() : float
+            return make(2.5).life
+        end
+        function literal() : float
+            Particle p = Particle{ life = 6.0, count = 2 }
+            return p.life * 10.0 + float(p.count)
+        end
+        function literal_defaults() : float
+            Particle p = { count = 5 }
+            return p.life * 10.0 + float(p.count)
+        end
+        function literal_empty() : float
+            Particle p = {}
+            return p.life
+        end
+        function literal_in_call() : float
+            return take({ life = 1.0 })
+        end
+        function literal_nested() : float
+            Pair pair = { first = { life = 3.0 }, scale = 2.0 }
+            return pair.first.life * 100.0 + pair.second.life * 10.0 + pair.scale
+        end
+        function literal_assign() : float
+            Particle p = { life = 4.0 }
+            p = { count = 1, life = p.life * 2.0 }
+            return p.life + float(p.count)
+        end
+        function field_literal() : float
+            Pair pair
+            pair.second = { life = 8.0 }
+            return pair.second.life + pair.first.life
+        end
+        function strings() : bool
+            Particle p
+            p.name = 'moving'
+            Particle q = p
+            q.name = q.name .. '!'
+            return p.name == 'moving' and q.name == 'moving!'
+        end
+        function in_loop() : float
+            float total = 0.0
+            for int i = 0, 3 do
+                Particle p = { life = float(i) }
+                total += p.life
+            end
+            return total
+        end
+        function field_reads_in_expressions() : float
+            Particle p = { life = 3.0, count = 4 }
+            return p.life * float(p.count) + p.position.x + math.max(p.life, 5.0)
+        end
+    )");
+    TEST_REQUIRE(s.Call("defaults").f == 2.0f);
+    TEST_REQUIRE(s.Call("zero_fields").i == 0);
+    TEST_REQUIRE(s.Call("default_bool").i == 1);
+    TEST_REQUIRE(s.Call("default_string").i == 1);
+    TEST_REQUIRE(s.Call("write_read", {F(4.0f)}).f == 5.0f);
+    TEST_REQUIRE(s.Call("vector_field").f == 10.0f * 100.0f + 2.0f * 10.0f + 4.0f);
+    TEST_REQUIRE(s.Call("copy_is_a_copy").f == 3.0f * 10.0f + 7.0f);
+    TEST_REQUIRE(s.Call("assign_copies").f == 3.0f);
+    TEST_REQUIRE(s.Call("nested").f == 5.0f + 6.0f + 2.0f + 0.5f * 4.0f);
+    TEST_REQUIRE(s.Call("nested_defaults").f == 2.0f + 2.0f + 0.5f);
+    TEST_REQUIRE(s.Call("pass_by_value").f == 1.0f * 1000.0f + 101.0f);
+    TEST_REQUIRE(s.Call("returned").f == 4.0f * 10.0f + 7.0f);
+    TEST_REQUIRE(s.Call("returned_field").f == 2.5f);
+    TEST_REQUIRE(s.Call("literal").f == 62.0f);
+    TEST_REQUIRE(s.Call("literal_defaults").f == 25.0f);
+    TEST_REQUIRE(s.Call("literal_empty").f == 2.0f);
+    TEST_REQUIRE(s.Call("literal_in_call").f == 101.0f);
+    TEST_REQUIRE(s.Call("literal_nested").f == 3.0f * 100.0f + 2.0f * 10.0f + 2.0f);
+    TEST_REQUIRE(s.Call("literal_assign").f == 8.0f + 1.0f);
+    TEST_REQUIRE(s.Call("field_literal").f == 8.0f + 2.0f);
+    TEST_REQUIRE(s.Call("strings").i == 1);
+    TEST_REQUIRE(s.Call("in_loop").f == 0.0f + 1.0f + 2.0f + 3.0f);
+    TEST_REQUIRE(s.Call("field_reads_in_expressions").f == 12.0f + 0.0f + 5.0f);
+}
+
+void unit_test_compile_struct_variables()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // A struct that is a script variable keeps its fields from one call to the next. It starts with the defaults.
+    Script s(R"(
+        struct Counter
+            int count
+            float step = 0.5
+            string label = 'none'
+            vec2 where
+        end
+        Counter counter
+        Counter other = { count = 100, step = 2.0 }
+
+        function bump()
+            counter.count += 1
+            counter.step *= 2.0
+        end
+        function get_count() : int return counter.count end
+        function get_step() : float return counter.step end
+        function get_label() : string return counter.label end
+        function set_label(string text) counter.label = text end
+        function set_where() counter.where.y = 9.0 counter.where.x = 3.0 end
+        function get_where() : float return counter.where.x * 10.0 + counter.where.y end
+        function copy_out() : float
+            Counter c = counter
+            c.count = 1000
+            return float(c.count) + float(counter.count)
+        end
+        function copy_in()
+            Counter c = { count = 42 }
+            counter = c
+        end
+        function other_count() : int return other.count end
+        function other_step() : float return other.step end
+        function swap()
+            Counter t = counter
+            counter = other
+            other = t
+        end
+    )");
+    TEST_REQUIRE(s.Call("get_count").i == 0);
+    TEST_REQUIRE(s.Call("get_step").f == 0.5f);
+    {
+        const auto label = s.Call("get_label").s;
+        TEST_REQUIRE(std::string(label.data, label.size) == "none");
+    }
+    TEST_REQUIRE(s.Call("other_count").i == 100);
+    TEST_REQUIRE(s.Call("other_step").f == 2.0f);
+
+    s.Call("bump");
+    s.Call("bump");
+    TEST_REQUIRE(s.Call("get_count").i == 2);
+    TEST_REQUIRE(s.Call("get_step").f == 2.0f);
+
+    // a string in a variable is copied to memory that stays
+    {
+        const auto text = MakeSlot(StringRef {"hello", 5});
+        s.Call("set_label", {text});
+        const auto label = s.Call("get_label").s;
+        TEST_REQUIRE(std::string(label.data, label.size) == "hello");
+    }
+    s.Call("set_where");
+    TEST_REQUIRE(s.Call("get_where").f == 39.0f);
+    TEST_REQUIRE(s.Call("copy_out").f == 1002.0f);
+    TEST_REQUIRE(s.Call("get_count").i == 2);
+    s.Call("copy_in");
+    TEST_REQUIRE(s.Call("get_count").i == 42);
+    TEST_REQUIRE(s.Call("get_step").f == 0.5f);
+    s.Call("swap");
+    TEST_REQUIRE(s.Call("get_count").i == 100);
+    TEST_REQUIRE(s.Call("other_count").i == 42);
+    TEST_REQUIRE(s.Call("get_step").f == 2.0f);
+}
+
+void unit_test_compile_struct_layout()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The memory form of a struct is the layout of the C++ struct with the same members:
+    // each field at the next multiple of its alignment, the size padded to the largest alignment.
+    Script s(R"(
+        struct Mixed
+            int a
+            bool b
+            float c
+            double d
+        end
+        struct Vectors
+            vec3 v
+            bool flag
+            vec2 w
+        end
+        struct Text
+            string name
+            int n
+        end
+        struct Outer
+            Mixed m
+            bool tail
+        end
+        struct Matrices
+            bool b
+            mat3 m
+            mat2 n
+        end
+        struct Single
+            bool only
+        end
+        function f() end
+    )");
+    const auto find = [&](const std::string& name) -> const StructType& {
+        for (const auto& type : s.program.structs)
+        {
+            if (type.name == name)
+                return type;
+        }
+        TEST_REQUIRE(!"no such struct");
+        return s.program.structs[0];
+    };
+    TEST_REQUIRE(s.program.structs.size() == 6);
+
+    {
+        // a at 0 (4), b at 4 (1), c at 8 (padded to 4), d at 16 (padded to 8)
+        const auto& t = find("Mixed");
+        TEST_REQUIRE(t.fields.size() == 4);
+        TEST_REQUIRE(t.fields[0].offset == 0 && t.fields[1].offset == 4 && t.fields[2].offset == 8 && t.fields[3].offset == 16);
+        TEST_REQUIRE(t.size == 24 && t.alignment == 8);
+        // the register form is a register for every field
+        TEST_REQUIRE(t.slots == 4);
+        TEST_REQUIRE(t.fields[0].slot == 0 && t.fields[1].slot == 1 && t.fields[2].slot == 2 && t.fields[3].slot == 3);
+        TEST_REQUIRE(t.fields[3].type == Type::Double);
+    }
+    {
+        // v at 0 (12), flag at 12 (1), w at 16 (8, 4 aligned), size 24, aligned to 4
+        const auto& t = find("Vectors");
+        TEST_REQUIRE(t.fields[0].offset == 0 && t.fields[1].offset == 12 && t.fields[2].offset == 16);
+        TEST_REQUIRE(t.size == 24 && t.alignment == 4);
+        TEST_REQUIRE(t.slots == 3);
+    }
+    {
+        const auto& t = find("Text");
+        const auto string_size = static_cast<uint32_t>(sizeof(StringRef));
+        const auto string_align = static_cast<uint32_t>(alignof(StringRef));
+        TEST_REQUIRE(t.fields[0].offset == 0);
+        TEST_REQUIRE(t.fields[1].offset == string_size);
+        TEST_REQUIRE(t.alignment == string_align);
+        TEST_REQUIRE(t.size == (string_size + 4 + string_align - 1) / string_align * string_align);
+    }
+    {
+        // a struct in a struct: m at 0 (24, aligned to 8), tail at 24, size 32. Registers: 4 + 1
+        const auto& t = find("Outer");
+        const auto& mixed = find("Mixed");
+        TEST_REQUIRE(t.fields[0].type == Type::Struct && &s.program.structs[t.fields[0].struct_index] == &mixed);
+        TEST_REQUIRE(t.fields[0].offset == 0 && t.fields[1].offset == 24);
+        TEST_REQUIRE(t.size == 32 && t.alignment == 8);
+        TEST_REQUIRE(t.slots == 5 && t.fields[1].slot == 4);
+    }
+    {
+        // b at 0, m at 4 (36), n at 40 (16): size 56. A mat3 has 3 registers and a mat2 has 2.
+        const auto& t = find("Matrices");
+        TEST_REQUIRE(t.fields[0].offset == 0 && t.fields[1].offset == 4 && t.fields[2].offset == 40);
+        TEST_REQUIRE(t.size == 56 && t.alignment == 4);
+        TEST_REQUIRE(t.slots == 1 + 3 + 2);
+        TEST_REQUIRE(t.fields[1].slot == 1 && t.fields[2].slot == 4);
+    }
+    {
+        const auto& t = find("Single");
+        TEST_REQUIRE(t.size == 1 && t.alignment == 1 && t.slots == 1);
+    }
+
+    // a struct has at least one field
+    TEST_REQUIRE(Contains(CompileError("struct Empty end\nfunction f() end"), "the struct 'Empty' has no fields"));
+}
+
+void unit_test_compile_struct_include()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // The structs of an included script are the structs of the script that includes it, and the other way around
+    // the included script's functions can use them.
+    const auto loader = [](const std::string& path, std::string* text) {
+        if (path == "shapes")
+        {
+            *text = "struct Size\n float w = 1.0\n float h = 2.0\nend\n"
+                    "function area(Size s) : float return s.w * s.h end\n";
+            return true;
+        }
+        if (path == "clash")
+        {
+            *text = "struct Size int n end\n";
+            return true;
+        }
+        return false;
+    };
+    Script s(R"(
+        include('shapes')
+        struct Box
+            Size size
+            float depth = 3.0
+        end
+        Box box
+        function volume() : float return area(box.size) * box.depth end
+        function make() : float
+            Box b = { size = { w = 4.0 } }
+            return area(b.size) + b.depth
+        end
+    )", loader);
+    TEST_REQUIRE(s.Call("volume").f == 1.0f * 2.0f * 3.0f);
+    TEST_REQUIRE(s.Call("make").f == 4.0f * 2.0f + 3.0f);
+    TEST_REQUIRE(s.program.structs.size() == 2);
+
+    // the same name in two scripts is an error that says where
+    const auto error = CompileError("include('shapes')\ninclude('clash')\nfunction f() end", loader);
+    TEST_REQUIRE(Contains(error, "'Size' is already the name of a struct"));
+    TEST_REQUIRE(Contains(error, "clash"));
+}
+
+void unit_test_compile_struct_errors()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const auto error = [](const std::string& source) { return CompileError(source); };
+    const std::string point = "struct Point\n float x\n float y\nend\n";
+
+    // the declaration
+    TEST_REQUIRE(Contains(error("struct S float x float x end"), "the field 'x' is declared twice in 'S'"));
+    TEST_REQUIRE(Contains(error("struct S Nothing n end"), "unknown type 'Nothing'"));
+    TEST_REQUIRE(Contains(error("struct S float x end\nstruct S int y end"), "'S' is already the name of a struct"));
+    TEST_REQUIRE(Contains(error("struct A B b end\nstruct B A a end"), "the struct 'A' contains itself"));
+    TEST_REQUIRE(Contains(error("struct A A a end"), "the struct 'A' contains itself"));
+    TEST_REQUIRE(Contains(error("struct S Node n end"), "the field 'n' cannot hold Node"));
+    TEST_REQUIRE(Contains(error("struct P float x end\nfunction P() end"), "'P' is the name of a struct"));
+    TEST_REQUIRE(Contains(error("struct P float x end\nint P"), "'P' is the name of a struct"));
+    TEST_REQUIRE(Contains(error("struct P float x end\nfunction f() int P = 1 end"), "'P' is the name of a struct"));
+    TEST_REQUIRE(Contains(error("struct Q float x end\nstruct P Q q = { x = 1.0 } end"), "is a struct, it has the defaults of the struct"));
+    // the defaults must be constants of the type of the field
+    TEST_REQUIRE(Contains(error("float g\nstruct P float x = g end\nfunction f() end"), "the default value of 'x' must be a constant"));
+    TEST_REQUIRE(Contains(error("struct P float x = nothing end\nfunction f() end"), "unknown name 'nothing'"));
+    TEST_REQUIRE(Contains(error("struct P float x = 'text' end\nfunction f() end"), "the default value of 'x' must be float but it is string"));
+    TEST_REQUIRE(Contains(error("struct P float x = math.sqrt(4.0) end\nfunction f() end"), "the default value of 'x' must be a constant"));
+    TEST_REQUIRE(CompileError("struct P float x = 1.0 + 2.0 * 3.0 int n = -4 vec2 v = vec2(1.0, 2.0) bool b = true end\nfunction f() end").empty());
+
+    // how a struct is used
+    TEST_REQUIRE(Contains(error(point + "function f() Point p p.z = 1.0 end"), "the struct 'Point' has no field 'z' (the fields are: x, y)"));
+    TEST_REQUIRE(Contains(error(point + "function f() : float Point p return p.z end"), "the struct 'Point' has no field 'z' (the fields are: x, y)"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p = { z = 1.0 } end"), "the struct 'Point' has no field 'z' (the fields are: x, y)"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p = { x = 1.0, x = 2.0 } end"), "the field 'x' is given twice"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p = { x = 'a' } end"), "the value of the field 'x' must be float but it is string"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p p.x = 'a' end"), "the value assigned to 'x' must be float but it is string"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p p.x.y = 1.0 end"), "the type 'float' has no field 'y'"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p float x = p end"), "the value of 'x' must be float but it is Point"));
+    TEST_REQUIRE(Contains(error(point + "function f() float x = 1.0 Point p = x end"), "the value of 'p' must be Point but it is float"));
+    TEST_REQUIRE(Contains(error(point + "struct Other float x end\nfunction f() Point p Other o = p end"), "must be Other but it is Point"));
+    TEST_REQUIRE(Contains(error(point + "function f() : bool Point a Point b return a == b end"), "the operator '==' cannot be used with Point and Point"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point a Point b a = a + b end"), "the operator '+' cannot be used with Point and Point"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p float x = float(p) end"), "cannot convert Point to float"));
+    TEST_REQUIRE(Contains(error(point + "function f() Point p if p then end end"), "the condition must be a bool but it is Point"));
+    TEST_REQUIRE(Contains(error(point + "function f() : Point return nil end"), "must be Point but it is nil"));
+    // a literal needs to know the type
+    TEST_REQUIRE(Contains(error(point + "function f() : float return { x = 1.0 }.x end"), "cannot tell the type of this '{ ... }'"));
+    // a struct cannot be an exported function's parameter or result yet
+    TEST_REQUIRE(Contains(error(point + "export function f(Point p) end"), "an exported function cannot take a struct yet"));
+    TEST_REQUIRE(Contains(error(point + "export function f() : Point Point p return p end"), "an exported function cannot return a struct yet"));
+
+    // the size as a value
+    std::string big = "struct Big\n";
+    for (int i=0; i<32; ++i)
+        big += "float f" + std::to_string(i) + "\n";
+    big += "end\n";
+    TEST_REQUIRE(CompileError(big + "function f() : float Big b return b.f31 end").empty());
+    std::string bigger = "struct Bigger\n";
+    for (int i=0; i<33; ++i)
+        bigger += "float f" + std::to_string(i) + "\n";
+    bigger += "end\n";
+    TEST_REQUIRE(Contains(error(bigger + "function f() Bigger b end"), "the struct 'Bigger' takes 33 slots as a value, the most is 32"));
+    TEST_REQUIRE(Contains(error(bigger + "function f(Bigger b) end"), "takes 33 slots as a value, the most is 32"));
+    TEST_REQUIRE(Contains(error(bigger + "function f() : Bigger Bigger b return b end"), "takes 33 slots as a value, the most is 32"));
+    TEST_REQUIRE(Contains(error(bigger + "Bigger b"), "takes 33 slots as a value, the most is 32"));
+    TEST_REQUIRE(CompileError(bigger + "function f() end").empty());
+    // a matrix and a nested struct count with all their slots
+    TEST_REQUIRE(CompileError("struct M mat4 a mat4 b mat4 c mat4 d mat4 e mat4 f mat4 g mat4 h end\nfunction f() M m end").empty());
+    TEST_REQUIRE(Contains(error("struct M mat4 a mat4 b mat4 c mat4 d mat4 e mat4 f mat4 g mat4 h float x end\nfunction f() M m end"), "takes 33 slots"));
+}
+
 void unit_test_compile_object_literals()
 {
     TEST_CASE(test::Type::Feature)
@@ -6272,6 +6734,11 @@ int test_main(int argc, char* argv[])
 {
     unit_test_compile_arithmetic();
     unit_test_compile_object_literals();
+    unit_test_compile_structs();
+    unit_test_compile_struct_variables();
+    unit_test_compile_struct_layout();
+    unit_test_compile_struct_include();
+    unit_test_compile_struct_errors();
     unit_test_compile_string_variables_use_the_allocator();
     unit_test_compile_bitwise();
     unit_test_compile_literals();

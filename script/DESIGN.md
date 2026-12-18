@@ -78,8 +78,9 @@ Benchmarks to build the case on:
   is written twice, so it can only be a name or a field of a name (`v.x`,
   `e.pos.y`), never anything that has a call in it. No `%=`, `..=`, `++`.
 - First prototype supports value types only.
-- Planned after the prototype, in this order: nullable values (already needed
-  for lookups), typed arrays, structs, enums, then dictionaries.
+- Planned after the prototype, in this order: structs, typed arrays, lists, then dictionaries, enums last (decided
+  2026-12-18, see "User defined types and containers" at the end). Nullable values are not planned: objects
+  have `nil` and a lookup of a value gives a fallback (`ValueOr`) or a script error.
   - Enums are named integer constants checked by the compiler as distinct
     types; the VM only sees ints. Included only if the implementation stays
     cheap.
@@ -874,3 +875,230 @@ Implemented 2026-12-18 (`script/allocator.h`, `allocator.cpp`). All the memory t
   ones). The buffers of the containers (the part that spills out of the arena, and the persistent ones) will be the next users, with the
   tags that they need (see the plan for the containers). Chunks of the arena are no longer zero filled, they were before.
 - **Not done:** the engine doesn't set any limit yet, and `emscripten/CMakeLists.txt` lists `allocator.cpp` but the WASM build has not been run.
+
+### User defined types and containers
+
+**Design, 2026-12-18. The structs are implemented (see "Structs: what is implemented" below), the containers are not** (the object literals and the allocator, which they build on, are).
+It is the language's answer to what Lua does with tables: the types are known when the script is compiled, so there are no
+dynamic tables, but the same convenience of grouping values and passing them to the API (`{ name = 'x', position = p }`)
+and of keeping many of them (vectors, dictionaries).
+
+#### What is decided and what is open
+
+| Decided | Open (see the end) |
+|---|---|
+| `struct`: value types in registers, same braces for making them as the object literals. At most 32 slots as a value, no arrays or containers as fields | |
+| Three containers: `array<T, N>`, `vector<T>`, `dict<K, V>`, all typed | Whether a fixed array is a value or a container inside a call |
+| Container memory: arena first, spill to the allocator past a size, deep copy when stored in a script variable | The name of the tag of the spilled buffers, and the threshold |
+| Nesting is allowed (a container owns its contents like a smart pointer) | List as a vector or a deque |
+| Allocation failure and limits are script errors, the budgets are separate (arena per VM, allocator per tag) | Struct and array in the parameters of imported functions |
+| Memory form: the buffers hold the natural, C++ compatible layout of the elements. Slots are only the register form | |
+| The dictionary keeps insertion order, a missing key is a script error, `ValueOr` gives a fallback | Mutating a container while a loop walks it |
+
+#### Structs
+
+```
+struct Particle
+    vec2 position
+    vec2 velocity
+    float life = 1.0
+end
+
+Particle p = Particle{ position = vec2(0.0, 0.0), life = 2.0 }
+Particle q = { position = p.position }          -- the type that the declaration wants
+```
+
+- **A value type.** In registers (the *register form*) the fields are stored in consecutive slots, one per field and N for a nested struct or a matrix,
+  exactly as a matrix is (`SlotCount`). In a container's buffer a struct has the *memory form* (see "Memory form" below). A struct is a local, a parameter, a return value and a script variable, and it is copied when it is assigned and when it is
+  passed. Reading or writing a field is a register, there is no instruction for it. `p.position.x = 1.0` is the lane of a field.
+- **Fields:** bool, int, unsigned, float, double, vec2/3/4, mat2/3/4, string, and other structs. Not arrays or containers (decided 2026-12-18: a field that is
+  an array would be one slot per element in registers. Use a `vector` or a variable of its own). Host objects
+  (`Entity`, ...) are not allowed in the first version: they are only valid for a call and could not be kept in a script variable.
+- **Size (decided 2026-12-18):** a struct that is used as a value (a local, a parameter, a result, a script variable) can have at most **32 slots** (512 bytes of registers), counted
+  with the nested structs flattened and a matrix as its columns. A larger struct is a compile error where it is used as a value, and the message has the count. A
+  struct of any size can be an element of a container: in memory it is bytes, and its fields are read and written one by one (`levels[i].width`).
+- **Making one:** `Name{ field = value, ... }` and the bare `{ ... }` where the declaration, the parameter or the assignment wants the
+  type, the same syntax and the same rules as the object literals (any order, a field given twice is an error, an unknown field lists the
+  real ones). The fields that are not listed are zero (`0`, `0.0`, `false`, the empty string, the identity of a matrix is *not* assumed, it is
+  zero like a matrix variable) or the default that the declaration gave (`float life = 1.0`, a constant expression).
+  **The defaults apply wherever a value of the type is made** (decided 2026-12-18): a declaration without an initializer (`Particle q`), `Particle{}`, a script variable of the type, and
+  every element of a new `array<Particle, N>`. Each struct type has a prototype with the defaults (a few constant loads in the register form, a block of bytes in the memory form), and making a value is copying it. The compiler lowers the
+  literal to writes of the fields' registers, where the host objects get the constructor and the setters: the syntax does not depend
+  on how the type is allocated.
+- **Strings in a struct** follow the rule of the strings: in a register a string is a view valid for the call, and storing the struct in a
+  script variable copies each string field into the allocator's memory (`STOREG_S` for every string slot).
+- **Not in the first version:** `==` on structs, a struct as a property of an entity (the entity's variables are the engine's `ScriptVar`
+  types), host objects as fields, a struct in the parameters or the result of `import`/`export` functions (matrices have the same limit),
+  methods on structs.
+- **Compiler:** `TypeRef` gets a struct case with an index into a table of struct types (name, fields, offsets, size). `SlotCount`,
+  the verifier's call windows and the moves already work with widths because of the matrices.
+
+#### The containers
+
+```
+array<float, 16> weights                        -- a fixed number, known when compiled
+vector<Particle> particles                        -- grows
+dict<string, int> scores                        -- key, value
+```
+
+`array`, `vector` and `dict` are reserved type words (like `vec2`), so `a < b` is not confused with `array<float, 4>`. The `>>` of
+`dict<string, vector<int>>` is one token (the shift), so the parser splits it when a type is waiting for `>`. The size of an array is an
+integer literal or a constant expression. The elements, the keys and the values are any flat type, and also containers (see the nesting).
+
+**Memory form (decided 2026-12-18).** A slot is 16 bytes and is how a value sits in a *register*. The buffers of the containers (and the arrays that
+are script variables) don't store slots, they store the elements in their natural layout, the one of the equivalent C++ types:
+
+| Element | In memory |
+|---|---|
+| `bool` | 1 byte (0 or 1) |
+| `int`, `unsigned`, `float` | 4 bytes |
+| `double` | 8 bytes |
+| `vec2`, `vec3`, `vec4` | 8, 12, 16 bytes (a `glm::vec`, 4 byte alignment) |
+| `mat2`, `mat3`, `mat4` | 16, 36, 64 bytes (a `glm::mat`, column by column) |
+| `string` | a `StringRef` (pointer and length: 16 bytes on a 64 bit build, 8 on a 32 bit build) |
+| an object | a pointer |
+| a struct | the fields in the order of the declaration, each at its own alignment, padded to the largest one (at most 16): the layout of a C++ struct with the same members |
+| a fixed array | its elements one after the other |
+
+- The compiler works out a layout for every type (size, alignment, the offset of each field) when it compiles. The sizes are those of the machine that
+  compiles, which is the machine that runs the script.
+- **Registers and memory meet in loads and stores.** There is one load and one store for each kind of element. `items[i].life` is a single typed load at
+  `i * stride + offset`, nothing else of the element is touched. A whole struct (`Particle p = items[i]`, `items[i] = p`) is one instruction that goes through the
+  type's descriptor and converts the fields between the slots and the memory.
+- **Copying a whole buffer needs no conversion:** it is a `memcpy`, with the fix-up of the strings and the nested containers that the descriptor knows.
+- A struct that is a script variable is in the register form (the variable slots). The containers that are script variables are in the memory form.
+- The limit of a struct's size (open, below) is for the register form (its slots). In memory it is just bytes.
+- **Host compatibility, not done but the reason for the choice:** a buffer of numbers (`vector<float>`, `array<vec3, N>`) or of structs that match a C++ struct is a
+  contiguous C++ array. A native could be given a view of it with no copy, for example the positions that go to the renderer.
+- **Considered and rejected for now:** a second, unconverted layout for a struct in memory (the slot form, like `unpacked struct S ... end`), where a load is a plain
+  `memcpy`. It would double the layouts that the compiler, the descriptors and the tests handle, to save a short loop inside an instruction that exists anyway,
+  and it costs four times the memory for numbers. The layout is a per type decision in the compiler, so it can be added later if a measurement asks for it.
+- **The word "packed"** is used for the memory form in the sense of *dense, not expressed in slots*. It still has the padding that alignment needs. It does
+  not mean what `#pragma pack(1)` or `__attribute__((packed))` mean in C and C++ (no padding): such a struct is not compatible with it.
+- **The layout rule** is ours and is one sentence: the fields in the order of the declaration, each at the next multiple of its own alignment, and the size padded to the
+  largest alignment of the fields, which is at most 16. The standards guarantee the order of the members but not the padding (it is up to the ABI), and in
+  practice all the ABIs of the platforms that the engine runs on use this rule. So the compatibility with a C++ struct is a fact about the ABI and
+  it has to be checked, not assumed: when a host gives a C++ struct to the binder (for a view of a buffer, later), it also gives `sizeof` and the `offsetof` of every field, and the binder compares them with the layout
+  that the compiler worked out. A mismatch (other order, a packed struct, a bit-field, a base class, a type that isn't standard layout) is an error when the type is bound, and
+  never a wrong view. The engine defines none of the `GLM_FORCE_*` options, so the `glm` vectors have their default layout (`vec3` 12 bytes, `vec4` 16, both aligned to 4).
+
+**Where they live:**
+
+| | As a local, a parameter, a result | As a script variable |
+|---|---|---|
+| `array<T, N>` | In the arena of the call (N times the size of T in the memory form, no header: the size is in the type) | In a block of bytes of the VM's variable storage, in the memory form (not in slots) |
+| `vector<T>` | The header (count, capacity, pointer to the buffer) is in the arena. The buffer is in the arena until it is larger than a threshold, then it is moved to the allocator | The header is in the variable's slots, the buffer is in the allocator (always) |
+| `dict<K, V>` | Like the vector, two buffers: the entries (dense, in insertion order) and the index (the hash table) | Like the vector |
+
+- **An empty container costs nothing,** as the empty string does: a script variable that was never used holds a null buffer. The first insert makes it.
+- **The spill.** A buffer that grows past a threshold (in bytes, not elements, **4 KiB**, decided 2026-12-18, one constant) is copied once to the
+  allocator and goes on growing there by doubling. The arena memory that it leaves is wasted until the reset, at most the threshold. The finalizer
+  that frees the allocator's buffer is registered with the arena at the moment of the spill (a new call, `Arena::RegisterFinalizer`),
+  so a container that never spills needs no finalizer and the arena's cap on them (`kMaxFinalizers`) is only for the ones that did.
+  Nothing in the language can point into a buffer (elements are read and written by index every time), so the move is invisible.
+- **A container knows its allocator** (arena or persistent) and every operation uses it: a string that is added to a persistent vector is copied
+  to the allocator at that moment, and one that is added to an arena vector stays an arena string. Adding to a container in a script variable
+  therefore doesn't copy the whole container.
+- **Stored in a script variable = a deep copy.** The copy goes to the allocator (header in the slots), the elements are copied through a
+  descriptor of the element type (a plain copy for the numbers, the bytes of a string, a recursive copy of a nested container). The container that
+  the variable held is not freed at once: a register of the call can still point into it, so it goes to the graveyard as the strings do and is
+  freed when the next call begins. That makes the graveyard's limit (see "Open decisions") more important.
+- **The budgets are separate.** The arena keeps its limit for each VM (4 MiB, `VM`'s argument). The allocator has a counter and a limit for
+  each tag (`Arena` and `Persistent`: the spilled buffers of temporaries use `Persistent` too, decided 2026-12-18, a tag of their own can be added later if the numbers need it), one for all the VMs. "4 MiB for the arena of each VM and X MiB
+  for what the scripts keep" is two numbers, and the sum of the limits is the most that the scripts can take. The limits are the host's to set.
+  A growth that fails (the arena's limit, the tag's limit or no memory) is a script error with the call stack, like the strings today.
+- **The pointers of a container are owned by it** (one owner, like a `unique_ptr`: the arena for a temporary, the variable or the parent
+  for a stored one), so nesting works and a cycle cannot be made, there is no sharing. The copy and the destruction of a container recurse through
+  the type descriptors of the elements. A temporary that contains another is an arena object that points at an arena object.
+  What a script does not get is a reference count, and neither does the VM: registers are plain pointers.
+
+**Semantics a script sees:**
+- *Assignment and storing copy* (`b = a` is a copy of the elements, deep for the nested ones). *Passing to a function and calling a method are by reference:*
+  the callee changes the caller's container, as with a C++ reference. A container that is returned is the arena object of the call.
+- *A fixed array is a container too* (decided 2026-12-18), so the three behave the same: assignment copies the elements, passing to a function or calling a method is by reference. A function that gets a
+  container gets a pointer to it and its changes are visible to the caller. **Assigning to a container parameter writes through** (it copies into the caller's container, like `v = other` on a C++ reference), it does not
+  rebind the parameter. The header of a container stays where it is when the buffer grows or spills, so a pointer to the container stays valid. There is no read only parameter (the language has no `const`).
+  **Across `import`/`export`** (decided 2026-12-18): a container argument is passed as the pointer, nothing is converted. The caller's arena is not reset during the nested call
+  (`CallExternal` runs the other script with `TryCall`, which resets the callee's own arena), so the callee can read and change the container, and what it adds to it
+  goes to the container's own allocator, which can be the caller's arena. A container that is *returned* lives in the callee's arena, which is reset at the callee's next call, so
+  it is deep copied into the caller's arena when the call returns, as a returned string is today. `LinkExternal` compares the structs and the containers
+  of the signatures structurally (the types of the fields in order, the types of the elements and the keys), since each script has a type table of its own.
+- *Indexing* is new syntax: `a[i]` reads and `a[i] = v` and `a[i].field = v` write (the language has no `[` yet, only in comments). The index is an
+  `unsigned`, 0 based. An index that is out of range is a script error with the index and the count in the message. Nothing of the elements
+  is a reference, `Particle p = items[i]` is a copy and `items[i].life = 0.0` writes in place.
+- *Loops:* `for Particle p in items do ... end` with the existing protocol (`Count()` and `Get(index)`). The loop variable is a copy (decided 2026-12-18: the same as `Particle p = items[i]` and as passing a struct to a function; an alias, `for ref Particle p in ...`, could be added later without changing anything that exists). A dictionary loop
+  gives the keys and the values in insertion order. Adding or removing while a loop walks a container is a script error; changing a value is fine
+  (decided 2026-12-18). The header of a container has a version that every structural change (`Add`, `Insert`, `RemoveAt`, `Pop`, `Clear`, a dict insert or remove) increments. The loop notes it when it starts and compares
+  it each time it takes the next element ("the vector was changed while the loop was walking it"). Nothing is registered, so `break`, `return` and errors need no cleanup. A script that removes while walking uses a loop with an index.
+- *Methods (proposal).* `array`: `Count()`. `vector`: `Count()`, `Add(v)`, `Insert(i, v)`, `RemoveAt(i)`, `Pop()`, `Clear()`, `Reserve(n)`.
+  `dict`: `Count()`, `Has(k)`, `ValueOr(k, fallback)`, `Remove(k)`, `Clear()`. `d[k]` reads (a missing key is a script error) and `d[k] = v` writes
+  (adds the key if it is new). There are no nullable values, so `ValueOr` and `Has` are how a lookup that may fail is written.
+- *The dictionary is deterministic:* insertion order, and the hash does not depend on addresses. A replay or a test gives the same order everywhere.
+  Keys: int, unsigned, bool, string (not floats). A removal keeps the order of the others.
+- *The vector is contiguous* (decided 2026-12-18, a growable array like `std::vector`, named so because `list` suggests a linked list: contiguous, push and pop at the back are O(1), at the front O(n)), not a deque. The contiguous buffer is also what lets a native
+  read a `vector<float>` or `vector<vec3>` in place later. A `queue<T>` could be a separate type if scripts need one.
+
+**Literals** extend the braces of the object literals (the type is the wanted one, or written before the brace):
+```
+array<int, 3>{ 1, 2, 3 }
+vector<float>{ 0.5, 1.5 }
+dict<string, int>{ a = 1, b = 2 }               -- a name is the key (a string)
+dict<int, string>{ [1] = 'one', [2] = 'two' }   -- [expr] is any key
+```
+A name followed by `=` is a key, `[` starts a keyed entry, anything else is a value in the order.
+
+**The host.** The lists that the engine gives the scripts (`EntityList`, ...) are host classes with `Count()` and `Get()` and stay as they are.
+(*Borrowed* is about who owns the memory: a host object (`Entity` and so on) is a pointer value, passed by value like a number, to an object that the engine owns and that the VM
+only borrows, so it is valid for the call. *By reference* is about what a call shares: a container is a pointer to an object that the VM owns, and the callee works on the same one.)
+A container of borrowed objects (`vector<Entity>`) is only valid for the call, so it could be made in the arena but could not be stored in a script
+variable (the compiler checks the type). `EntityRef` in a container needs the sweep of the dead references to know about containers (not done,
+see "Engine object references"). Binding a script struct to a C++ struct by its fields, to pass it to a native, is for later.
+
+**Lua's use cases:** `SpawnEntity({ x = 1 })` is an object literal. `EntityArgs.vars` and `GameEvent.values` (names that the type doesn't know)
+could take a `dict<string, ...>` of one value type, or stay with the `Set*` methods. A `Command('EmitParticles', { count = 80 })` is a host type
+with a field. A growable sequence of things is a `vector<T>` and a lookup table is a `dict<K, V>`. Arbitrary mixed tables are not possible and are not planned.
+
+#### Plan
+
+1. **Structs** (the type table, layout, the literals, the stores of the string fields, the tests of the register windows).
+2. **`array<T, N>`** and the index syntax (bounds checks, locals in the arena, script variables inline), the type syntax with `<` `>` and the `>>` split.
+3. **`vector<T>`**, first only in the arena (no spill), then the spill and the persistent copy, with the allocator's tags and the finalizer call of the arena.
+4. **`dict<K, V>`**.
+5. Each step also needs: the user guide, the tree-sitter grammar and its queries (the grammar has not been regenerated since the bitwise
+   operators and the object literals), the editor's `(type_name)` check for the script's own types, and the set of limits in the engine.
+
+#### Structs: what is implemented (2026-12-18)
+
+- **Syntax:** `struct Name  Type field [= default] ... end` at the top level (also in an included script), the keyword `struct`, any order of the declarations, nested structs.
+  The compiler's `Type::Struct` and a `StructInfo` for each struct (`TypeRef::cls` points at it, so two uses of a struct are the same type).
+- **Register form:** a value is `Slots(type)` consecutive registers (the width helper replaced `SlotCount` for the places that have the whole type, the matrices keep working
+  as before). Reading a field is the register of the field with no instruction (`p.life -= dt` is one `SUB_F`), writing is the same, a component of a vector field is `SET_LANE`
+  on the field's register, and a field of a script variable loads or stores only its own slots (`STOREG_S` for the strings).
+- **Where a value can be:** a local, a parameter, a result, a script variable, a field of another struct. Assignment copies the registers. A struct as a value takes at most 32 slots
+  (`kMaxStructSlots`), checked where it is used. A struct needs a field, and cannot contain itself.
+- **Defaults** are constants, found when they are first needed in a function (so the mistakes are reported with a function that is being compiled): a variable without a value,
+  `Name{}`, an unlisted field of a literal and a script variable start with them. A script variable with defaults makes the initializer function exist.
+- **Literals:** `Name{ ... }` and the target-typed `{ ... }` lower to writes of the fields' registers (the object literal code handles the types of the host), in a temporary when
+  the destination is a variable that the values may read.
+- **Memory form:** worked out for every struct (size, alignment, the offset of each field: `MemoryLayoutOf` and `StructInfo`) and published in `Program::structs`, with the number of
+  registers and the offset of every field. Nothing uses it yet: it is for the containers (the loads, the stores and the descriptors are not written).
+- **Not done:** structs in `export`ed functions and across `import` (an error that says so), `==` on structs, a struct as a property of an entity, the tree-sitter grammar and
+  its queries (the grammar still has no `struct`, the bitwise operators or the object literals), and the editor's type check for the script's own types.
+
+#### Settled in the discussion of 2026-12-18
+
+Everything that was open is decided (the details are in the sections above):
+
+- A struct used as a value has at most 32 slots, and a larger one can be a container element (accessed by field). No arrays or containers as fields.
+- A fixed array is a container like `vector` and `dict`: assignment copies, passing is by reference, assigning to a container parameter writes through.
+- Containers are passed through `import`/`export` as pointers, results are copied into the caller's arena, `LinkExternal` compares the types structurally.
+- A temporary container spills from the arena to the allocator at 4 KiB, and the spilled buffer is counted with the tag `Persistent`.
+- Adding or removing while a loop walks the same container is a script error (a version stamp in the header). The loop variable is a copy.
+- A struct always starts with its declared defaults, wherever a value is made.
+- The growable container is called `vector` (not `list`, which suggests a linked list), and is contiguous.
+- **Containers nest at most 4 levels** (a compile error with the type in the message otherwise). The copy and the destruction recurse once per level, so the depth of the data cannot
+  overflow the stack. There are no recursive types (a struct cannot hold a container, and a container's element type is finite), so a tree is a `vector` of nodes that hold the indices of
+  their children.
+- There is no positional constructor (`Particle(p, v, 1.0)`), the braces do it.
+
+What is left is the implementation: the exact names and signatures of the methods, the instructions for the element loads and stores, the messages of the errors, and the order of the plan.

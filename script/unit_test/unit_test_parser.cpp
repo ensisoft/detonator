@@ -258,6 +258,36 @@ void unit_test_lexer()
     TEST_REQUIRE(LexError("a = \"x\" # y") == "1:9: unexpected character '#'");
 }
 
+void unit_test_parse_structs()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // a struct is a list of typed fields, with an optional default
+    TEST_REQUIRE(ParseDump("struct P\n    float x\n    vec2 v = vec2(1.0, 2.0)\n    Other o\n    int n = -3\nend") ==
+"(module\n"
+"  (struct P (float x) (vec2 v (call vec2 (float 1) (float 2))) (Other o) (int n (neg (int 3))))\n"
+")\n");
+    TEST_REQUIRE(ParseDump("struct Empty end") == "(module\n  (struct Empty)\n)\n");
+    // anywhere at the top level, with the functions and the variables
+    TEST_REQUIRE(ParseDump("float a\nstruct S bool b end\nfunction f() end") ==
+"(module\n"
+"  (struct S (bool b))\n"
+"  (var float a)\n"
+"  (function f () void\n"
+"  )\n"
+")\n");
+    // a new line is not needed, the next field starts with a type
+    TEST_REQUIRE(ParseDump("struct S int a = 1 int b = 2 float c end") ==
+"(module\n  (struct S (int a (int 1)) (int b (int 2)) (float c))\n)\n");
+
+    TEST_REQUIRE(Contains(ParseError("struct P float x"), "1:17: expected 'end' to close the struct 'P'"));
+    TEST_REQUIRE(Contains(ParseError("struct end"), "expected a name (the name of the struct)"));
+    TEST_REQUIRE(Contains(ParseError("struct P float end"), "expected a name (the name of the field)"));
+    TEST_REQUIRE(Contains(ParseError("struct P x end"), "expected a name (the name of the field)"));
+    TEST_REQUIRE(Contains(ParseError("function f() struct P end end"), "structs can only be declared at the top level"));
+    TEST_REQUIRE(Contains(ParseError("struct P float x = end"), "expected an expression"));
+}
+
 void unit_test_parse_object_literal_errors()
 {
     TEST_CASE(test::Type::Feature)
@@ -545,8 +575,8 @@ void unit_test_parse_errors()
     ExpectError("function f()\n  export function g() end\nend", "2:3:", "'export' can only be written in front of a function at the top level");
     ExpectError("function as() end", "1:10:", "expected");
     ExpectError("function import() end", "1:10:", "expected");
-    ExpectError("x = 1", "1:1:", "expected a function, an include('...'), an import('...') or a variable declaration");
-    ExpectError("f()", "1:1:", "expected a function, an include('...'), an import('...') or a variable declaration");
+    ExpectError("x = 1", "1:1:", "expected a function, a struct, an include('...'), an import('...') or a variable declaration");
+    ExpectError("f()", "1:1:", "expected a function, a struct, an include('...'), an import('...') or a variable declaration");
     ExpectError("include 'x'", "1:9:", "expected '(' after 'include'");
     ExpectError("include(foo)", "1:9:", "expected a string");
     ExpectError("include('x'", "1:12:", "expected ')' to close 'include'");
@@ -747,6 +777,7 @@ int test_main(int argc, char* argv[])
     unit_test_lexer();
     unit_test_parse_expressions();
     unit_test_parse_object_literal_errors();
+    unit_test_parse_structs();
     unit_test_parse_statements();
     unit_test_parse_errors();
     unit_test_parse_limits();

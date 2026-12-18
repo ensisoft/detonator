@@ -107,7 +107,6 @@ Status 🚧
 -------------
 The language and the VM are usable and tested. The first version has the types, the control flow, the host types,
 the math library and the cross script calls. The following is still missing or planned:
-* User defined (in the script) structs 
 * Typed collections such as arrays and dictionaries
 * Enums
 * Quaternion support

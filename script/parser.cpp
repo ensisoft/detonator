@@ -69,13 +69,17 @@ public:
             {
                 module.functions.push_back(ParseFunction());
             }
+            else if (Check(Tok::Struct))
+            {
+                module.structs.push_back(ParseStruct());
+            }
             else if (IsDeclarationStart())
             {
                 module.variables.push_back(ParseVarDecl());
             }
             else
             {
-                Fail(Cur(), "expected a function, an include('...'), an import('...') or a variable declaration at the top level but found " + Describe(Cur()));
+                Fail(Cur(), "expected a function, a struct, an include('...'), an import('...') or a variable declaration at the top level but found " + Describe(Cur()));
             }
         }
     }
@@ -244,6 +248,31 @@ private:
         return stmt;
     }
 
+    // struct Name
+    //     Type name [= constant]
+    //     ...
+    // end
+    StructDecl ParseStruct()
+    {
+        StructDecl decl;
+        decl.loc  = Advance().loc;
+        decl.name = Expect(Tok::Identifier, "(the name of the struct)").text;
+        while (!Check(Tok::End))
+        {
+            if (Check(Tok::Eof))
+                Fail(Cur(), "expected 'end' to close the struct '" + decl.name + "' but found " + Describe(Cur()));
+            StructField field;
+            field.loc  = Cur().loc;
+            field.type = ParseTypeSpec();
+            field.name = Expect(Tok::Identifier, "(the name of the field)").text;
+            if (Match(Tok::Assign))
+                field.default_value = ParseExpr();
+            decl.fields.push_back(std::move(field));
+        }
+        Advance();
+        return decl;
+    }
+
     Function ParseFunction()
     {
         Function fn;
@@ -318,6 +347,8 @@ private:
             }
             case Tok::Function:
                 Fail(Cur(), "functions can only be declared at the top level");
+            case Tok::Struct:
+                Fail(Cur(), "structs can only be declared at the top level");
             case Tok::Include:
                 Fail(Cur(), "'include' can only be written at the top level");
             case Tok::Import:

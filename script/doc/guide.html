@@ -95,6 +95,7 @@
   <a href="#strings">Strings</a>
   <a href="#math">Math and vectors</a>
   <a href="#matrices">Matrices</a>
+  <a href="#structs">Structs</a>
   <a href="#include">Including code</a>
   <a href="#import">Import and export</a>
   <a href="#hosttypes">Host defined types</a>
@@ -502,6 +503,54 @@ function Origin(mat4 transform) : vec3
     return parts.translation
 end</code></pre>
 
+<h2 id="structs">Structs</h2>
+<p>A struct is a type that you define: a number of values that belong together. It is a value, like a vector: it
+  is copied when it is assigned and when it is passed to a function, and a function that changes its parameter
+  changes only its own copy.</p>
+<pre class="c4"><code>struct Particle
+    vec2 position
+    vec2 velocity
+    float life = 2.0      -- the value that a new particle starts with
+    int hits
+end
+
+function Age(Particle p, float dt) : Particle
+    p.life -= dt
+    p.position += p.velocity * dt
+    return p
+end
+
+function Update(float dt) : float
+    Particle p                        -- a new particle: life is 2.0, everything else is zero
+    p.velocity = vec2(1.0, 0.0)
+    p.velocity.y += 4.0               -- the component of a vector in a field
+    Particle moved = Age(p, dt)       -- p is not changed, moved has the result
+    return moved.position.x + p.life
+end</code></pre>
+<ul>
+  <li>The fields are bool, int, unsigned, float, double, string, the vectors and matrices, and other structs. A struct cannot hold itself
+      or an object of the application (those are only valid for a call).</li>
+  <li>A <code>= value</code> after a field is its default, a constant. A new struct (a variable without a value, <code>Particle{}</code>,
+      a script variable) has the default of each field, and zero for the fields that have none.</li>
+  <li>A struct can be a local variable, a parameter, a result and a script variable. As a script variable it keeps its fields
+      from one call to the next. A struct can take at most 32 registers as a value (a field is one, a vector is one, a matrix has one for each column),
+      and the compiler tells you when one is too large.</li>
+  <li>A struct cannot be compared with <code>==</code> yet, and it cannot be the parameter or the result of an <code>export function</code> yet.</li>
+</ul>
+<p>The braces of the objects of the application make a struct too. List the fields that you want to set, in any order. The type is the one that
+  the declaration or the parameter has, or it is written before the brace.</p>
+<pre class="c4"><code>struct Shot
+    vec2 where
+    float power = 1.0
+end
+
+function Fire(vec2 origin) : float
+    Shot a = { where = origin }                 -- power is 1.0
+    Shot b = Shot{ where = origin, power = 3.0 }
+    Shot c = { where = origin, power = a.power + b.power }
+    return c.power
+end</code></pre>
+
 <h2 id="include">Including code</h2>
 <p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the
 current script, as if they were written there. Use it for helper functions that many scripts need. The scripts
@@ -685,6 +734,7 @@ scripts that called each other.</p>
   <tr><td>Bits</td><td><code>a &amp; b</code>, <code>a | b</code>, <code>a ~ b</code> (xor), <code>~a</code> (not) on int and unsigned; <code>a &lt;&lt; n</code>, <code>a &gt;&gt; n</code> on unsigned only</td></tr>
   <tr><td>Convert</td><td><code>int(x) unsigned(x) float(x) double(x) tostring(x)</code></td></tr>
   <tr><td>Method</td><td><code>object:Method(arguments)</code></td></tr>
+  <tr><td>Struct</td><td><code>struct Name  type field  type field = default  end</code>, made with <code>Name{ field = value }</code> or <code>{ field = value }</code></td></tr>
   <tr><td>Make an object</td><td><code>EntityArgs{ name = 'x', position = p }</code>, or just <code>{ name = 'x' }</code> where the type is known</td></tr>
   <tr><td>Field</td><td><code>object.name</code></td></tr>
   <tr><td>Nothing</td><td><code>nil</code>, tested with <code>== nil</code> and <code>~= nil</code></td></tr>
@@ -713,6 +763,7 @@ parameter.</p>
   <tr><td><code>in</code></td><td>Used by the loop over a list of the application: <code>for Type x in list do ... end</code>.</td></tr>
   <tr><td><code>nil</code></td><td>No object. Compared with <code>==</code> and <code>~=</code>.</td></tr>
   <tr><td><code>return</code></td><td>Leaves the function, with a value if the function has one.</td></tr>
+  <tr><td><code>struct</code></td><td>Declares a type of your own: <code>struct Particle ... end</code>.</td></tr>
   <tr><td><code>while</code></td><td>A loop that goes on while a condition is true.</td></tr>
 </table>
 <p>The names of the types are reserved too:</p>
@@ -815,7 +866,7 @@ a <code>mat3</code> is a transform of the plane and takes <code>vec2</code>.</p>
 // A small highlighter for the code samples.
 (function () {
   const keywords = new Set(['function','end','if','then','elseif','else','while','for','do','in','return','break',
-    'and','or','not','true','false','nil','include','import','export','as']);
+    'and','or','not','true','false','nil','include','import','export','as','struct']);
   const types = new Set(['int','unsigned','float','double','bool','string','vec2','vec3','vec4','mat2','mat3','mat4',
     'Decomposition','Entity','EntityNode','EntityRef','EntityArgs','Scene','Game']);
   const re = /(--\[\[[\s\S]*?\]\]|--[^\n]*)|('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")|\b(0x[0-9a-fA-F]+u?|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?u?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b(\s*\()?/g;

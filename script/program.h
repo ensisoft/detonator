@@ -106,6 +106,30 @@ namespace script
     };
 
     // A compiled script. This is what the VM executes.
+    // A struct of the script, as the VM and the host see it. A value has two forms: in registers
+    // (the register form, a slot for each field) and in memory, in the buffers of the containers
+    // (the memory form, the natural layout of the equivalent C++ struct: the fields in the order of the
+    // declaration, each at the next multiple of its own alignment, and the size padded to the largest alignment).
+    struct StructType {
+        struct Field {
+            std::string name;
+            Type type = Type::Void;
+            // The type of the field in Program::structs when the field is a struct.
+            uint32_t struct_index = 0;
+            // The first register of the field in a value of the struct.
+            uint32_t slot = 0;
+            // The offset of the field in memory.
+            uint32_t offset = 0;
+        };
+        std::string name;
+        std::vector<Field> fields;
+        // The number of the registers of a value.
+        uint32_t slots = 0;
+        // The size and the alignment in memory.
+        uint32_t size = 0;
+        uint32_t alignment = 1;
+    };
+
     struct Program {
         Program() = default;
         // The string constants point into the program's own string storage, so a
@@ -119,6 +143,8 @@ namespace script
         std::string name;
         std::vector<Function> functions;
         std::vector<External> externals;
+        // The structs that the script declares, and the ones of the scripts that it includes.
+        std::vector<StructType> structs;
         std::vector<Slot> constants;
         // The string literals of the program. The string constants refer to
         // them. (A deque doesn't move its elements.)

@@ -233,6 +233,18 @@ std::string Dump(const Module& module)
         writer.Line("(include " + Quote(include.path) + ")");
     for (const auto& import : module.imports)
         writer.Line("(import " + Quote(import.module) + (import.alias.empty() ? std::string() : " " + import.alias) + ")");
+    for (const auto& decl : module.structs)
+    {
+        std::string fields;
+        for (const auto& field : decl.fields)
+        {
+            fields += " (" + TypeText(field.type) + " " + field.name;
+            if (field.default_value)
+                fields += " " + DumpExpr(*field.default_value);
+            fields += ")";
+        }
+        writer.Line("(struct " + decl.name + fields + ")");
+    }
     for (const auto& var : module.variables)
         writer.Stmt(*var);
     for (const auto& fn : module.functions)

@@ -176,6 +176,25 @@ namespace script::ast
         bool exported = false;
     };
 
+    // A field of a struct: type name [= default]
+    struct StructField {
+        SourceLoc loc;
+        TypeSpec type;
+        std::string name;
+        // the default value, a constant expression, or null
+        ExprPtr default_value;
+    };
+
+    // struct Name fields end: a type of the script, a number of values that go together.
+    struct StructDecl {
+        SourceLoc loc;
+        // The script that the struct comes from if it was included by the main script,
+        // otherwise empty.
+        std::string file;
+        std::string name;
+        std::vector<StructField> fields;
+    };
+
     // import('Class') as Alias: this script calls the exported functions of the
     // script of the class, like Alias.Function(...).
     struct Import {
@@ -202,6 +221,7 @@ namespace script::ast
         // StmtKind::VarDecl
         std::vector<StmtPtr> variables;
         std::vector<Function> functions;
+        std::vector<StructDecl> structs;
     };
 
     // The operator spelling for error messages and dumps.

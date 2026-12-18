@@ -55,7 +55,7 @@ namespace script
         String,
         // keywords
         And, Break, Continue, Do, Else, Elseif, End, False, For, Function, If,
-        As, Export, Import, In, Nil, Not, Or, Include, Return, Then, True, While,
+        As, Export, Import, In, Nil, Not, Or, Include, Return, Struct, Then, True, While,
         // punctuation
         LParen, RParen, LBrace, RBrace, Comma, Dot, Colon, Semicolon, Assign,
         PlusAssign, MinusAssign, StarAssign, SlashAssign,

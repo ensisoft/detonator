@@ -38,7 +38,10 @@ namespace script
         Mat4,
         String,
         // pointer to an engine owned object. Never stored in script state.
-        Object
+        Object,
+        // a type that the script defines (struct). A value of it is a number of consecutive
+        // registers, one for each of the slots of its fields. Which struct it is, is known to the compiler only.
+        Struct
     };
 
     // The name of the type in the language.
@@ -60,6 +63,7 @@ namespace script
             case Type::Mat4:     return "mat4";
             case Type::String:   return "string";
             case Type::Object:   return "object";
+            case Type::Struct:   return "struct";
         }
         return "?";
     }
@@ -79,6 +83,14 @@ namespace script
         return 1;
     }
 
+    // The size and the alignment of a value in memory (not in a register): the buffers of the containers and the
+    // structs that are in them have the natural layout of the equivalent C++ types, see "The memory form" in DESIGN.md.
+    // A struct is worked out by the compiler from its fields.
+    struct MemoryLayout {
+        uint32_t size = 0;
+        uint32_t alignment = 1;
+    };
+
     constexpr bool IsMatrixType(Type type) noexcept
     { return type == Type::Mat2 || type == Type::Mat3 || type == Type::Mat4; }
 
@@ -89,6 +101,31 @@ namespace script
         const char* data;
         uint32_t size;
     };
+
+    // The layout in memory of a type that is not a struct.
+    inline MemoryLayout MemoryLayoutOf(Type type) noexcept
+    {
+        switch (type)
+        {
+            case Type::Bool:     return {1, 1};
+            case Type::Int:      return {4, 4};
+            case Type::Unsigned: return {4, 4};
+            case Type::Float:    return {4, 4};
+            case Type::Double:   return {8, 8};
+            case Type::Vec2:     return {8, 4};
+            case Type::Vec3:     return {12, 4};
+            case Type::Vec4:     return {16, 4};
+            case Type::Mat2:     return {16, 4};
+            case Type::Mat3:     return {36, 4};
+            case Type::Mat4:     return {64, 4};
+            case Type::String:   return {static_cast<uint32_t>(sizeof(StringRef)), static_cast<uint32_t>(alignof(StringRef))};
+            case Type::Object:   return {static_cast<uint32_t>(sizeof(void*)), static_cast<uint32_t>(alignof(void*))};
+            case Type::Void:
+            case Type::Struct:
+                break;
+        }
+        return {0, 1};
+    }
 
     // A VM register. All registers have the same size so that vectors can
     // be moved and operated on as a unit. The slot is untagged, the static

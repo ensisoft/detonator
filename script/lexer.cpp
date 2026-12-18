@@ -63,7 +63,7 @@ const Keyword kKeywords[] = {
     {"and", Tok::And}, {"as", Tok::As}, {"break", Tok::Break}, {"continue", Tok::Continue}, {"do", Tok::Do}, {"else", Tok::Else},
     {"elseif", Tok::Elseif}, {"end", Tok::End}, {"false", Tok::False}, {"for", Tok::For},
     {"function", Tok::Function}, {"if", Tok::If}, {"nil", Tok::Nil}, {"not", Tok::Not},
-    {"or", Tok::Or}, {"include", Tok::Include}, {"import", Tok::Import}, {"in", Tok::In}, {"export", Tok::Export}, {"return", Tok::Return}, {"then", Tok::Then}, {"true", Tok::True},
+    {"or", Tok::Or}, {"include", Tok::Include}, {"import", Tok::Import}, {"in", Tok::In}, {"export", Tok::Export}, {"return", Tok::Return}, {"struct", Tok::Struct}, {"then", Tok::Then}, {"true", Tok::True},
     {"while", Tok::While}
 };
 
@@ -486,6 +486,7 @@ const char* TokenName(Tok kind)
         case Tok::Then:       return "'then'";
         case Tok::True:       return "'true'";
         case Tok::While:      return "'while'";
+        case Tok::Struct:     return "'struct'";
         case Tok::LParen:     return "'('";
         case Tok::RParen:     return "')'";
         case Tok::LBrace:     return "'{'";
