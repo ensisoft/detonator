@@ -699,6 +699,15 @@ Slot VM::Run(const Function* fn)
         NEXT();
     }
 
+    // bitwise, the same for the int and the unsigned: the bits are the same
+    UINT_OP(BAND, x & y)
+    UINT_OP(BOR,  x | y)
+    UINT_OP(BXOR, x ^ y)
+    CASE(BNOT) { RA.u = ~RB.u; NEXT(); }
+    // a shift by the width of the type or more is not undefined, the bits all go away
+    UINT_OP(SHL_U, y >= 32u ? 0u : x << y)
+    UINT_OP(SHR_U, y >= 32u ? 0u : x >> y)
+
     FLOAT_OP(ADD_F, x + y)
     FLOAT_OP(SUB_F, x - y)
     FLOAT_OP(MUL_F, x * y)

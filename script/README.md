@@ -111,7 +111,6 @@ the math library and the cross script calls. The following is still missing or p
 * Typed collections such as arrays and dictionaries
 * Enums
 * Quaternion support
-* Bitwise operators on integer types 
 * A built-in string library that works with characters
 
 Building and testing 🛠️

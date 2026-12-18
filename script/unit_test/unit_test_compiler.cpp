@@ -241,6 +241,131 @@ void unit_test_compile_arithmetic()
     TEST_REQUIRE(s.Call("same", {F(1.25f)}).f == 1.25f);
 }
 
+void unit_test_compile_bitwise()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // & | ~ (xor) and the prefix ~ are for the int and the unsigned. The shifts
+    // are for the unsigned only, with an unsigned count.
+    Script s(R"(
+        function band(int a, int b) : int return a & b end
+        function bor(int a, int b) : int return a | b end
+        function bxor(int a, int b) : int return a ~ b end
+        function bnot(int a) : int return ~a end
+        function uand(unsigned a, unsigned b) : unsigned return a & b end
+        function uor(unsigned a, unsigned b) : unsigned return a | b end
+        function uxor(unsigned a, unsigned b) : unsigned return a ~ b end
+        function unot(unsigned a) : unsigned return ~a end
+        function shl(unsigned a, unsigned n) : unsigned return a << n end
+        function shr(unsigned a, unsigned n) : unsigned return a >> n end
+        function shlc(unsigned a) : unsigned return a << 4 end
+        function shrc(unsigned a) : unsigned return 0x1000 >> 4 end
+        function field(unsigned a) : unsigned return (a >> 8) & 0xFF end
+        function flag(int flags) : bool return flags & 4 ~= 0 end
+        function set(int flags) : int return flags | 4 end
+        function clear(int flags) : int return flags & ~4 end
+        function toggle(int flags) : int return flags ~ 4 end
+        function prec_or_and(unsigned a, unsigned b, unsigned c) : unsigned return a | b & c end
+        function prec_xor_or(unsigned a, unsigned b, unsigned c) : unsigned return a ~ b | c end
+        function prec_and_xor(unsigned a, unsigned b, unsigned c) : unsigned return a ~ b & c end
+        function prec_and_shl(unsigned a, unsigned b, unsigned c) : unsigned return a & b << c end
+        function prec_add_shl(unsigned a, unsigned b) : unsigned return a + b << 1 end
+        function prec_not_and(unsigned a, unsigned b) : unsigned return ~a & b end
+        function k_and() : int return 0xF0 & 0x3C end
+        function k_or() : int return 0xF0 | 0x0F end
+        function k_xor() : int return 0xFF ~ 0x0F end
+        function k_shl() : unsigned return 1 << 31 end
+        function k_shr() : unsigned return 0x80000000u >> 31 end
+        function k_not_int() : int return ~0 end
+        function k_not_uns() : unsigned return ~0u end
+        function k_shift_out() : unsigned return 1u << 32 end
+        function k_shift_untyped_out() : unsigned return 1 << 40 end
+        function k_mask() : unsigned return (1 << 8) - 1 end
+    )");
+
+    TEST_REQUIRE(s.Call("band", {I(0x0ff0), I(0x00ff)}).i == 0x00f0);
+    TEST_REQUIRE(s.Call("band", {I(-1), I(0x1234)}).i == 0x1234);
+    TEST_REQUIRE(s.Call("bor", {I(0x0f00), I(0x00f0)}).i == 0x0ff0);
+    TEST_REQUIRE(s.Call("bxor", {I(0x0ff0), I(0x00ff)}).i == 0x0f0f);
+    TEST_REQUIRE(s.Call("bnot", {I(0)}).i == -1);
+    TEST_REQUIRE(s.Call("bnot", {I(0x0f)}).i == ~0x0f);
+    TEST_REQUIRE(s.Call("uand", {U(0xff00ff00u), U(0x0ff00ff0u)}).u == 0x0f000f00u);
+    TEST_REQUIRE(s.Call("uor", {U(0xff00ff00u), U(0x0ff00ff0u)}).u == 0xfff0fff0u);
+    TEST_REQUIRE(s.Call("uxor", {U(0xff00ff00u), U(0x0ff00ff0u)}).u == 0xf0f0f0f0u);
+    TEST_REQUIRE(s.Call("unot", {U(0u)}).u == 0xffffffffu);
+    TEST_REQUIRE(s.Call("shl", {U(1), U(10)}).u == 1024u);
+    TEST_REQUIRE(s.Call("shl", {U(1), U(31)}).u == 0x80000000u);
+    TEST_REQUIRE(s.Call("shl", {U(1), U(32)}).u == 0u);
+    TEST_REQUIRE(s.Call("shr", {U(0x80000000u), U(31)}).u == 1u);
+    TEST_REQUIRE(s.Call("shr", {U(0xffffffffu), U(36)}).u == 0u);
+    TEST_REQUIRE(s.Call("shlc", {U(3)}).u == 48u);
+    TEST_REQUIRE(s.Call("shrc", {U(0)}).u == 0x100u);
+    TEST_REQUIRE(s.Call("field", {U(0x00abcd12u)}).u == 0xcdu);
+
+    // flags in an int, as the entity properties are
+    TEST_REQUIRE(s.Call("flag", {I(4)}).i == 1);
+    TEST_REQUIRE(s.Call("flag", {I(3)}).i == 0);
+    TEST_REQUIRE(s.Call("flag", {I(7)}).i == 1);
+    TEST_REQUIRE(s.Call("set", {I(1)}).i == 5);
+    TEST_REQUIRE(s.Call("clear", {I(7)}).i == 3);
+    TEST_REQUIRE(s.Call("toggle", {I(5)}).i == 1);
+
+    // the order of the operators is the order of Lua: | ~ & shifts
+    TEST_REQUIRE(s.Call("prec_or_and", {U(1), U(6), U(3)}).u == (1u | (6u & 3u)));
+    TEST_REQUIRE(s.Call("prec_xor_or", {U(6), U(3), U(8)}).u == ((6u ^ 3u) | 8u));
+    TEST_REQUIRE(s.Call("prec_and_xor", {U(6), U(3), U(5)}).u == (6u ^ (3u & 5u)));
+    TEST_REQUIRE(s.Call("prec_and_shl", {U(0xff), U(1), U(4)}).u == (0xffu & (1u << 4)));
+    TEST_REQUIRE(s.Call("prec_add_shl", {U(1), U(2)}).u == ((1u + 2u) << 1));
+    TEST_REQUIRE(s.Call("prec_not_and", {U(0xf0), U(0xff)}).u == (~0xf0u & 0xffu));
+
+    // constants are computed when the script is compiled
+    TEST_REQUIRE(s.Call("k_and").i == 0x30);
+    TEST_REQUIRE(s.Call("k_or").i == 0xff);
+    TEST_REQUIRE(s.Call("k_xor").i == 0xf0);
+    TEST_REQUIRE(s.Call("k_shl").u == 0x80000000u);
+    TEST_REQUIRE(s.Call("k_shr").u == 1u);
+    TEST_REQUIRE(s.Call("k_not_int").i == -1);
+    TEST_REQUIRE(s.Call("k_not_uns").u == 0xffffffffu);
+    TEST_REQUIRE(s.Call("k_shift_out").u == 0u);
+    TEST_REQUIRE(s.Call("k_shift_untyped_out").u == 0u);
+    TEST_REQUIRE(s.Call("k_mask").u == 255u);
+
+    // only the int and the unsigned have the bits
+    TEST_REQUIRE(Contains(CompileError("function f(float a) : float return a & a end"),
+                          "the operator '&' cannot be used with float and float"));
+    TEST_REQUIRE(Contains(CompileError("function f(bool a) : bool return a | a end"),
+                          "the operator '|' cannot be used with bool and bool"));
+    TEST_REQUIRE(Contains(CompileError("function f(vec2 a) : vec2 return a ~ a end"),
+                          "the operator '~' cannot be used with vec2 and vec2"));
+    TEST_REQUIRE(Contains(CompileError("function f(int a, unsigned b) : int return a & b end"),
+                          "the operator '&' cannot be used with int and unsigned"));
+    TEST_REQUIRE(Contains(CompileError("function f(float a) : float return ~a end"),
+                          "'~' needs an int or an unsigned but the value is float"));
+    TEST_REQUIRE(Contains(CompileError("function f(bool a) : bool return ~a end"),
+                          "'~' needs an int or an unsigned but the value is bool"));
+    TEST_REQUIRE(Contains(CompileError("function f() : float return ~1.5 end"),
+                          "'~' needs an int or an unsigned"));
+
+    // the shifts are for the unsigned only, the count has the type of the value
+    TEST_REQUIRE(Contains(CompileError("function f(int a) : int return a << 1 end"),
+                          "the shifts are for unsigned values only"));
+    TEST_REQUIRE(Contains(CompileError("function f(int a) : int return a >> 1 end"),
+                          "the shifts are for unsigned values only"));
+    TEST_REQUIRE(Contains(CompileError("function f(unsigned a, int n) : unsigned return a << n end"),
+                          "the shifts are for unsigned values only"));
+    TEST_REQUIRE(Contains(CompileError("function f(float a) : float return a << 1 end"),
+                          "the operator '<<' cannot be used with float"));
+    TEST_REQUIRE(Contains(CompileError("function f() : unsigned return 1 << -1 end"),
+                          "the shifts are for unsigned values"));
+    TEST_REQUIRE(Contains(CompileError("function f() : unsigned return -1 >> 1 end"),
+                          "the shifts are for unsigned values"));
+    TEST_REQUIRE(CompileError("function f(unsigned a) : unsigned return a << 1 end").empty());
+    TEST_REQUIRE(CompileError("function f(unsigned a, unsigned n) : unsigned return 1 << n end").empty());
+    // a constant that does not fit the type is an error like anywhere else
+    TEST_REQUIRE(Contains(CompileError("function f() : int return ~4000000000 end"), "out of the range of the integers"));
+    TEST_REQUIRE(Contains(CompileError("function f() : unsigned return ~0 end"), "cannot be an unsigned"));
+}
+
 void unit_test_compile_constants()
 {
     TEST_CASE(test::Type::Feature)
@@ -5955,6 +6080,7 @@ EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
     unit_test_compile_arithmetic();
+    unit_test_compile_bitwise();
     unit_test_compile_literals();
     unit_test_compile_doubles();
     unit_test_compile_strings();

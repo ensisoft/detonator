@@ -123,6 +123,13 @@ namespace script
         X(MUL_U,    Reg,     Reg,     Reg)                                      \
         X(DIV_U,    Reg,     Reg,     Reg)                                      \
         X(MOD_U,    Reg,     Reg,     Reg)                                      \
+        /* bitwise, the 32 bits of an int or an unsigned */                     \
+        X(BAND,     Reg,     Reg,     Reg)                                      \
+        X(BOR,      Reg,     Reg,     Reg)                                      \
+        X(BXOR,     Reg,     Reg,     Reg)                                      \
+        X(BNOT,     Reg,     Reg,     None)                                     \
+        X(SHL_U,    Reg,     Reg,     Reg)     /* a count of 32 or more gives 0 */ \
+        X(SHR_U,    Reg,     Reg,     Reg)     /* logical, the same count rule */ \
         /* float */                                                             \
         X(ADD_F,    Reg,     Reg,     Reg)                                      \
         X(SUB_F,    Reg,     Reg,     Reg)                                      \

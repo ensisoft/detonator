@@ -510,7 +510,7 @@ private:
 
     ExprPtr ParseComparison()
     {
-        auto lhs = ParseConcat();
+        auto lhs = ParseBitOr();
         for (;;)
         {
             BinaryOp op;
@@ -525,8 +525,56 @@ private:
                 default: return lhs;
             }
             const auto loc = Advance().loc;
+            lhs = MakeBinary(op, loc, std::move(lhs), ParseBitOr());
+        }
+    }
+
+    // The bitwise operators are in the order of Lua: | binds the loosest, then ~ (xor),
+    // then &, then the shifts, and all of them bind tighter than the comparisons (unlike
+    // in C) and looser than the concatenation and the arithmetic.
+    ExprPtr ParseBitOr()
+    {
+        auto lhs = ParseBitXor();
+        while (Check(Tok::Pipe))
+        {
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(BinaryOp::BitOr, loc, std::move(lhs), ParseBitXor());
+        }
+        return lhs;
+    }
+
+    ExprPtr ParseBitXor()
+    {
+        auto lhs = ParseBitAnd();
+        while (Check(Tok::Tilde))
+        {
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(BinaryOp::BitXor, loc, std::move(lhs), ParseBitAnd());
+        }
+        return lhs;
+    }
+
+    ExprPtr ParseBitAnd()
+    {
+        auto lhs = ParseShift();
+        while (Check(Tok::Amp))
+        {
+            const auto loc = Advance().loc;
+            lhs = MakeBinary(BinaryOp::BitAnd, loc, std::move(lhs), ParseShift());
+        }
+        return lhs;
+    }
+
+    ExprPtr ParseShift()
+    {
+        auto lhs = ParseConcat();
+        while (Check(Tok::Shl) || Check(Tok::Shr))
+        {
+            const auto op  = Check(Tok::Shl) ? BinaryOp::Shl : BinaryOp::Shr;
+            const auto loc = Advance().loc;
             lhs = MakeBinary(op, loc, std::move(lhs), ParseConcat());
         }
+        return lhs;
     }
 
     // The concatenation is right associative, and binds looser than the
@@ -583,11 +631,12 @@ private:
 
     ExprPtr ParseUnary()
     {
-        if (Check(Tok::Minus) || Check(Tok::Not))
+        if (Check(Tok::Minus) || Check(Tok::Not) || Check(Tok::Tilde))
         {
             auto expr = std::make_unique<Expr>();
             expr->kind     = ExprKind::Unary;
-            expr->unary_op = Check(Tok::Minus) ? UnaryOp::Negate : UnaryOp::Not;
+            expr->unary_op = Check(Tok::Minus) ? UnaryOp::Negate :
+                             Check(Tok::Not)   ? UnaryOp::Not : UnaryOp::BitNot;
             expr->loc      = Advance().loc;
             {
                 Nesting nesting(*this, expr->loc);

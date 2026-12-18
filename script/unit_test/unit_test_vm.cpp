@@ -158,6 +158,36 @@ void unit_test_integer_ops()
     TEST_REQUIRE(RunUnary(Op::F2I, F(-2147483648.0f)).i == min);
 }
 
+void unit_test_bitwise_ops()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // the same instructions for the int and the unsigned, the bits are the same
+    TEST_REQUIRE(RunBinary(Op::BAND, U(0xf0f0f0f0u), U(0x0ff00ff0u)).u == 0x00f000f0u);
+    TEST_REQUIRE(RunBinary(Op::BOR,  U(0xf0f0f0f0u), U(0x0ff00ff0u)).u == 0xfff0fff0u);
+    TEST_REQUIRE(RunBinary(Op::BXOR, U(0xf0f0f0f0u), U(0x0ff00ff0u)).u == 0xff00ff00u);
+    TEST_REQUIRE(RunUnary(Op::BNOT, U(0xf0f0f0f0u)).u == 0x0f0f0f0fu);
+    TEST_REQUIRE(RunUnary(Op::BNOT, U(0u)).u == 0xffffffffu);
+    TEST_REQUIRE(RunBinary(Op::BAND, I(-1), I(0x1234)).i == 0x1234);
+    TEST_REQUIRE(RunBinary(Op::BOR,  I(-256), I(0xff)).i == -1);
+    TEST_REQUIRE(RunBinary(Op::BXOR, I(-1), I(0x0f)).i == ~0x0f);
+    TEST_REQUIRE(RunUnary(Op::BNOT, I(0)).i == -1);
+    TEST_REQUIRE(RunUnary(Op::BNOT, I(-1)).i == 0);
+
+    // a shift is logical. A count of 32 or more is not undefined, the bits all go away
+    TEST_REQUIRE(RunBinary(Op::SHL_U, U(1), U(0)).u == 1u);
+    TEST_REQUIRE(RunBinary(Op::SHL_U, U(1), U(31)).u == 0x80000000u);
+    TEST_REQUIRE(RunBinary(Op::SHL_U, U(3), U(31)).u == 0x80000000u);
+    TEST_REQUIRE(RunBinary(Op::SHL_U, U(1), U(32)).u == 0u);
+    TEST_REQUIRE(RunBinary(Op::SHL_U, U(1), U(33)).u == 0u);
+    TEST_REQUIRE(RunBinary(Op::SHL_U, U(0xffffffffu), U(0xffffffffu)).u == 0u);
+    TEST_REQUIRE(RunBinary(Op::SHR_U, U(0x80000000u), U(31)).u == 1u);
+    TEST_REQUIRE(RunBinary(Op::SHR_U, U(0x80000000u), U(0)).u == 0x80000000u);
+    TEST_REQUIRE(RunBinary(Op::SHR_U, U(0xffffffffu), U(4)).u == 0x0fffffffu);
+    TEST_REQUIRE(RunBinary(Op::SHR_U, U(0xffffffffu), U(32)).u == 0u);
+    TEST_REQUIRE(RunBinary(Op::SHR_U, U(0xffffffffu), U(100)).u == 0u);
+}
+
 void unit_test_float_ops()
 {
     TEST_CASE(test::Type::Feature)
@@ -1592,6 +1622,7 @@ EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
     unit_test_integer_ops();
+    unit_test_bitwise_ops();
     unit_test_float_ops();
     unit_test_control_flow();
     unit_test_calls();

@@ -240,17 +240,20 @@ private:
                 else Push(Tok::Assign, loc, begin);
                 return true;
             case '~':
-                if (Peek() != '=')
-                    return Fail(loc, "unexpected character '~' (did you mean '~='?)");
-                Advance();
-                Push(Tok::Ne, loc, begin);
+                // '~=' is not equal, a '~' alone is xor (binary) or not (unary) like in Lua
+                if (Peek() == '=') { Advance(); Push(Tok::Ne, loc, begin); }
+                else Push(Tok::Tilde, loc, begin);
                 return true;
+            case '&': Push(Tok::Amp, loc, begin); return true;
+            case '|': Push(Tok::Pipe, loc, begin); return true;
             case '<':
                 if (Peek() == '=') { Advance(); Push(Tok::Le, loc, begin); }
+                else if (Peek() == '<') { Advance(); Push(Tok::Shl, loc, begin); }
                 else Push(Tok::Lt, loc, begin);
                 return true;
             case '>':
                 if (Peek() == '=') { Advance(); Push(Tok::Ge, loc, begin); }
+                else if (Peek() == '>') { Advance(); Push(Tok::Shr, loc, begin); }
                 else Push(Tok::Gt, loc, begin);
                 return true;
         }
@@ -504,6 +507,11 @@ const char* TokenName(Tok kind)
         case Tok::Le:         return "'<='";
         case Tok::Gt:         return "'>'";
         case Tok::Ge:         return "'>='";
+        case Tok::Amp:        return "'&'";
+        case Tok::Pipe:       return "'|'";
+        case Tok::Tilde:      return "'~'";
+        case Tok::Shl:        return "'<<'";
+        case Tok::Shr:        return "'>>'";
     }
     return "?";
 }

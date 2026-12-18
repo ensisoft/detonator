@@ -251,7 +251,10 @@ void unit_test_lexer()
     TEST_REQUIRE(LexError("s = 'a\\qb'") == "1:7: unknown escape sequence in string");
     TEST_REQUIRE(LexError("a\n--[[ never closed") == "2:1: unterminated block comment");
     TEST_REQUIRE(LexError("a = b @ c") == "1:7: unexpected character '@'");
-    TEST_REQUIRE(Contains(LexError("a ~ b"), "1:3: unexpected character '~'"));
+    // '~' alone is the xor and the not, '~=' is not equal
+    TEST_REQUIRE(LexError("a ~ b").empty());
+    TEST_REQUIRE(LexError("a ~= b").empty());
+    TEST_REQUIRE(LexError("x = a & b | ~c << 1 >> 2").empty());
     TEST_REQUIRE(LexError("a = \"x\" # y") == "1:9: unexpected character '#'");
 }
 
@@ -293,6 +296,25 @@ void unit_test_parse_expressions()
     TEST_REQUIRE(expr("a or b and c") == wrap("(or a (and b c))"));
     TEST_REQUIRE(expr("a <= b") == wrap("(<= a b)"));
     TEST_REQUIRE(expr("a > b") == wrap("(> a b)"));
+
+    // the bitwise operators are in the order of Lua: | ~ & and the shifts. They bind
+    // tighter than the comparisons (unlike in C) and looser than the arithmetic.
+    TEST_REQUIRE(expr("a | b ~ c & d") == wrap("(| a (~ b (& c d)))"));
+    TEST_REQUIRE(expr("a & b << c") == wrap("(& a (<< b c))"));
+    TEST_REQUIRE(expr("a << b + c") == wrap("(<< a (+ b c))"));
+    TEST_REQUIRE(expr("a + b << c") == wrap("(<< (+ a b) c)"));
+    TEST_REQUIRE(expr("a & b == c") == wrap("(== (& a b) c)"));
+    TEST_REQUIRE(expr("a < b | c") == wrap("(< a (| b c))"));
+    TEST_REQUIRE(expr("a | b | c") == wrap("(| (| a b) c)"));
+    TEST_REQUIRE(expr("a >> b >> c") == wrap("(>> (>> a b) c)"));
+    TEST_REQUIRE(expr("a & b and c | d") == wrap("(and (& a b) (| c d))"));
+    // ~ is the not when it is a prefix and the xor when it is between two operands
+    TEST_REQUIRE(expr("~a & b") == wrap("(& (bnot a) b)"));
+    TEST_REQUIRE(expr("~ ~a") == wrap("(bnot (bnot a))"));
+    TEST_REQUIRE(expr("-~a") == wrap("(neg (bnot a))"));
+    TEST_REQUIRE(expr("a ~ ~b") == wrap("(~ a (bnot b))"));
+    TEST_REQUIRE(expr("a ~= b") == wrap("(~= a b)"));
+    TEST_REQUIRE(expr("a ~ b ~= c") == wrap("(~= (~ a b) c)"));
 
     // calls, fields and methods
     TEST_REQUIRE(expr("f()") == wrap("(call f)"));

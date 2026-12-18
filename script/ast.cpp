@@ -195,6 +195,11 @@ const char* BinaryOpName(BinaryOp op)
         case BinaryOp::Ge:  return ">=";
         case BinaryOp::And: return "and";
         case BinaryOp::Or:  return "or";
+        case BinaryOp::BitAnd: return "&";
+        case BinaryOp::BitOr:  return "|";
+        case BinaryOp::BitXor: return "~";
+        case BinaryOp::Shl: return "<<";
+        case BinaryOp::Shr: return ">>";
     }
     return "?";
 }
@@ -205,6 +210,7 @@ const char* UnaryOpName(UnaryOp op)
     {
         case UnaryOp::Negate: return "neg";
         case UnaryOp::Not:    return "not";
+        case UnaryOp::BitNot: return "bnot";
     }
     return "?";
 }

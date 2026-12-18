@@ -66,7 +66,9 @@ namespace script::ast
 
     enum class UnaryOp {
         Negate,
-        Not
+        Not,
+        // ~x on an int or an unsigned
+        BitNot
     };
 
     enum class BinaryOp {
@@ -74,7 +76,9 @@ namespace script::ast
         // string .. string
         Concat,
         Eq, Ne, Lt, Le, Gt, Ge,
-        And, Or
+        And, Or,
+        // int and unsigned: & | ~ (xor). unsigned only: << >>
+        BitAnd, BitOr, BitXor, Shl, Shr
     };
 
     struct Expr {

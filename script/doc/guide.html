@@ -319,6 +319,7 @@ end</code></pre>
   <tr><td>Arithmetic</td><td><code>+ - * / %</code> and unary <code>-</code>. Integers wrap around at the end of their range.</td></tr>
   <tr><td>Comparison</td><td><code>== ~= &lt; &lt;= &gt; &gt;=</code></td></tr>
   <tr><td>Logic</td><td><code>and or not</code></td></tr>
+  <tr><td>Bits</td><td><code>&amp; | ~</code> on ints and unsigneds: and, or and xor. A <code>~</code> in front of a value is not, <code>~</code> between two values is xor, and <code>~=</code> is "not equal". <code>&lt;&lt; &gt;&gt;</code> shift an <code>unsigned</code> by an <code>unsigned</code> count: they fill with zeros, and a count of 32 or more gives 0. The order is the one of Lua: <code>|</code> binds the loosest, then <code>~</code>, <code>&amp;</code> and the shifts, and they all bind tighter than the comparisons (unlike in C) and looser than the arithmetic. So <code>flags &amp; 4 ~= 0</code> means <code>(flags &amp; 4) ~= 0</code></td></tr>
   <tr><td>Assignment</td><td><code>=</code>, and <code>+= -= *= /=</code> that change a variable: <code>x += 2</code> is the same as <code>x = x + 2</code>. They work on every type that has the operator, vectors and matrices too.</td></tr>
   <tr><td>Strings</td><td><code>..</code> joins two strings</td></tr>
   <tr><td>Vectors</td><td><code>+ - *</code> work on vectors, and on a vector with a float</td></tr>
@@ -326,6 +327,27 @@ end</code></pre>
 </table>
 <pre class="c4"><code>function Logic(int a, int b) : bool
     return a ~= b and (a &lt; b or not (a &gt;= 10))
+end</code></pre>
+<p>The bits are for flags and for values that are packed in a number. A shift is only for the unsigned: an <code>int</code> that needs one is converted first, <code>unsigned(x) &lt;&lt; 2u</code>.</p>
+<pre class="c4"><code>function HasFlag(int flags, int flag) : bool
+    return flags &amp; flag ~= 0
+end
+
+function SetFlag(int flags, int flag) : int
+    return flags | flag
+end
+
+function ClearFlag(int flags, int flag) : int
+    return flags &amp; ~flag
+end
+
+-- a color is packed as 0xAARRGGBB
+function Red(unsigned color) : unsigned
+    return (color &gt;&gt; 16) &amp; 0xFF
+end
+
+function Pack(unsigned a, unsigned r, unsigned g, unsigned b) : unsigned
+    return a &lt;&lt; 24 | r &lt;&lt; 16 | g &lt;&lt; 8 | b
 end</code></pre>
 
 <h2 id="flow">Control flow</h2>
@@ -632,6 +654,7 @@ scripts that called each other.</p>
   <tr><td>Condition</td><td><code>if ... then ... elseif ... then ... else ... end</code></td></tr>
   <tr><td>Loops</td><td><code>while c do ... end</code>, <code>for int i = a, b, step do ... end</code>, <code>break</code>, <code>continue</code></td></tr>
   <tr><td>Assign</td><td><code>x = 1</code>, <code>x += 1</code>, <code>x -= 1</code>, <code>x *= 2</code>, <code>x /= 2</code></td></tr>
+  <tr><td>Bits</td><td><code>a &amp; b</code>, <code>a | b</code>, <code>a ~ b</code> (xor), <code>~a</code> (not) on int and unsigned; <code>a &lt;&lt; n</code>, <code>a &gt;&gt; n</code> on unsigned only</td></tr>
   <tr><td>Convert</td><td><code>int(x) unsigned(x) float(x) double(x) tostring(x)</code></td></tr>
   <tr><td>Method</td><td><code>object:Method(arguments)</code></td></tr>
   <tr><td>Field</td><td><code>object.name</code></td></tr>

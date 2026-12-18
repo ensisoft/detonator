@@ -60,7 +60,9 @@ namespace script
         LParen, RParen, Comma, Dot, Colon, Semicolon, Assign,
         PlusAssign, MinusAssign, StarAssign, SlashAssign,
         Plus, Minus, Star, Slash, Percent, Concat,
-        Eq, Ne, Lt, Le, Gt, Ge
+        Eq, Ne, Lt, Le, Gt, Ge,
+        // bitwise: & | ~ << >>
+        Amp, Pipe, Tilde, Shl, Shr
     };
 
     struct Token {

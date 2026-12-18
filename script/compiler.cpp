@@ -248,6 +248,11 @@ Fold FoldBinary(Op op, const Slot& a, const Slot& b, Slot* out)
                 return Fold::DivideByZero;
             *out = MakeSlot(a.u % b.u);
             return Fold::Done;
+        case Op::BAND: *out = MakeSlot(static_cast<int32_t>(ua & ub)); return Fold::Done;
+        case Op::BOR:  *out = MakeSlot(static_cast<int32_t>(ua | ub)); return Fold::Done;
+        case Op::BXOR: *out = MakeSlot(static_cast<int32_t>(ua ^ ub)); return Fold::Done;
+        case Op::SHL_U: *out = MakeSlot(b.u >= 32u ? 0u : a.u << b.u); return Fold::Done;
+        case Op::SHR_U: *out = MakeSlot(b.u >= 32u ? 0u : a.u >> b.u); return Fold::Done;
         case Op::ADD_D:  *out = MakeSlot(a.d + b.d); return Fold::Done;
         case Op::SUB_D:  *out = MakeSlot(a.d - b.d); return Fold::Done;
         case Op::MUL_D:  *out = MakeSlot(a.d * b.d); return Fold::Done;
@@ -2186,6 +2191,19 @@ private:
             }
         }
 
+        if (expr.unary_op == ast::UnaryOp::BitNot)
+        {
+            auto value = Eval(operand_expr);
+            // the complement of a number that has no type has no type either
+            if (value.is_const && value.untyped && !value.untyped_float)
+                return MakeUntypedInt(expr.loc, ~value.ival);
+            if (value.type.type != Type::Int && value.type.type != Type::Unsigned)
+                Fail(expr.loc, "'~' needs an int or an unsigned but the value is " + Describe(value.type));
+            if (value.is_const)
+                return MakeConst(value.type.type, MakeSlot(static_cast<int32_t>(~static_cast<uint32_t>(value.constant.i))));
+            return Unary(Op::BNOT, value, hint, mark);
+        }
+
         auto value = Eval(operand_expr);
         if (value.type.type != Type::Bool)
             Fail(expr.loc, "'not' needs a bool but the value is " + Describe(value.type));
@@ -2220,6 +2238,9 @@ private:
         if (expr.binary_op == ast::BinaryOp::Concat && (lhs.type == Type::String || rhs.type == Type::String) &&
             lhs != rhs && (is_number(lhs.type) || is_number(rhs.type) || lhs.type == Type::Bool || rhs.type == Type::Bool))
             message += ", convert the other one with tostring(...)";
+        else if ((expr.binary_op == ast::BinaryOp::Shl || expr.binary_op == ast::BinaryOp::Shr) &&
+                 (lhs.type == Type::Int || rhs.type == Type::Int))
+            message += ", the shifts are for unsigned values only and the count is an unsigned too, convert with unsigned(...)";
         else if (is_number(lhs.type) && is_number(rhs.type) && lhs != rhs)
             message += ", convert one of them first, for example with float(...) or int(...)";
         Fail(expr.loc, message);
@@ -2336,6 +2357,23 @@ private:
                 break;
             case B::Mod:
                 arithmetic(Op::MOD_I, Op::MOD_U, Op::FMOD_F, Op::FMOD_D);
+                break;
+            case B::BitAnd:
+            case B::BitOr:
+            case B::BitXor:
+                // the same instruction for both types, the bits are the same
+                if (!same || (t != Type::Int && t != Type::Unsigned))
+                    BadOperands(expr, l, r);
+                info.op = expr.binary_op == B::BitAnd ? Op::BAND : expr.binary_op == B::BitOr ? Op::BOR : Op::BXOR;
+                info.result = l;
+                break;
+            case B::Shl:
+            case B::Shr:
+                // only for the unsigned, the count has the type of the value that is shifted
+                if (!same || t != Type::Unsigned)
+                    BadOperands(expr, l, r);
+                info.op = expr.binary_op == B::Shl ? Op::SHL_U : Op::SHR_U;
+                info.result = l;
                 break;
             case B::Concat:
                 if (l.type != Type::String || !same)
@@ -2458,6 +2496,21 @@ private:
                 case B::Le: *out = MakeConst(Type::Bool, MakeSlot(x <= y)); return true;
                 case B::Gt: *out = MakeConst(Type::Bool, MakeSlot(x >  y)); return true;
                 case B::Ge: *out = MakeConst(Type::Bool, MakeSlot(x >= y)); return true;
+                case B::BitAnd: *out = MakeUntypedInt(expr.loc, x & y); return true;
+                case B::BitOr:  *out = MakeUntypedInt(expr.loc, x | y); return true;
+                case B::BitXor: *out = MakeUntypedInt(expr.loc, x ^ y); return true;
+                case B::Shl:
+                case B::Shr: {
+                    // the shifts are for the unsigned: the number and the count must be
+                    // numbers that an unsigned can be, and the bits that go away are lost
+                    if (x < 0 || y < 0 || x > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()))
+                        Fail(expr.loc, "the shifts are for unsigned values, a constant that is negative or does not fit "
+                                       "an unsigned cannot be shifted or be a count");
+                    const auto value = static_cast<uint32_t>(x);
+                    const uint32_t shifted = y >= 32 ? 0u : (op == B::Shl ? value << y : value >> y);
+                    *out = MakeUntypedInt(expr.loc, shifted);
+                    return true;
+                }
                 default: return false;
             }
         }

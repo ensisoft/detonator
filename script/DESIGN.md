@@ -657,10 +657,24 @@ DONE (2026-12-16):
    incremented the loop ends if the distance to the limit is smaller than the
    step (`for unsigned i = 0, 4294967295` and `for int i = 1, 2147483647` end).
 
-Planned:
-5. Bitwise operators for int and unsigned, spelled as in Lua: `&`, `|`, `~`
-   (xor and not), `<<`, `>>`. A shift of 32 or more gives 0. `>>` is logical for
-   unsigned and arithmetic for int.
+5. Bitwise operators (2026-12-18), spelled as in Lua: `&`, `|`, `~` (xor between two
+   values, not in front of one; `~=` is still not equal), `<<`, `>>`. Decisions:
+   - `&`, `|`, `~` work on `int` and `unsigned` (both operands of the same type), the 32 bits
+     are the same so the VM has one instruction for both (`BAND`, `BOR`, `BXOR`, `BNOT`).
+     The entity variables are ints, so flags in a property need no conversion.
+   - The shifts are for the `unsigned` only and so is the count (`SHL_U`, `SHR_U`). That is
+     the simplification: no arithmetic versus logical `>>` (they fill with zeros, as Lua's
+     do), no negative count (it cannot be written), and no signed shift instructions. An
+     `int` that needs a shift is converted with `unsigned(x)`. A count of 32 or more gives 0
+     (in C++ it is undefined behaviour, here it is defined). Adding the signed shifts later
+     would be purely additive.
+   - The precedence is the one of Lua: `or`, `and`, comparisons, `|`, `~`, `&`, shifts, `..`,
+     `+ -`, `* / %`, unary, so `flags & 4 ~= 0` means `(flags & 4) ~= 0` (C has this the other
+     way around). The parser has a function for each level.
+   - Constants are folded. A number without a type is folded exactly; a negative one cannot
+     be shifted. `~0` is `-1` (an int), `~0u` is the unsigned with all the bits.
+   - Not done: the compound assignments (`&=`, `|=`, `<<=`): `~=` is taken and the others
+     were not needed.
 
 ### Libraries
 
