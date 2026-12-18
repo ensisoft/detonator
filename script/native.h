@@ -926,6 +926,8 @@ namespace script
         const ClassDesc* FindWeakClass(const void* target) const;
         // The field of the class or nullptr.
         const FieldDesc* FindField(const void* cls, const std::string& name) const;
+        // The names of the fields of the class, in the order that they were bound.
+        std::vector<std::string> FieldNames(const void* cls) const;
 
         // Find a native by name. Returns false if no such native.
         bool Find(const std::string& name, uint32_t* index) const;

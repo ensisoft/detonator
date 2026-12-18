@@ -205,6 +205,8 @@ private:
         {
             case '(': Push(Tok::LParen, loc, begin); return true;
             case ')': Push(Tok::RParen, loc, begin); return true;
+            case '{': Push(Tok::LBrace, loc, begin); return true;
+            case '}': Push(Tok::RBrace, loc, begin); return true;
             case ',': Push(Tok::Comma, loc, begin); return true;
             case '.':
                 if (Peek() == '.')
@@ -486,6 +488,8 @@ const char* TokenName(Tok kind)
         case Tok::While:      return "'while'";
         case Tok::LParen:     return "'('";
         case Tok::RParen:     return "')'";
+        case Tok::LBrace:     return "'{'";
+        case Tok::RBrace:     return "'}'";
         case Tok::Comma:      return "','";
         case Tok::Dot:        return "'.'";
         case Tok::Colon:      return "':'";

@@ -223,6 +223,17 @@ const FieldDesc* Registry::FindField(const void* cls, const std::string& name) c
     return nullptr;
 }
 
+std::vector<std::string> Registry::FieldNames(const void* cls) const
+{
+    std::vector<std::string> names;
+    for (const auto& field : mFields)
+    {
+        if (field.cls == cls)
+            names.push_back(field.name);
+    }
+    return names;
+}
+
 const void* Registry::FindClass(const std::string& name) const
 {
     for (const auto& info : mClasses)

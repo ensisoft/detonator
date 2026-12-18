@@ -67,6 +67,16 @@ std::string DumpExpr(const Expr& expr)
         case ExprKind::Binary:
             return std::string("(") + BinaryOpName(expr.binary_op) + " " + DumpExpr(*expr.operands[0]) + " " +
                    DumpExpr(*expr.operands[1]) + ")";
+        case ExprKind::Object: {
+            std::string out = "(object";
+            if (!expr.text.empty())
+                out += " " + expr.text;
+            for (const auto& field : expr.operands)
+                out += " " + DumpExpr(*field);
+            return out + ")";
+        }
+        case ExprKind::FieldInit:
+            return "(" + expr.text + " " + DumpExpr(*expr.operands[0]) + ")";
         case ExprKind::Call:
         case ExprKind::MethodCall: {
             std::string out = expr.kind == ExprKind::Call ? "(call " : "(mcall ";

@@ -61,7 +61,14 @@ namespace script::ast
         // unary_op operands[0]
         Unary,
         // operands[0] binary_op operands[1]
-        Binary
+        Binary,
+        // { name = value, ... } or Type{ name = value, ... }: makes an object of a class of
+        // the host and sets the fields. text is the name of the type, empty when the
+        // type is the one that the context needs. operands are FieldInit.
+        Object,
+        // name = value in an Object. text is the name, operands[0] the value. Not an
+        // expression of its own.
+        FieldInit
     };
 
     enum class UnaryOp {

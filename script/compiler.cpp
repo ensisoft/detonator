@@ -1175,7 +1175,9 @@ private:
         // the destination is a register of the frame whether the
         // value ends up there with a move or by being computed there.
         NoteReg(dest + 1u);
-        auto value = Eval(expr, dest);
+        // a '{ ... }' without a type is the type that is needed here
+        auto value = (expr.kind == ast::ExprKind::Object && expr.text.empty()) ? EvalObject(expr, wanted, dest)
+                                                                              : Eval(expr, dest);
         if (wanted)
             Adapt(value, *wanted, expr.loc);
         MoveTo(value, dest);
@@ -1953,6 +1955,11 @@ private:
             case ast::ExprKind::Binary:
                 value = EvalBinary(expr, hint);
                 break;
+            case ast::ExprKind::Object:
+                value = EvalObject(expr, nullptr, hint);
+                break;
+            case ast::ExprKind::FieldInit:
+                BUG("A field initializer is only a part of '{ ... }'.");
         }
         if (value.type.type == Type::Void && !allow_void)
             Fail(CallLoc(expr), "this call doesn't return a value");
@@ -2696,6 +2703,110 @@ private:
             return EvalLibraryCall(expr, callee.operands[0]->text, callee.text, hint);
 
         Fail(expr.loc, "this expression cannot be called");
+    }
+
+    // { name = value, ... } or Type{ name = value, ... }: make an object of an Owned class
+    // of the host and set its fields, in the order that they are written. The fields that are
+    // not given have what the constructor gave them. The type is written before the brace, or
+    // it is the type that is needed where the object is used (the wanted type: the parameter of
+    // the call, the variable that is initialized ...).
+    //
+    // It is the same as the script making the object with Type() and then assigning the fields.
+    Value EvalObject(const ast::Expr& expr, const TypeRef* wanted, int hint)
+    {
+        mLoc = expr.loc;
+        const ClassDesc* cls = nullptr;
+        if (!expr.text.empty())
+        {
+            cls = mRegistry->GetClass(mRegistry->FindClass(expr.text));
+            if (!cls)
+                Fail(expr.loc, "unknown type '" + expr.text + "'");
+        }
+        else
+        {
+            if (!wanted)
+                Fail(expr.loc, "cannot tell the type of this '{ ... }', write the type before the brace, "
+                               "for example EntityArgs{ ... }");
+            if (wanted->type != Type::Object)
+                Fail(expr.loc, "this '{ ... }' makes an object but " + Describe(*wanted) + " is needed here");
+            cls = mRegistry->GetClass(wanted->cls);
+            if (!cls)
+                Fail(expr.loc, "cannot tell the type of this '{ ... }', write the type before the brace, "
+                               "for example EntityArgs{ ... }");
+        }
+        if (cls->kind != Kind::Owned)
+            Fail(expr.loc, "'" + cls->name + "' objects cannot be made by a script, so '{ ... }' cannot make one");
+
+        uint32_t constructor = 0;
+        if (!mRegistry->Find(cls->name + ".new", &constructor))
+            Fail(expr.loc, "the host has not given '" + cls->name + "' a constructor");
+        if (!mRegistry->Get(constructor).params.empty())
+            Fail(expr.loc, "'" + cls->name + "' is made with arguments, '{ ... }' cannot make it");
+
+        // The object stays in its register until the end, the values of the fields are
+        // computed above it. A destination that is in use (a variable that the values
+        // can read, as in args = { name = args.name .. 'x' }) must not be written before
+        // the values are done, so the object is made in a temporary and moved at the end.
+        const auto mark = mNextReg;
+        const bool direct = hint >= 0 && hint >= mark;
+        const auto object = direct ? static_cast<uint16_t>(hint) : Alloc();
+        NoteReg(object + 1u);
+        mAsm.Emit(Op::CALL_NATIVE, object, constructor, object);
+        if (mNextReg <= object)
+            mNextReg = static_cast<uint16_t>(object + 1);
+
+        std::vector<const std::string*> given;
+        for (const auto& init : expr.operands)
+        {
+            for (const auto* name : given)
+            {
+                if (*name == init->text)
+                    Fail(init->loc, "the field '" + init->text + "' is given twice");
+            }
+            given.push_back(&init->text);
+
+            const auto* field = mRegistry->FindField(cls->tag, init->text);
+            if (!field)
+            {
+                std::string message = "the type '" + cls->name + "' has no field '" + init->text + "'";
+                const auto names = mRegistry->FieldNames(cls->tag);
+                if (!names.empty())
+                {
+                    message += " (the fields are: ";
+                    for (size_t i=0; i<names.size(); ++i)
+                        message += (i ? ", " : "") + names[i];
+                    message += ")";
+                }
+                Fail(init->loc, message);
+            }
+            if (!field->has_setter)
+                Fail(init->loc, "the field '" + init->text + "' of '" + cls->name + "' is read-only");
+
+            // the arguments of the setter: the object and the value
+            const auto base = mNextReg;
+            NoteReg(base + 2u);
+            mAsm.Emit(Op::MOV, base, object);
+            mNextReg = static_cast<uint16_t>(base + 1);
+            const TypeRef want {field->type, field->type_class};
+            const auto got = EvalTo(*init->operands[0], static_cast<uint16_t>(base + 1), &want);
+            ExpectType(init->operands[0]->loc, got, want, "the value of the field '" + init->text + "'");
+            mNextReg = static_cast<uint16_t>(base + 2);
+            mLoc = init->loc;
+            mAsm.Emit(Op::CALL_NATIVE, base, field->setter, base);
+            mNextReg = base;
+        }
+
+        mLoc = expr.loc;
+        const TypeRef type {Type::Object, cls->tag};
+        if (hint >= 0)
+        {
+            if (!direct)
+                mAsm.Emit(Op::MOV, static_cast<uint16_t>(hint), object);
+            mNextReg = mark;
+            return InReg(type, static_cast<uint16_t>(hint));
+        }
+        mNextReg = static_cast<uint16_t>(mark + 1);
+        return InReg(type, object);
     }
 
     // Name(...) where the name is a class of the host: make an object of an

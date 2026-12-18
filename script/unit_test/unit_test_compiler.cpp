@@ -2204,6 +2204,134 @@ bool Fails(VM* vm, uint32_t function, std::initializer_list<Slot> args, std::str
     return !vm->TryCall(function, args.begin(), args.size(), &result, error);
 }
 
+void unit_test_compile_object_literals()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // { name = value, ... } makes an object of the host and sets the fields. Bar has the fields x
+    // and text (writable) and number (read only, 7 when the object is made). Its x is 0 and its text is empty.
+    ObjScript s(R"(
+        function explicit_type() : float
+            Bar b = Bar{ x = 2.5, text = 'hi' }
+            return b.x
+        end
+        function explicit_text() : bool
+            Bar b = Bar{ x = 2.5, text = 'hi' }
+            return b.text == 'hi'
+        end
+        function declared() : float
+            Bar b = { x = 4.0 }
+            return b.x
+        end
+        function not_given() : float
+            Bar b = Bar{ text = 'x' }
+            return b.x + float(b.number)
+        end
+        function empty() : float
+            Bar b = {}
+            return b.x + float(b.number)
+        end
+        function empty_explicit() : float
+            Bar b = Bar{}
+            return b:Sum()
+        end
+        function pass_owned(Bar b) : float
+            b.x = b.x + 1.0
+            return b.x
+        end
+        function in_call() : float
+            return pass_owned({ x = 1.5 })
+        end
+        function in_call_explicit() : float
+            return pass_owned(Bar{ x = 2.0 })
+        end
+        function in_native(float v) : float
+            return UseBar({ x = v * 3.0 })
+        end
+        function values_are_expressions(float v, int n) : float
+            Bar b = { x = v * 2.0 + float(n), text = 'n' .. tostring(n) }
+            return b.x
+        end
+        function order(float v) : float
+            Bar b = { text = 'a', x = v }
+            return b.x
+        end
+        function trailing_comma() : float
+            Bar b = {
+                x = 3.0,
+                text = 'multi',
+            }
+            return b.x
+        end
+        function assigned() : float
+            Bar b = Bar()
+            b.x = 7.0
+            b = { x = b.x + 1.0 }
+            return b.x
+        end
+        function reassigned_reads_old(float v) : float
+            Bar b = { x = v }
+            b = { x = b.x * 2.0, text = 'again' }
+            return b.x
+        end
+        function two() : float
+            Bar a = { x = 1.0 }
+            Bar b = { x = 2.0 }
+            return a.x * 10.0 + b.x
+        end
+        function loop() : float
+            float total = 0.0
+            for int i = 0, 3 do
+                Bar b = { x = float(i) }
+                total = total + UseBar(b)
+            end
+            return total
+        end
+        function nested_args() : float
+            return pass_owned({ x = pass_owned({ x = 1.0 }) })
+        end
+    )");
+    TEST_REQUIRE(s.Call("explicit_type").f == 2.5f);
+    TEST_REQUIRE(s.Call("explicit_text").i == 1);
+    TEST_REQUIRE(s.Call("declared").f == 4.0f);
+    TEST_REQUIRE(s.Call("not_given").f == 7.0f);
+    TEST_REQUIRE(s.Call("empty").f == 7.0f);
+    TEST_REQUIRE(s.Call("empty_explicit").f == 7.0f);
+    TEST_REQUIRE(s.Call("in_call").f == 2.5f);
+    TEST_REQUIRE(s.Call("in_call_explicit").f == 3.0f);
+    TEST_REQUIRE(s.Call("in_native", {F(2.0f)}).f == 12.0f);
+    TEST_REQUIRE(s.Call("values_are_expressions", {F(1.5f), I(4)}).f == 7.0f);
+    TEST_REQUIRE(s.Call("order", {F(5.0f)}).f == 5.0f);
+    TEST_REQUIRE(s.Call("trailing_comma").f == 3.0f);
+    TEST_REQUIRE(s.Call("assigned").f == 8.0f);
+    TEST_REQUIRE(s.Call("reassigned_reads_old", {F(3.0f)}).f == 6.0f);
+    TEST_REQUIRE(s.Call("two").f == 12.0f);
+    TEST_REQUIRE(s.Call("loop").f == (0.0f + 1.0f + 2.0f + 3.0f) * 2.0f);
+    TEST_REQUIRE(s.Call("nested_args").f == 3.0f);
+
+    // the mistakes are found when the script is compiled
+    const auto error = [](const std::string& body) {
+        return ObjectError("function f() : float\n" + body + "\n return 0.0 end");
+    };
+    TEST_REQUIRE(Contains(error("Bar b = { y = 1.0 }"), "the type 'Bar' has no field 'y' (the fields are: x, text, number)"));
+    TEST_REQUIRE(Contains(error("Bar b = Bar{ y = 1.0 }"), "the type 'Bar' has no field 'y'"));
+    TEST_REQUIRE(Contains(error("Bar b = { number = 1 }"), "the field 'number' of 'Bar' is read-only"));
+    TEST_REQUIRE(Contains(error("Bar b = { x = 1.0, x = 2.0 }"), "the field 'x' is given twice"));
+    TEST_REQUIRE(Contains(error("Bar b = { x = 'text' }"), "the value of the field 'x'"));
+    TEST_REQUIRE(Contains(error("Bar b = { text = 1.0 }"), "the value of the field 'text'"));
+    TEST_REQUIRE(Contains(error("Bar b = Nothing{ x = 1.0 }"), "unknown type 'Nothing'"));
+    TEST_REQUIRE(Contains(error("Bar b = Foo{ value = 1 }"), "'Foo' objects cannot be made by a script"));
+    TEST_REQUIRE(Contains(error("Foo f = { value = 1 }"), "'Foo' objects cannot be made by a script"));
+    TEST_REQUIRE(Contains(error("Pair p = { }"), "'Pair' is made with arguments, '{ ... }' cannot make it"));
+    TEST_REQUIRE(Contains(error("Pair p = Pair{ }"), "'Pair' is made with arguments"));
+    TEST_REQUIRE(Contains(error("float x = { x = 1.0 }"), "this '{ ... }' makes an object but float is needed here"));
+    TEST_REQUIRE(Contains(error("Bar b = Bar{ x = 1.0 }\n Foo f = b"), "Foo"));
+    // a type that is not Bar
+    TEST_REQUIRE(Contains(error("Foo f = Bar{ x = 1.0 }"), "Foo"));
+    // without a type there is nothing to tell what to make
+    TEST_REQUIRE(Contains(error("float y = 1.0\n y = { x = 1.0 }.x"), "cannot tell the type of this '{ ... }'"));
+}
+
 void unit_test_compile_object_types()
 {
     TEST_CASE(test::Type::Feature)
@@ -6080,6 +6208,7 @@ EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
     unit_test_compile_arithmetic();
+    unit_test_compile_object_literals();
     unit_test_compile_bitwise();
     unit_test_compile_literals();
     unit_test_compile_doubles();

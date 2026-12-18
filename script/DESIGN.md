@@ -788,3 +788,29 @@ columns map straight to glm for the natives (the binder maps `glm::mat2/3/4`).
    then `EntityRef`, more of the game's API, strings and matrices, a host defined color type,
    arrays and structs, enums, dictionaries.
 4. Port the benchmark scripts and measure against Lua and C++.
+
+### Object literals
+
+Implemented 2026-12-18. `{ name = value, ... }` and `Type{ name = value, ... }` make an object of an
+`Owned` class and set its fields. It is what a Lua table is used for in a call (`SpawnEntity({ x = 1 })`) with
+the types known at compile time: there are no tables in the language.
+
+- **Syntax:** an expression, `Name{ field = expr, field = expr }` when the type is written and a bare `{ ... }`
+  when it isn't. A comma after the last field is fine and new lines are not significant. There were no braces in the
+  language, so a `{` after a name is always an object. The AST has `Object` (`text` is the type or empty) and
+  `FieldInit` (`text` is the field name, `operands[0]` the value).
+- **Which type:** the written one, or the type that the place wants: `EvalTo` is given the wanted type by every
+  call argument (natives and scripts), declaration, assignment and field value, and the bare `{ ... }` takes the
+  class from it. With nothing to tell the type it is an error that says to write it. A value type that is wanted (a float)
+  or a class that is `Borrowed` or `Weak` is an error.
+- **What it compiles to:** the constructor `Type.new` (with no arguments: a class that needs arguments cannot be made
+  with braces), then for each field the setter that `BindField` gave it, in the written order, with the value evaluated
+  into the setter's argument window with the type of the field as the wanted type (so a number takes the type of the
+  field, and an object in a field can be a literal too). Nothing in the VM or the registry changed except
+  `Registry::FieldNames`, for the error message. The object is built in a temporary when the destination is
+  a variable that the values may read (`args = { name = args.name .. 'x' }`), and moved at the end.
+- **Errors (all at compile time):** unknown field (lists the fields of the type), read only field, a field
+  given twice, a value of the wrong type, an unknown type name, a type that a script cannot make.
+- **Not done:** fields that are not bound (`EntityArgs.vars` and `GameEvent.values` are set with the `SetVar*` /
+  `Set*` methods, there is no key = value form for names that are not known), constructors with arguments
+  (`Type{ ... }` for `Pair(a, b, c)`), script defined types (structs), and the tree-sitter grammar.

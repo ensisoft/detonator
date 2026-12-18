@@ -624,6 +624,34 @@ end</code></pre>
     end
 end</code></pre>
 
+<h3 id="literals">Object literals</h3>
+<p>An owned object is made and filled in so often that there is a shorter way: list the fields in braces.
+  The script above is the same as this one.</p>
+<pre class="c4"><code>function Shoot(Entity e)
+    Entity bullet = Game:SpawnEntity({ name = 'bullet', position = vec2(3.0, 4.0) }, 'Bullet')
+end</code></pre>
+<p>The braces make an object of the type that is needed in that place: the type of the parameter of a call, or of a variable
+  that is declared. Where there is nothing to tell the type, write it before the brace.</p>
+<pre class="c4"><code>function Shoot(Entity e, vec2 where)
+    EntityArgs args = EntityArgs{ name = 'bullet' }
+    args.position = where
+    Entity bullet = Game:SpawnEntity(args, 'Bullet')
+    Entity other = Game:SpawnEntity({
+        name = 'other',
+        position = where + vec2(1.0, 0.0),
+    }, 'Bullet')
+end</code></pre>
+<ul>
+  <li>The fields are set in the order that they are written, and each one is a value of any kind that the field takes.
+      The fields that are not listed keep what the host gave them to start with.</li>
+  <li>A name that the type doesn't have, a field that is read only and a field that is given twice are compile errors.
+      The error for a wrong name lists the fields that the type has.</li>
+  <li>A comma after the last field is fine, and so are new lines anywhere.</li>
+  <li>Only the types that the script is allowed to make (the owned ones) can be made with braces, and only the ones
+      that need no arguments to be made. There are no tables like in Lua: the type and the names of the fields are known
+      when the script is compiled.</li>
+</ul>
+
 
 <h2 id="errors">When things go wrong</h2>
 <table>
@@ -657,6 +685,7 @@ scripts that called each other.</p>
   <tr><td>Bits</td><td><code>a &amp; b</code>, <code>a | b</code>, <code>a ~ b</code> (xor), <code>~a</code> (not) on int and unsigned; <code>a &lt;&lt; n</code>, <code>a &gt;&gt; n</code> on unsigned only</td></tr>
   <tr><td>Convert</td><td><code>int(x) unsigned(x) float(x) double(x) tostring(x)</code></td></tr>
   <tr><td>Method</td><td><code>object:Method(arguments)</code></td></tr>
+  <tr><td>Make an object</td><td><code>EntityArgs{ name = 'x', position = p }</code>, or just <code>{ name = 'x' }</code> where the type is known</td></tr>
   <tr><td>Field</td><td><code>object.name</code></td></tr>
   <tr><td>Nothing</td><td><code>nil</code>, tested with <code>== nil</code> and <code>~= nil</code></td></tr>
   <tr><td>Other scripts</td><td><code>include('x')</code>, <code>import('Name') as Alias</code>, <code>export function</code></td></tr>

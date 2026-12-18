@@ -258,6 +258,32 @@ void unit_test_lexer()
     TEST_REQUIRE(LexError("a = \"x\" # y") == "1:9: unexpected character '#'");
 }
 
+void unit_test_parse_object_literal_errors()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const auto error = [](const std::string& expression) {
+        return ParseError("function f()\nx = " + expression + "\nend");
+    };
+    TEST_REQUIRE(Contains(error("{ a 1 }"), "expected '=' after the name of the field but found"));
+    TEST_REQUIRE(Contains(error("{ a = }"), "expected an expression but found"));
+    TEST_REQUIRE(Contains(error("{ a = 1"), "expected '}' to close the '{' but found"));
+    TEST_REQUIRE(Contains(error("{ a = 1 b = 2 }"), "expected '}' to close the '{' but found"));
+    TEST_REQUIRE(Contains(error("{ 1 = 2 }"), "expected a name in '{ ... }' (the name of a field)"));
+    TEST_REQUIRE(Contains(error("{ , }"), "expected a name in '{ ... }' (the name of a field)"));
+    TEST_REQUIRE(Contains(error("{ 'a' = 1 }"), "(the name of a field)"));
+    TEST_REQUIRE(Contains(error("{ a = 1,, }"), "(the name of a field)"));
+    // a brace only follows a name (the type of the object) or starts the object
+    TEST_REQUIRE(!error("1 { a = 1 }").empty());
+    TEST_REQUIRE(!ParseError("function f()\nx = { a = 1 }\nend").size());
+    // the nesting is limited like the parentheses
+    std::string deep;
+    for (int i=0; i<300; ++i) deep += "{ a = ";
+    deep += "1";
+    for (int i=0; i<300; ++i) deep += " }";
+    TEST_REQUIRE(Contains(error(deep), "nested too deeply"));
+}
+
 void unit_test_parse_expressions()
 {
     TEST_CASE(test::Type::Feature)
@@ -315,6 +341,19 @@ void unit_test_parse_expressions()
     TEST_REQUIRE(expr("a ~ ~b") == wrap("(~ a (bnot b))"));
     TEST_REQUIRE(expr("a ~= b") == wrap("(~= a b)"));
     TEST_REQUIRE(expr("a ~ b ~= c") == wrap("(~= (~ a b) c)"));
+
+    // object literals: { name = value, ... } and Type{ name = value, ... }
+    TEST_REQUIRE(expr("{ a = 1, b = x }") == wrap("(object (a (int 1)) (b x))"));
+    TEST_REQUIRE(expr("EntityArgs{ name = 'x' }") == wrap("(object EntityArgs (name (string \"x\")))"));
+    TEST_REQUIRE(expr("{}") == wrap("(object)"));
+    TEST_REQUIRE(expr("Args{}") == wrap("(object Args)"));
+    TEST_REQUIRE(expr("{ a = 1, }") == wrap("(object (a (int 1)))"));
+    TEST_REQUIRE(expr("{\n  a = 1,\n  b = 2,\n}") == wrap("(object (a (int 1)) (b (int 2)))"));
+    TEST_REQUIRE(expr("{ a = x + 1 * y }") == wrap("(object (a (+ x (* (int 1) y))))"));
+    TEST_REQUIRE(expr("{ p = { x = 1 } }") == wrap("(object (p (object (x (int 1)))))"));
+    TEST_REQUIRE(expr("f({ a = 1 }, 2)") == wrap("(call f (object (a (int 1))) (int 2))"));
+    TEST_REQUIRE(expr("o:Add(A{ a = 1 })") == wrap("(mcall o Add (object A (a (int 1))))"));
+    TEST_REQUIRE(expr("A{ a = 1 }.a") == wrap("(. (object A (a (int 1))) a)"));
 
     // calls, fields and methods
     TEST_REQUIRE(expr("f()") == wrap("(call f)"));
@@ -707,6 +746,7 @@ int test_main(int argc, char* argv[])
 {
     unit_test_lexer();
     unit_test_parse_expressions();
+    unit_test_parse_object_literal_errors();
     unit_test_parse_statements();
     unit_test_parse_errors();
     unit_test_parse_limits();

@@ -706,6 +706,30 @@ private:
         Expect(Tok::RParen, "to close the argument list");
     }
 
+    // { name = value, name = value } when the current token is the brace. The names are
+    // the fields of an object of the host's. A comma after the last one is fine.
+    void ParseObject(Expr& object)
+    {
+        const auto open = Advance().loc;
+        object.kind = ExprKind::Object;
+        Nesting nesting(*this, open);
+        while (!Check(Tok::RBrace))
+        {
+            auto field = std::make_unique<Expr>();
+            field->kind = ExprKind::FieldInit;
+            field->loc  = Cur().loc;
+            field->text = Expect(Tok::Identifier, "in '{ ... }' (the name of a field)").text;
+            Expect(Tok::Assign, "after the name of the field");
+            field->operands.push_back(ParseExpr());
+            SetDepth(*field);
+            object.operands.push_back(std::move(field));
+            if (!Match(Tok::Comma))
+                break;
+        }
+        Expect(Tok::RBrace, "to close the '{'");
+        SetDepth(object);
+    }
+
     ExprPtr ParsePrimary()
     {
         auto expr = std::make_unique<Expr>();
@@ -740,6 +764,12 @@ private:
             case Tok::Identifier:
                 expr->kind = ExprKind::Name;
                 expr->text = Advance().text;
+                // Type{ ... }. A name is never followed by a brace otherwise.
+                if (Check(Tok::LBrace))
+                    ParseObject(*expr);
+                return expr;
+            case Tok::LBrace:
+                ParseObject(*expr);
                 return expr;
             case Tok::TypeName:
                 // A type name in an expression is a constructor or a
