@@ -29,6 +29,16 @@
 // later by the type checker.
 namespace script::ast
 {
+    enum class Container {
+        None,
+        // array<Element, Count>
+        Array,
+        // vector<Element>
+        Vector,
+        // dict<Key, Element>
+        Dict
+    };
+
     // A type as written in the source, for example 'vec2' or 'Node'.
     struct TypeSpec {
         SourceLoc loc;
@@ -40,6 +50,14 @@ namespace script::ast
         Type type = Type::Void;
         // The class name when not builtin.
         std::string name;
+        // A container, and then the type is not builtin and the name is that of the container.
+        Container container = Container::None;
+        // The type of the elements, or of the values of a dictionary.
+        std::shared_ptr<TypeSpec> element;
+        // The type of the keys of a dictionary.
+        std::shared_ptr<TypeSpec> key;
+        // The number of the elements of an array.
+        uint64_t count = 0;
 
         bool IsVoid() const
         { return builtin && type == Type::Void; }
@@ -58,6 +76,8 @@ namespace script::ast
         Call,
         // operands[0]:text(operands[1], ...)
         MethodCall,
+        // operands[0][operands[1]]
+        Index,
         // unary_op operands[0]
         Unary,
         // operands[0] binary_op operands[1]
@@ -95,6 +115,8 @@ namespace script::ast
         double   float_value = 0.0;
         bool     bool_value  = false;
         std::string text;
+        // For an Object whose type is a container: the type, written before the brace.
+        std::shared_ptr<TypeSpec> type_spec;
         UnaryOp  unary_op  = UnaryOp::Negate;
         BinaryOp binary_op = BinaryOp::Add;
         std::vector<std::unique_ptr<Expr>> operands;

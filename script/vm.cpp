@@ -159,6 +159,7 @@ bool VM::Load(const Program* program, std::string* error)
         return false;
     mProgram = program;
     mGlobals.assign(program->num_globals, MakeSlot(0));
+    ResetGlobalArrays();
     mGlobalStrings.clear();
     mGlobalStrings.resize(program->num_globals);
     mGraveyard.clear();
@@ -252,6 +253,7 @@ bool VM::TryInitialize(std::string* error)
     ASSERT(mProgram);
     ASSERT(!mRunning);
     mGlobals.assign(mProgram->num_globals, MakeSlot(0));
+    ResetGlobalArrays();
     mGlobalStrings.clear();
     mGlobalStrings.resize(mProgram->num_globals);
     mGraveyard.clear();
@@ -345,6 +347,17 @@ size_t VM::ClearDeadReferences()
 // long as the variable holds it. The new copy is made first because the value
 // can be the old string of the variable. The old string is freed later since
 // the same call can still be using it.
+void VM::ResetGlobalArrays()
+{
+    mGlobalBytes.assign((mProgram->global_bytes + 15) / 16, MakeSlot(0));
+    auto* bytes = reinterpret_cast<char*>(mGlobalBytes.data());
+    for (const auto& array : mProgram->global_arrays)
+    {
+        const ArrayHeader header {array.count, array.stride, {0, 0}};
+        std::memcpy(bytes + array.offset, &header, sizeof(header));
+    }
+}
+
 bool VM::StoreGlobalString(uint32_t index, StringRef text)
 {
     MemoryBlock copy;
@@ -424,6 +437,8 @@ Slot VM::Run(const Function* fn)
     Slot* const globals             = mGlobals.data();
     const Slot* const host_globals  = mHostGlobals;
     Arena* const arena              = &mArena;
+    char* const global_bytes        = reinterpret_cast<char*>(mGlobalBytes.data());
+    const auto& blobs               = mProgram->blobs;
     Slot* const stack_begin         = mStack.get();
     Slot* const stack_end           = stack_begin + mStackSize;
     Frame* const frames_begin       = mFrames.get();
@@ -712,6 +727,101 @@ Slot VM::Run(const Function* fn)
     // a shift by the width of the type or more is not undefined, the bits all go away
     UINT_OP(SHL_U, y >= 32u ? 0u : x << y)
     UINT_OP(SHR_U, y >= 32u ? 0u : x >> y)
+
+    // arrays: the header, then the elements. The address of the header is in a register.
+    CASE(ARR_NEW) {
+        const size_t count  = pc->b;
+        const size_t stride = pc->c;
+        const size_t size   = kArrayHeaderSize + count * stride;
+        char* ptr = arena->AllocateAligned(size, 16);
+        if (SCRIPT_UNLIKELY(!ptr))
+            FAIL("the script used too much memory for the arrays");
+        std::memset(ptr, 0, size);
+        const ArrayHeader header {static_cast<uint32_t>(count), static_cast<uint32_t>(stride), {0, 0}};
+        std::memcpy(ptr, &header, sizeof(header));
+        RA = MakeSlot(static_cast<void*>(ptr));
+        NEXT();
+    }
+    CASE(ARR_FILL) {
+        char* array = static_cast<char*>(RA.p);
+        ArrayHeader header;
+        std::memcpy(&header, array, sizeof(header));
+        const auto& blob = blobs[pc->b];
+        if (SCRIPT_UNLIKELY(blob.size() != header.stride))
+            FAIL("the starting value does not fit the elements of the array");
+        char* element = array + kArrayHeaderSize;
+        for (uint32_t i=0; i<header.count; ++i, element += header.stride)
+            std::memcpy(element, blob.data(), header.stride);
+        NEXT();
+    }
+    CASE(ARR_GADDR) {
+        RA = MakeSlot(static_cast<void*>(global_bytes + pc->GetImm32()));
+        NEXT();
+    }
+    CASE(ARR_IDX) {
+        char* array = static_cast<char*>(RB.p);
+        ArrayHeader header;
+        std::memcpy(&header, array, sizeof(header));
+        const uint32_t index = RC.u;
+        if (SCRIPT_UNLIKELY(index >= header.count))
+        {
+            char message[96];
+            std::snprintf(message, sizeof(message), "the index %u is out of range, the array has %u elements",
+                          static_cast<unsigned>(index), static_cast<unsigned>(header.count));
+            FAIL(message);
+        }
+        RA = MakeSlot(static_cast<void*>(array + kArrayHeaderSize + static_cast<size_t>(index) * header.stride));
+        NEXT();
+    }
+    CASE(ARR_COPY) {
+        char* dst = static_cast<char*>(RA.p);
+        const char* src = static_cast<const char*>(RB.p);
+        ArrayHeader dst_header, src_header;
+        std::memcpy(&dst_header, dst, sizeof(dst_header));
+        std::memcpy(&src_header, src, sizeof(src_header));
+        if (SCRIPT_UNLIKELY(dst_header.count != src_header.count || dst_header.stride != src_header.stride))
+            FAIL("the arrays are not of the same type");
+        std::memmove(dst + kArrayHeaderSize, src + kArrayHeaderSize, static_cast<size_t>(dst_header.count) * dst_header.stride);
+        NEXT();
+    }
+
+    // loads and stores in the memory form
+    #define ADDR_B (static_cast<char*>(RB.p) + pc->c)
+    #define ADDR_A (static_cast<char*>(RA.p) + pc->c)
+    CASE(LD8)  { RA = MakeSlot(*reinterpret_cast<const uint8_t*>(ADDR_B) != 0); NEXT(); }
+    CASE(LD32) { uint32_t v; std::memcpy(&v, ADDR_B, 4); RA = MakeSlot(v); NEXT(); }
+    CASE(LD64) { double v; std::memcpy(&v, ADDR_B, 8); RA = MakeSlot(v); NEXT(); }
+    CASE(LDV2) { float v[2]; std::memcpy(v, ADDR_B, 8);  RA = MakeSlot(v[0], v[1], 0.0f, 0.0f); NEXT(); }
+    CASE(LDV3) { float v[3]; std::memcpy(v, ADDR_B, 12); RA = MakeSlot(v[0], v[1], v[2], 0.0f); NEXT(); }
+    CASE(LDV4) { float v[4]; std::memcpy(v, ADDR_B, 16); RA = MakeSlot(v[0], v[1], v[2], v[3]); NEXT(); }
+    CASE(ST8)  { *reinterpret_cast<uint8_t*>(ADDR_A) = RB.i != 0 ? 1 : 0; NEXT(); }
+    CASE(ST32) { std::memcpy(ADDR_A, &RB.u, 4); NEXT(); }
+    CASE(ST64) { std::memcpy(ADDR_A, &RB.d, 8); NEXT(); }
+    CASE(STV2) { std::memcpy(ADDR_A, RB.v, 8);  NEXT(); }
+    CASE(STV3) { std::memcpy(ADDR_A, RB.v, 12); NEXT(); }
+    CASE(STV4) { std::memcpy(ADDR_A, RB.v, 16); NEXT(); }
+    // a matrix is a column after the other, every column has S floats in memory and a register in the frame
+    #define MATRIX_MEMORY_CASES(S)                                                                \
+        CASE(LDM ## S) {                                                                          \
+            const char* src = ADDR_B;                                                             \
+            for (int column=0; column<S; ++column)                                                \
+            {                                                                                     \
+                Slot slot;                                                                        \
+                ZeroSlot(slot);                                                                   \
+                std::memcpy(slot.v, src + column * S * 4, S * 4);                                 \
+                (&RA)[column] = slot;                                                             \
+            }                                                                                     \
+            NEXT();                                                                               \
+        }                                                                                         \
+        CASE(STM ## S) {                                                                          \
+            char* dst = ADDR_A;                                                                   \
+            for (int column=0; column<S; ++column)                                                \
+                std::memcpy(dst + column * S * 4, (&RB)[column].v, S * 4);                        \
+            NEXT();                                                                               \
+        }
+    MATRIX_MEMORY_CASES(2)
+    MATRIX_MEMORY_CASES(3)
+    MATRIX_MEMORY_CASES(4)
 
     FLOAT_OP(ADD_F, x + y)
     FLOAT_OP(SUB_F, x - y)

@@ -190,6 +190,242 @@ void unit_test_bitwise_ops()
     TEST_REQUIRE(RunBinary(Op::SHR_U, U(0xffffffffu), U(100)).u == 0u);
 }
 
+void unit_test_arrays_in_memory()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // An array is a header and then its elements in the memory form. A register holds the address of the header.
+    {
+        Program program;
+        Assembler as(program);
+        // f(index) : read the element after writing 77 to element 2 of an array of 4 ints
+        as.BeginFunction("f", 1, 8);
+        as.Emit(Op::ARR_NEW, 1, 4, 4);
+        as.EmitImm(Op::LOADI, 2, 2);
+        as.Emit(Op::ARR_IDX, 3, 1, 2);
+        as.EmitImm(Op::LOADI, 4, 77);
+        as.Emit(Op::ST32, 3, 4, 0);
+        as.Emit(Op::ARR_IDX, 5, 1, 0);
+        as.Emit(Op::LD32, 6, 5, 0);
+        as.Emit(Op::RET, 6);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        TEST_REQUIRE(vm.Call(0, {U(2)}).i == 77);
+        // the others are zero
+        TEST_REQUIRE(vm.Call(0, {U(0)}).i == 0);
+        TEST_REQUIRE(vm.Call(0, {U(3)}).i == 0);
+        // out of range is a script error with the index and the count
+        Slot result {};
+        const Slot arg = U(4);
+        TEST_REQUIRE(!vm.TryCall(0, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the index 4 is out of range, the array has 4 elements"));
+    }
+
+    // every kind of element: written and read back at an offset, the neighbours are not touched
+    {
+        Program program;
+        Assembler as(program);
+        // element 1 of an array of 3 elements of 80 bytes: a bool at 1, a double at 8, a vec2 at 16, a vec3 at 24,
+        // a vec4 at 36, a mat2 at 52, a mat3 at 68 (and a float at 4)
+        as.BeginFunction("f", 0, 24);
+        as.Emit(Op::ARR_NEW, 0, 3, 112);
+        as.EmitImm(Op::LOADI, 1, 1);
+        as.Emit(Op::ARR_IDX, 2, 0, 1);
+        as.EmitImm(Op::LOADI, 3, 1);
+        as.Emit(Op::ST8, 2, 3, 1);
+        as.Emit(Op::LOADK, 4, as.AddConstant(2.5f));
+        as.Emit(Op::ST32, 2, 4, 4);
+        as.Emit(Op::LOADK, 5, as.AddConstant(0.125));
+        as.Emit(Op::ST64, 2, 5, 8);
+        as.Emit(Op::LOADK, 6, as.AddConstant(1.0f, 2.0f));
+        as.Emit(Op::STV2, 2, 6, 16);
+        as.Emit(Op::LOADK, 7, as.AddConstant(3.0f, 4.0f, 5.0f));
+        as.Emit(Op::STV3, 2, 7, 24);
+        as.Emit(Op::LOADK, 8, as.AddConstant(6.0f, 7.0f, 8.0f, 9.0f));
+        as.Emit(Op::STV4, 2, 8, 36);
+        // a mat2 in r9, r10 and a mat3 in r11, r12, r13
+        as.Emit(Op::LOADK, 9,  as.AddConstant(1.0f, 2.0f));
+        as.Emit(Op::LOADK, 10, as.AddConstant(3.0f, 4.0f));
+        as.Emit(Op::STM2, 2, 9, 52);
+        as.Emit(Op::LOADK, 11, as.AddConstant(1.0f, 2.0f, 3.0f));
+        as.Emit(Op::LOADK, 12, as.AddConstant(4.0f, 5.0f, 6.0f));
+        as.Emit(Op::LOADK, 13, as.AddConstant(7.0f, 8.0f, 9.0f));
+        as.Emit(Op::STM3, 2, 11, 68);
+        // read them all and add up. r14 = total
+        as.Emit(Op::LD8, 15, 2, 1);
+        as.Emit(Op::I2F, 14, 15);
+        as.Emit(Op::LD32, 15, 2, 4);
+        as.Emit(Op::ADD_F, 14, 14, 15);
+        as.Emit(Op::LD64, 16, 2, 8);
+        as.Emit(Op::D2F, 15, 16);
+        as.Emit(Op::ADD_F, 14, 14, 15);
+        as.Emit(Op::LDV2, 15, 2, 16);
+        as.EmitImm(Op::LOADI, 17, 1);
+        as.Emit(Op::GET_LANE, 18, 15, 1);
+        as.Emit(Op::ADD_F, 14, 14, 18);
+        as.Emit(Op::LDV3, 15, 2, 24);
+        as.Emit(Op::GET_LANE, 18, 15, 2);
+        as.Emit(Op::ADD_F, 14, 14, 18);
+        as.Emit(Op::LDV4, 15, 2, 36);
+        as.Emit(Op::GET_LANE, 18, 15, 3);
+        as.Emit(Op::ADD_F, 14, 14, 18);
+        as.Emit(Op::LDM2, 19, 2, 52);
+        as.Emit(Op::GET_LANE, 18, 20, 1);
+        as.Emit(Op::ADD_F, 14, 14, 18);
+        as.Emit(Op::LDM3, 21, 2, 68);
+        as.Emit(Op::GET_LANE, 18, 23, 2);
+        as.Emit(Op::ADD_F, 14, 14, 18);
+        as.Emit(Op::RET, 14);
+        as.EndFunction();
+        // the neighbours: element 0 and element 2 of the array are untouched
+        as.BeginFunction("neighbours", 0, 8);
+        as.Emit(Op::ARR_NEW, 0, 3, 112);
+        as.EmitImm(Op::LOADI, 1, 1);
+        as.Emit(Op::ARR_IDX, 2, 0, 1);
+        as.Emit(Op::LOADK, 3, as.AddConstant(6.0f, 7.0f, 8.0f, 9.0f));
+        as.Emit(Op::STV4, 2, 3, 36);
+        as.EmitImm(Op::LOADI, 1, 0);
+        as.Emit(Op::ARR_IDX, 4, 0, 1);
+        as.Emit(Op::LDV4, 5, 4, 36);
+        as.EmitImm(Op::LOADI, 1, 2);
+        as.Emit(Op::ARR_IDX, 4, 0, 1);
+        as.Emit(Op::LDV4, 6, 4, 36);
+        as.Emit(Op::ADD_V, 5, 5, 6);
+        as.Emit(Op::RET, 5);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        // 1 (bool) + 2.5 + 0.125 + 2.0 (the y of the vec2) + 5.0 (z) + 9.0 (w) + 4.0 (the 2nd column's y) + 9.0 (the 3rd column's z)
+        TEST_REQUIRE(Near(vm.Call(0).f, 1.0f + 2.5f + 0.125f + 2.0f + 5.0f + 9.0f + 4.0f + 9.0f));
+        const auto sum = vm.Call(1);
+        TEST_REQUIRE(sum.v[0] == 0.0f && sum.v[1] == 0.0f && sum.v[2] == 0.0f && sum.v[3] == 0.0f);
+    }
+
+    // fill with the starting value, and copy
+    {
+        Program program;
+        Assembler as(program);
+        // the element is 8 bytes: an int 5 and a float 1.5
+        std::vector<char> proto(8);
+        const int32_t five = 5;
+        const float one_and_a_half = 1.5f;
+        std::memcpy(proto.data(), &five, 4);
+        std::memcpy(proto.data() + 4, &one_and_a_half, 4);
+        program.blobs.push_back(proto);
+
+        as.BeginFunction("f", 0, 12);
+        as.Emit(Op::ARR_NEW, 0, 3, 8);
+        as.Emit(Op::ARR_FILL, 0, 0);
+        as.EmitImm(Op::LOADI, 1, 2);
+        as.Emit(Op::ARR_IDX, 2, 0, 1);
+        as.Emit(Op::LD32, 3, 2, 0);
+        as.Emit(Op::LD32, 4, 2, 4);
+        // a copy is a copy: change the copy and read both
+        as.Emit(Op::ARR_NEW, 5, 3, 8);
+        as.Emit(Op::ARR_COPY, 5, 0);
+        as.Emit(Op::ARR_IDX, 6, 5, 1);
+        as.EmitImm(Op::LOADI, 7, 99);
+        as.Emit(Op::ST32, 6, 7, 0);
+        as.Emit(Op::ARR_IDX, 8, 0, 1);
+        as.Emit(Op::LD32, 9, 8, 0);
+        as.Emit(Op::LD32, 10, 6, 0);
+        // r3 = 5, r4 = 1.5 (as bits), r9 = 5 (the original), r10 = 99 (the copy)
+        as.Emit(Op::MUL_I, 11, 9, 10);
+        as.Emit(Op::ADD_I, 11, 11, 3);
+        as.Emit(Op::RET, 11);
+        as.EndFunction();
+        as.BeginFunction("float_of_filled", 0, 8);
+        as.Emit(Op::ARR_NEW, 0, 3, 8);
+        as.Emit(Op::ARR_FILL, 0, 0);
+        as.EmitImm(Op::LOADI, 1, 1);
+        as.Emit(Op::ARR_IDX, 2, 0, 1);
+        as.Emit(Op::LD32, 3, 2, 4);
+        as.Emit(Op::RET, 3);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        TEST_REQUIRE(vm.Call(0).i == 5 * 99 + 5);
+        TEST_REQUIRE(vm.Call(1).f == 1.5f);
+    }
+
+    // the arrays that are script variables: in the storage of the VM, with their headers set when the VM is loaded
+    {
+        Program program;
+        Assembler as(program);
+        program.global_bytes = 32;
+        program.global_arrays.push_back(Program::GlobalArray {0, 4, 4});
+        as.BeginFunction("set", 2, 6);
+        as.EmitImm(Op::ARR_GADDR, 2, 0);
+        as.Emit(Op::ARR_IDX, 3, 2, 0);
+        as.Emit(Op::ST32, 3, 1, 0);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        as.BeginFunction("get", 1, 6);
+        as.EmitImm(Op::ARR_GADDR, 1, 0);
+        as.Emit(Op::ARR_IDX, 2, 1, 0);
+        as.Emit(Op::LD32, 3, 2, 0);
+        as.Emit(Op::RET, 3);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        TEST_REQUIRE(vm.Call(1, {U(1)}).i == 0);
+        vm.Call(0, {U(1), I(1234)});
+        // it is kept from one call to the next
+        TEST_REQUIRE(vm.Call(1, {U(1)}).i == 1234);
+        TEST_REQUIRE(vm.Call(1, {U(0)}).i == 0);
+        Slot result {};
+        const Slot arg = U(4);
+        TEST_REQUIRE(!vm.TryCall(1, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the index 4 is out of range, the array has 4 elements"));
+        // initializing the VM again clears the variables
+        TEST_REQUIRE(vm.TryInitialize(&error));
+        TEST_REQUIRE(vm.Call(1, {U(1)}).i == 0);
+    }
+
+    // the verifier
+    {
+        Program program;
+        Assembler as(program);
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::ARR_NEW, 0, 1, 4);
+        as.Emit(Op::ARR_FILL, 0, 3);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "block of bytes 3 does not exist");
+    }
+    {
+        Program program;
+        Assembler as(program);
+        program.global_bytes = 32;
+        program.global_arrays.push_back(Program::GlobalArray {0, 4, 4});
+        as.BeginFunction("f", 0, 4);
+        as.EmitImm(Op::ARR_GADDR, 0, 16);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "is not the place of an array of the script variables");
+    }
+    {
+        Program program;
+        Assembler as(program);
+        // the array ends after the storage
+        program.global_bytes = 31;
+        program.global_arrays.push_back(Program::GlobalArray {0, 4, 4});
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "outside of their storage");
+    }
+}
+
 void unit_test_float_ops()
 {
     TEST_CASE(test::Type::Feature)
@@ -1786,6 +2022,7 @@ int test_main(int argc, char* argv[])
 {
     unit_test_integer_ops();
     unit_test_bitwise_ops();
+    unit_test_arrays_in_memory();
     unit_test_float_ops();
     unit_test_control_flow();
     unit_test_calls();

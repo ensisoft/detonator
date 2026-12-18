@@ -96,6 +96,7 @@
   <a href="#math">Math and vectors</a>
   <a href="#matrices">Matrices</a>
   <a href="#structs">Structs</a>
+  <a href="#arrays">Arrays</a>
   <a href="#include">Including code</a>
   <a href="#import">Import and export</a>
   <a href="#hosttypes">Host defined types</a>
@@ -551,6 +552,44 @@ function Fire(vec2 origin) : float
     return c.power
 end</code></pre>
 
+<h2 id="arrays">Arrays</h2>
+<p>An <code>array&lt;Type, Count&gt;</code> is a fixed number of values of the same type, one after the other. The type of the
+elements is a number, a bool, a vector, a matrix or a struct (without strings), and the number of elements is written in the type and
+cannot change. All the elements start at zero, or at the defaults of the struct. The index is an <code>unsigned</code> and the first element is 0.</p>
+<pre class="c4"><code>struct Particle
+    vec2 position
+    float life = 2.0
+end
+
+array&lt;Particle, 8&gt; particles                       -- a script variable: it keeps its values from call to call
+array&lt;int, 4&gt; scores = { 10, 20, 30 }              -- the values that are not written are zero
+
+function Update(float dt) : float
+    for unsigned i = 0, particles:Count() - 1 do
+        particles[i].life -= dt                    -- one element, one field: only the field is read and written
+        particles[i].position.x += dt
+    end
+    array&lt;float, 3&gt; weights = array&lt;float, 3&gt;{ 0.5, 1.5, 2.5 }
+    float total = 0.0
+    for float w in weights do                      -- w is a copy of the element
+        total += w
+    end
+    return total + particles[0].life + float(scores[2])
+end</code></pre>
+<ul>
+  <li><code>a:Count()</code> is the number of elements. It is known when the script is compiled.</li>
+  <li>An index that is out of range is an error of the script, the call is stopped and the error says which index
+      and how many elements the array has. An index that is a constant out of range is found when the script is compiled.
+      An index must be an <code>unsigned</code>: write <code>a[unsigned(i)]</code> for an <code>int</code>.</li>
+  <li>Assigning an array copies the elements: <code>b = a</code> and <code>array&lt;int, 4&gt; b = a</code> make
+      <code>b</code> a different array. Passing an array to a function is not a copy, the function works on the array that it got and what it changes
+      the caller sees. The arrays must have the same type and the same number of elements.</li>
+  <li>An array that a function makes lives until the outermost call of the script ends. Making a very large number of arrays in a
+      loop is an error of the script ("the script used too much memory for the arrays").</li>
+  <li>Not supported yet: arrays of strings or of arrays, an array as the field of a struct, an array as a parameter or a result of
+      an <code>export function</code>, and <code>==</code> on arrays. The <code>vector</code> and the <code>dict</code> come later.</li>
+</ul>
+
 <h2 id="include">Including code</h2>
 <p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the
 current script, as if they were written there. Use it for helper functions that many scripts need. The scripts
@@ -734,6 +773,7 @@ scripts that called each other.</p>
   <tr><td>Bits</td><td><code>a &amp; b</code>, <code>a | b</code>, <code>a ~ b</code> (xor), <code>~a</code> (not) on int and unsigned; <code>a &lt;&lt; n</code>, <code>a &gt;&gt; n</code> on unsigned only</td></tr>
   <tr><td>Convert</td><td><code>int(x) unsigned(x) float(x) double(x) tostring(x)</code></td></tr>
   <tr><td>Method</td><td><code>object:Method(arguments)</code></td></tr>
+  <tr><td>Array</td><td><code>array&lt;float, 4&gt; a = { 1.0, 2.0 }</code>, <code>a[i]</code> (unsigned, from 0), <code>a:Count()</code>, <code>for float x in a do ... end</code></td></tr>
   <tr><td>Struct</td><td><code>struct Name  type field  type field = default  end</code>, made with <code>Name{ field = value }</code> or <code>{ field = value }</code></td></tr>
   <tr><td>Make an object</td><td><code>EntityArgs{ name = 'x', position = p }</code>, or just <code>{ name = 'x' }</code> where the type is known</td></tr>
   <tr><td>Field</td><td><code>object.name</code></td></tr>
@@ -748,6 +788,7 @@ parameter.</p>
 <table>
   <tr><th>Keyword</th><th>What it is for</th></tr>
   <tr><td><code>and</code> <code>or</code> <code>not</code></td><td>The logic operators.</td></tr>
+  <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>The containers: <code>array&lt;int, 4&gt;</code>. Only the array works yet.</td></tr>
   <tr><td><code>as</code></td><td>Gives the name for an imported script: <code>import('Counter') as Count</code>.</td></tr>
   <tr><td><code>break</code></td><td>Leaves the loop that it is in.</td></tr>
   <tr><td><code>continue</code></td><td>Goes on with the next round of the loop that it is in.</td></tr>
@@ -866,7 +907,7 @@ a <code>mat3</code> is a transform of the plane and takes <code>vec2</code>.</p>
 // A small highlighter for the code samples.
 (function () {
   const keywords = new Set(['function','end','if','then','elseif','else','while','for','do','in','return','break',
-    'and','or','not','true','false','nil','include','import','export','as','struct']);
+    'and','or','not','true','false','nil','include','import','export','as','struct','array','vector','dict']);
   const types = new Set(['int','unsigned','float','double','bool','string','vec2','vec3','vec4','mat2','mat3','mat4',
     'Decomposition','Entity','EntityNode','EntityRef','EntityArgs','Scene','Game']);
   const re = /(--\[\[[\s\S]*?\]\]|--[^\n]*)|('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")|\b(0x[0-9a-fA-F]+u?|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?u?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b(\s*\()?/g;

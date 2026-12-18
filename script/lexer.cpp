@@ -64,7 +64,7 @@ const Keyword kKeywords[] = {
     {"elseif", Tok::Elseif}, {"end", Tok::End}, {"false", Tok::False}, {"for", Tok::For},
     {"function", Tok::Function}, {"if", Tok::If}, {"nil", Tok::Nil}, {"not", Tok::Not},
     {"or", Tok::Or}, {"include", Tok::Include}, {"import", Tok::Import}, {"in", Tok::In}, {"export", Tok::Export}, {"return", Tok::Return}, {"struct", Tok::Struct}, {"then", Tok::Then}, {"true", Tok::True},
-    {"while", Tok::While}
+    {"while", Tok::While}, {"array", Tok::Array}, {"vector", Tok::Vector}, {"dict", Tok::Dict}
 };
 
 struct TypeKeyword {
@@ -205,6 +205,8 @@ private:
         {
             case '(': Push(Tok::LParen, loc, begin); return true;
             case ')': Push(Tok::RParen, loc, begin); return true;
+            case '[': Push(Tok::LBracket, loc, begin); return true;
+            case ']': Push(Tok::RBracket, loc, begin); return true;
             case '{': Push(Tok::LBrace, loc, begin); return true;
             case '}': Push(Tok::RBrace, loc, begin); return true;
             case ',': Push(Tok::Comma, loc, begin); return true;
@@ -489,6 +491,11 @@ const char* TokenName(Tok kind)
         case Tok::Struct:     return "'struct'";
         case Tok::LParen:     return "'('";
         case Tok::RParen:     return "')'";
+        case Tok::LBracket:   return "'['";
+        case Tok::RBracket:   return "']'";
+        case Tok::Array:      return "'array'";
+        case Tok::Vector:     return "'vector'";
+        case Tok::Dict:       return "'dict'";
         case Tok::LBrace:     return "'{'";
         case Tok::RBrace:     return "'}'";
         case Tok::Comma:      return "','";

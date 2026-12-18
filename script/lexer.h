@@ -56,8 +56,10 @@ namespace script
         // keywords
         And, Break, Continue, Do, Else, Elseif, End, False, For, Function, If,
         As, Export, Import, In, Nil, Not, Or, Include, Return, Struct, Then, True, While,
+        // the containers
+        Array, Vector, Dict,
         // punctuation
-        LParen, RParen, LBrace, RBrace, Comma, Dot, Colon, Semicolon, Assign,
+        LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Dot, Colon, Semicolon, Assign,
         PlusAssign, MinusAssign, StarAssign, SlashAssign,
         Plus, Minus, Star, Slash, Percent, Concat,
         Eq, Ne, Lt, Le, Gt, Ge,

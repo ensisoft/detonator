@@ -44,6 +44,12 @@ public:
             if (mProgram.functions[mProgram.init_function].num_params != 0)
                 return Fail("the initializer function must not have parameters");
         }
+        for (const auto& array : mProgram.global_arrays)
+        {
+            const uint64_t end = static_cast<uint64_t>(array.offset) + kArrayHeaderSize + static_cast<uint64_t>(array.count) * array.stride;
+            if (array.offset % 16 != 0 || end > mProgram.global_bytes)
+                return Fail("an array of the script variables is outside of their storage");
+        }
         for (mFunc=0; mFunc<mProgram.functions.size(); ++mFunc)
         {
             if (!VerifyFunction(mProgram.functions[mFunc]))
@@ -81,6 +87,8 @@ private:
                 return false;
 
             if (!VerifyCall(fn, instr))
+                return false;
+            if (instr.GetOp() == Op::ARR_GADDR && !VerifyGlobalArray(instr.GetImm32()))
                 return false;
         }
         if (!IsTerminator(fn.code.back().GetOp()))
@@ -131,6 +139,10 @@ private:
                 if (value >= mProgram.num_globals)
                     return Fail("operand %s script variable %u does not exist", name, value);
                 break;
+            case Operand::Blob:
+                if (value >= mProgram.blobs.size())
+                    return Fail("operand %s block of bytes %u does not exist", name, value);
+                break;
             case Operand::External:
                 if (value >= mProgram.externals.size())
                     return Fail("operand %s imported function %u does not exist", name, value);
@@ -158,6 +170,17 @@ private:
                 break;
         }
         return true;
+    }
+
+    // The address of an array in the storage of the script variables must be the one of an array that the program has.
+    bool VerifyGlobalArray(int32_t offset)
+    {
+        for (const auto& array : mProgram.global_arrays)
+        {
+            if (static_cast<int64_t>(array.offset) == offset)
+                return true;
+        }
+        return Fail("the offset %d is not the place of an array of the script variables", offset);
     }
 
     bool VerifyJump(const Function& fn, int64_t offset)

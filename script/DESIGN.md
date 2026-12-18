@@ -878,7 +878,7 @@ Implemented 2026-12-18 (`script/allocator.h`, `allocator.cpp`). All the memory t
 
 ### User defined types and containers
 
-**Design, 2026-12-18. The structs are implemented (see "Structs: what is implemented" below), the containers are not** (the object literals and the allocator, which they build on, are).
+**Design, 2026-12-18. The structs and the arrays are implemented (see "Structs: what is implemented" and "Arrays: what is implemented" below), the vector and the dict are not** (the object literals and the allocator, which they build on, are).
 It is the language's answer to what Lua does with tables: the types are known when the script is compiled, so there are no
 dynamic tables, but the same convenience of grouping values and passing them to the API (`{ name = 'x', position = p }`)
 and of keeping many of them (vectors, dictionaries).
@@ -1084,6 +1084,25 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   registers and the offset of every field. Nothing uses it yet: it is for the containers (the loads, the stores and the descriptors are not written).
 - **Not done:** structs in `export`ed functions and across `import` (an error that says so), `==` on structs, a struct as a property of an entity, the tree-sitter grammar and
   its queries (the grammar still has no `struct`, the bitwise operators or the object literals), and the editor's type check for the script's own types.
+
+#### Arrays: what is implemented (2026-12-18)
+
+- **Syntax:** the types `array<T, N>` (the words `array`, `vector` and `dict` are reserved; the parser splits a `>>` in a type), `a[i]` for a read and a write (`a[i] += 1`,
+  `a[i].field = v`, `a[i].v.x = f`), `{ a, b, c }` and `array<T, N>{ ... }` (the values that are not written are zero or the defaults, more values than elements is an error),
+  `a:Count()` (a compile time constant), `for T x in a do ... end`.
+- **Where the elements are:** in the memory form (header of 16 bytes: count and stride, then the elements). A local array is made by `ARR_NEW` in the arena (zero, `ARR_FILL` with a block of
+  bytes `Program::blobs` when the struct has defaults), and a register holds the address. A script variable is in `VM::mGlobalBytes` (`Program::global_bytes`, `global_arrays` give the
+  header of each), `ARR_GADDR` loads its address. The block is cleared (and the headers set) when the VM is loaded and initialized.
+- **Reading and writing an element** is one address (`ARR_IDX`: the bounds check, a script error "the index 4 is out of range, the array has 4 elements") and typed loads and stores
+  at the offset of the field (`LD8 LD32 LD64 LDV2/3/4 LDM2/3/4`, `ST*`). `a[i].life` is a single `LD32`. A constant index is checked by the compiler and needs no `ARR_IDX`
+  when it fits in the 16 bits of the offset. A component of a vector is a float at `4 * lane`.
+- **Semantics:** assigning copies (`ARR_COPY`: `b = a`, `array<T, N> b = a`, `numbers = a` for a script variable), passing is the address (by reference), a literal makes a new array.
+  The type is the element and the number: `ArrayInfo` is interned so two uses are the same type. The loop variable is a copy.
+- **Elements that work:** bool, int, unsigned, float, double, the vectors, the matrices and the structs without strings. The count and the size of an element are at most 65535
+  (the 16 bit fields of `ARR_NEW`).
+- **Not done:** an array of strings, of arrays or of containers, an array as a field of a struct (an error), as a parameter or a result of an exported function, `==`, a keyed literal
+  `{ [i] = v }`, an array as an entity property, the memory limit of the arena is the only one (a script that makes too many arrays gets "the script used too much memory for the arrays").
+  Then the `vector` and the `dict`.
 
 #### Settled in the discussion of 2026-12-18
 

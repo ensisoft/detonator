@@ -41,6 +41,8 @@ namespace script
         Imm32,
         // A vector lane index 0-3.
         Lane,
+        // The index of a block of bytes in the program (Program::blobs).
+        Blob,
         // A function index in the program.
         Func,
         // The index of a script variable (the script's shared state).
@@ -130,6 +132,31 @@ namespace script
         X(BNOT,     Reg,     Reg,     None)                                     \
         X(SHL_U,    Reg,     Reg,     Reg)     /* a count of 32 or more gives 0 */ \
         X(SHR_U,    Reg,     Reg,     Reg)     /* logical, the same count rule */ \
+        /* arrays, in the memory form (see DESIGN.md). A register that holds an array holds the address of its header. */ \
+        X(ARR_NEW,  Reg,     Imm16,   Imm16)   /* R(a) = a new array in the arena: b elements of c bytes, all zero */ \
+        X(ARR_FILL, Reg,     Blob,    None)    /* every element of the array R(a) = the bytes of the blob b */ \
+        X(ARR_GADDR, Reg,    Imm32,   None)    /* R(a) = the array at the byte offset imm32 in the storage of the script variables */ \
+        X(ARR_IDX,  Reg,     Reg,     Reg)     /* R(a) = the address of the element R(c) of the array R(b), an error if out of range */ \
+        X(ARR_COPY, Reg,     Reg,     None)    /* the elements of the array R(a) = the elements of the array R(b) */ \
+        /* loads and stores in the memory form. The address is in a register and c is the offset from it in bytes. */ \
+        X(LD8,      Reg,     Reg,     Imm16)   /* R(a) = bool at R(b) + c */ \
+        X(LD32,     Reg,     Reg,     Imm16)   /* R(a) = int, unsigned or float */ \
+        X(LD64,     Reg,     Reg,     Imm16)   /* R(a) = double */ \
+        X(LDV2,     Reg,     Reg,     Imm16) \
+        X(LDV3,     Reg,     Reg,     Imm16) \
+        X(LDV4,     Reg,     Reg,     Imm16) \
+        X(LDM2,     Reg2,    Reg,     Imm16)   /* the registers R(a).. = the columns of the matrix */ \
+        X(LDM3,     Reg3,    Reg,     Imm16) \
+        X(LDM4,     Reg4,    Reg,     Imm16) \
+        X(ST8,      Reg,     Reg,     Imm16)   /* the bool at R(a) + c = R(b) */ \
+        X(ST32,     Reg,     Reg,     Imm16) \
+        X(ST64,     Reg,     Reg,     Imm16) \
+        X(STV2,     Reg,     Reg,     Imm16) \
+        X(STV3,     Reg,     Reg,     Imm16) \
+        X(STV4,     Reg,     Reg,     Imm16) \
+        X(STM2,     Reg,     Reg2,    Imm16) \
+        X(STM3,     Reg,     Reg3,    Imm16) \
+        X(STM4,     Reg,     Reg4,    Imm16) \
         /* float */                                                             \
         X(ADD_F,    Reg,     Reg,     Reg)                                      \
         X(SUB_F,    Reg,     Reg,     Reg)                                      \

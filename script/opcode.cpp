@@ -300,6 +300,9 @@ void AppendOperand(std::string& out, const Program& program, Operand kind, const
         case Operand::Global:
             std::snprintf(buffer, sizeof(buffer), " g%u", value);
             break;
+        case Operand::Blob:
+            std::snprintf(buffer, sizeof(buffer), " blob%u", value);
+            break;
         case Operand::External:
             if (value < program.externals.size())
                 std::snprintf(buffer, sizeof(buffer), " ext%u(%s.%s)", value, program.externals[value].module.c_str(),

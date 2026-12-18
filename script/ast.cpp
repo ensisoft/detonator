@@ -33,6 +33,17 @@ std::string Num(double value)
 
 std::string TypeText(const TypeSpec& spec)
 {
+    switch (spec.container)
+    {
+        case Container::Array:
+            return "array<" + TypeText(*spec.element) + ", " + std::to_string(spec.count) + ">";
+        case Container::Vector:
+            return "vector<" + TypeText(*spec.element) + ">";
+        case Container::Dict:
+            return "dict<" + TypeText(*spec.key) + ", " + TypeText(*spec.element) + ">";
+        case Container::None:
+            break;
+    }
     if (!spec.builtin)
         return spec.name;
     return TypeName(spec.type);
@@ -63,20 +74,23 @@ std::string DumpExpr(const Expr& expr)
         case ExprKind::String:   return "(string " + Quote(expr.text) + ")";
         case ExprKind::Name:     return expr.text;
         case ExprKind::Field:    return "(. " + DumpExpr(*expr.operands[0]) + " " + expr.text + ")";
+        case ExprKind::Index:    return "([] " + DumpExpr(*expr.operands[0]) + " " + DumpExpr(*expr.operands[1]) + ")";
         case ExprKind::Unary:    return std::string("(") + UnaryOpName(expr.unary_op) + " " + DumpExpr(*expr.operands[0]) + ")";
         case ExprKind::Binary:
             return std::string("(") + BinaryOpName(expr.binary_op) + " " + DumpExpr(*expr.operands[0]) + " " +
                    DumpExpr(*expr.operands[1]) + ")";
         case ExprKind::Object: {
             std::string out = "(object";
-            if (!expr.text.empty())
+            if (expr.type_spec)
+                out += " " + TypeText(*expr.type_spec);
+            else if (!expr.text.empty())
                 out += " " + expr.text;
             for (const auto& field : expr.operands)
                 out += " " + DumpExpr(*field);
             return out + ")";
         }
         case ExprKind::FieldInit:
-            return "(" + expr.text + " " + DumpExpr(*expr.operands[0]) + ")";
+            return "(" + (expr.text.empty() ? std::string("_") : expr.text) + " " + DumpExpr(*expr.operands[0]) + ")";
         case ExprKind::Call:
         case ExprKind::MethodCall: {
             std::string out = expr.kind == ExprKind::Call ? "(call " : "(mcall ";

@@ -258,6 +258,83 @@ void unit_test_lexer()
     TEST_REQUIRE(LexError("a = \"x\" # y") == "1:9: unexpected character '#'");
 }
 
+void unit_test_parse_containers()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // the types of the containers, in the declarations of the variables, the parameters and the fields
+    TEST_REQUIRE(ParseDump("array<float, 4> a\nvector<int> v\ndict<string, int> d") ==
+"(module\n"
+"  (var array<float, 4> a)\n"
+"  (var vector<int> v)\n"
+"  (var dict<string, int> d)\n"
+")\n");
+    TEST_REQUIRE(ParseDump("function f(array<vec2, 3> a, vector<Particle> v) : array<int, 2> end") ==
+"(module\n"
+"  (function f ((array<vec2, 3> a) (vector<Particle> v)) array<int, 2>\n"
+"  )\n"
+")\n");
+    // the closing >> of two types is the end of both
+    TEST_REQUIRE(ParseDump("dict<string, vector<int>> d") == "(module\n  (var dict<string, vector<int>> d)\n)\n");
+    TEST_REQUIRE(ParseDump("dict<string, dict<int, vector<float>>> d") ==
+                 "(module\n  (var dict<string, dict<int, vector<float>>> d)\n)\n");
+    TEST_REQUIRE(ParseDump("vector<vector<int>> v\nint after") == "(module\n  (var vector<vector<int>> v)\n  (var int after)\n)\n");
+    TEST_REQUIRE(ParseDump("array<float, 4u> a") == "(module\n  (var array<float, 4> a)\n)\n");
+    // a local variable
+    TEST_REQUIRE(Body("array<int, 3> a = array<int, 3>{ 1, 2, 3 }\nvector<int> b = {}") ==
+"(module\n"
+"  (function f () void\n"
+"    (var array<int, 3> a (object array<int, 3> (_ (int 1)) (_ (int 2)) (_ (int 3))))\n"
+"    (var vector<int> b (object))\n"
+"  )\n"
+")\n");
+
+    // the index
+    const auto expr = [](const std::string& e) { return Body("return " + e); };
+    const auto wrap = [](const std::string& e) {
+        return "(module\n  (function f () void\n    (return " + e + ")\n  )\n)\n";
+    };
+    TEST_REQUIRE(expr("a[0]") == wrap("([] a (int 0))"));
+    TEST_REQUIRE(expr("a[i + 1]") == wrap("([] a (+ i (int 1)))"));
+    TEST_REQUIRE(expr("a[b[2]]") == wrap("([] a ([] b (int 2)))"));
+    TEST_REQUIRE(expr("a[i].x") == wrap("(. ([] a i) x)"));
+    TEST_REQUIRE(expr("a[i].p.x") == wrap("(. (. ([] a i) p) x)"));
+    TEST_REQUIRE(expr("f(1)[2]") == wrap("([] (call f (int 1)) (int 2))"));
+    TEST_REQUIRE(expr("a[1] * b[2]") == wrap("(* ([] a (int 1)) ([] b (int 2)))"));
+    TEST_REQUIRE(expr("o:Get()[3]") == wrap("([] (mcall o Get) (int 3))"));
+
+    // the values of an array, without names, and with names for the fields of a struct
+    TEST_REQUIRE(expr("{ 1, 2.5, x }") == wrap("(object (_ (int 1)) (_ (float 2.5)) (_ x))"));
+    TEST_REQUIRE(expr("{ vec2(1.0, 2.0), -3 }") == wrap("(object (_ (call vec2 (float 1) (float 2))) (_ (neg (int 3))))"));
+    TEST_REQUIRE(expr("{ { 1, 2 }, { 3, 4 }, }") ==
+                 wrap("(object (_ (object (_ (int 1)) (_ (int 2)))) (_ (object (_ (int 3)) (_ (int 4)))))"));
+    TEST_REQUIRE(expr("{ a = 1, 2 }") == wrap("(object (a (int 1)) (_ (int 2)))"));
+    TEST_REQUIRE(expr("{ a == 1 }") == wrap("(object (_ (== a (int 1))))"));
+
+    // the targets of the assignments
+    TEST_REQUIRE(Body("a[i] = 1") == "(module\n  (function f () void\n    (= ([] a i) (int 1))\n  )\n)\n");
+    TEST_REQUIRE(Body("a[i].life = 1.0") == "(module\n  (function f () void\n    (= (. ([] a i) life) (float 1))\n  )\n)\n");
+    // += on an element: the target is written twice, so the index cannot call anything
+    TEST_REQUIRE(Body("a[i + 1] += 2") ==
+"(module\n  (function f () void\n    (= ([] a (+ i (int 1))) (+ ([] a (+ i (int 1))) (int 2)))\n  )\n)\n");
+    TEST_REQUIRE(Contains(ParseError("function f()\na[g()] += 1\nend"), "must be a variable, a field or an element, it cannot be a call"));
+
+    // the errors
+    const auto error = [](const std::string& source) { return ParseError(source); };
+    TEST_REQUIRE(Contains(error("array<float> a"), "expected ',' between the type of the elements and their number"));
+    TEST_REQUIRE(Contains(error("array<float, x> a"), "expected the number of the elements of the array"));
+    TEST_REQUIRE(Contains(error("array float a"), "expected '<' after the name of the container"));
+    TEST_REQUIRE(Contains(error("vector<> v"), "expected a type but found '>'"));
+    TEST_REQUIRE(Contains(error("dict<string> d"), "expected ',' between the type of the keys and the type of the values"));
+    TEST_REQUIRE(Contains(error("array<float, 3 a"), "expected '>' to close the type"));
+    TEST_REQUIRE(Contains(error("function f()\nx = array<int, 2>\nend"), "expected '{' with the values after the type"));
+    TEST_REQUIRE(Contains(error("function f()\nx = a[1\nend"), "expected ']' to close the index"));
+    // the words of the containers are not names
+    TEST_REQUIRE(!error("int array").empty());
+    TEST_REQUIRE(!error("function vector() end").empty());
+    TEST_REQUIRE(!error("function f(int dict) end").empty());
+}
+
 void unit_test_parse_structs()
 {
     TEST_CASE(test::Type::Feature)
@@ -295,13 +372,14 @@ void unit_test_parse_object_literal_errors()
     const auto error = [](const std::string& expression) {
         return ParseError("function f()\nx = " + expression + "\nend");
     };
-    TEST_REQUIRE(Contains(error("{ a 1 }"), "expected '=' after the name of the field but found"));
+    TEST_REQUIRE(Contains(error("{ a 1 }"), "expected '}' to close the '{' but found an integer"));
     TEST_REQUIRE(Contains(error("{ a = }"), "expected an expression but found"));
     TEST_REQUIRE(Contains(error("{ a = 1"), "expected '}' to close the '{' but found"));
     TEST_REQUIRE(Contains(error("{ a = 1 b = 2 }"), "expected '}' to close the '{' but found"));
-    TEST_REQUIRE(Contains(error("{ 1 = 2 }"), "expected a name in '{ ... }' (the name of a field)"));
+    // (a value that has no name is for the elements of an array, the '=' of a number is a mistake)
+    TEST_REQUIRE(Contains(error("{ 1 = 2 }"), "expected '}' to close the '{' but found '='"));
     TEST_REQUIRE(Contains(error("{ , }"), "expected a name in '{ ... }' (the name of a field)"));
-    TEST_REQUIRE(Contains(error("{ 'a' = 1 }"), "(the name of a field)"));
+    TEST_REQUIRE(Contains(error("{ 'a' = 1 }"), "expected '}' to close the '{' but found '='"));
     TEST_REQUIRE(Contains(error("{ a = 1,, }"), "(the name of a field)"));
     // a brace only follows a name (the type of the object) or starts the object
     TEST_REQUIRE(!error("1 { a = 1 }").empty());
@@ -778,6 +856,7 @@ int test_main(int argc, char* argv[])
     unit_test_parse_expressions();
     unit_test_parse_object_literal_errors();
     unit_test_parse_structs();
+    unit_test_parse_containers();
     unit_test_parse_statements();
     unit_test_parse_errors();
     unit_test_parse_limits();

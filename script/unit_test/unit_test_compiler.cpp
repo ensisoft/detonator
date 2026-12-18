@@ -2267,6 +2267,330 @@ void unit_test_compile_string_variables_use_the_allocator()
     TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
 }
 
+void unit_test_compile_arrays()
+{
+    TEST_CASE(test::Type::Feature)
+
+    Script s(R"(
+        struct Particle
+            vec2 position
+            float life = 2.0
+            bool alive = true
+            int count
+        end
+        array<int, 4> numbers
+        array<Particle, 3> particles
+        array<float, 3> weights = { 0.5, 1.5, 2.5 }
+
+        function zero() : int
+            array<int, 4> a
+            return a[0] + a[1] + a[2] + a[3]
+        end
+        function literal() : int
+            array<int, 4> a = { 1, 2, 3, 4 }
+            return a[0] * 1000 + a[1] * 100 + a[2] * 10 + a[3]
+        end
+        function typed_literal() : float
+            array<float, 3> a = array<float, 3>{ 1.0, 2.0, 3.0 }
+            return a[2]
+        end
+        function short_literal() : int
+            array<int, 4> a = { 7, 8 }
+            return a[0] + a[1] + a[2] + a[3]
+        end
+        function read_write(unsigned i, int v) : int
+            array<int, 4> a
+            a[i] = v
+            a[i] += 1
+            return a[i]
+        end
+        function count() : unsigned
+            array<vec2, 6> a
+            return a:Count()
+        end
+        function sum() : int
+            array<int, 4> a = { 1, 2, 3, 4 }
+            int total = 0
+            for int x in a do
+                total += x
+            end
+            return total
+        end
+        function loop_var_is_a_copy() : int
+            array<int, 3> a = { 1, 2, 3 }
+            for int x in a do
+                int y = x
+                y = 100
+                a[0] = a[0] + 0 * y
+            end
+            return a[0] + a[1] + a[2]
+        end
+        function fill_by_loop() : int
+            array<int, 5> a
+            for unsigned i = 0, 4 do
+                a[i] = int(i) * int(i)
+            end
+            return a[4] * 10 + a[3]
+        end
+        function copy_is_a_copy() : int
+            array<int, 3> a = { 1, 2, 3 }
+            array<int, 3> b = a
+            b[0] = 100
+            return a[0] * 1000 + b[0]
+        end
+        function assign_copies() : int
+            array<int, 3> a = { 1, 2, 3 }
+            array<int, 3> b
+            b = a
+            a[1] = 50
+            return b[1]
+        end
+        function change(array<int, 3> a)
+            a[0] = 99
+        end
+        function by_reference() : int
+            array<int, 3> a = { 1, 2, 3 }
+            change(a)
+            return a[0]
+        end
+        function assign_to_parameter(array<int, 3> a)
+            a = { 4, 5, 6 }
+        end
+        function parameter_is_written_through() : int
+            array<int, 3> a = { 1, 2, 3 }
+            assign_to_parameter(a)
+            return a[0] + a[1] + a[2]
+        end
+        function make() : array<int, 2>
+            array<int, 2> a = { 5, 6 }
+            return a
+        end
+        function returned() : int
+            array<int, 2> a = make()
+            return a[0] * 10 + a[1]
+        end
+        function vectors() : float
+            array<vec3, 2> a
+            a[1] = vec3(1.0, 2.0, 3.0)
+            a[1].y = 20.0
+            a[0] = a[1]
+            return a[0].x + a[0].y + a[0].z + a[1].y
+        end
+        function matrices() : float
+            array<mat3, 2> a
+            mat3 m = mat3(2.0)
+            a[1] = m
+            mat3 r = a[1]
+            vec3 v = r * vec3(1.0, 1.0, 1.0)
+            return v.x + v.y
+        end
+        function doubles_and_bools() : double
+            array<double, 2> d
+            array<bool, 2> b
+            d[1] = 2.5
+            b[1] = true
+            if b[1] and not b[0] then
+                return d[1]
+            end
+            return 0.0
+        end
+
+        function struct_defaults() : float
+            array<Particle, 3> a
+            return a[2].life
+        end
+        function struct_zero() : int
+            array<Particle, 3> a
+            return a[1].count
+        end
+        function struct_alive() : bool
+            array<Particle, 3> a
+            return a[0].alive
+        end
+        function struct_fields() : float
+            array<Particle, 3> a
+            a[1].position = vec2(1.0, 2.0)
+            a[1].position.x = 10.0
+            a[1].life += 1.0
+            a[1].count = 4
+            Particle p = a[1]
+            return p.position.x * 100.0 + p.position.y * 10.0 + p.life + float(p.count)
+        end
+        function struct_element_assign() : float
+            array<Particle, 2> a
+            Particle p = { life = 9.0, count = 3 }
+            a[1] = p
+            p.life = 1.0
+            return a[1].life
+        end
+        function struct_literal() : float
+            array<Particle, 2> a = { { life = 5.0 }, { count = 7 } }
+            return a[0].life * 100.0 + a[1].life * 10.0 + float(a[1].count)
+        end
+        function struct_loop() : float
+            array<Particle, 3> a
+            float total = 0.0
+            for Particle p in a do
+                total += p.life
+            end
+            return total
+        end
+
+        function globals_set(unsigned i, int v)
+            numbers[i] = v
+        end
+        function globals_get(unsigned i) : int
+            return numbers[i]
+        end
+        function globals_copy_in() : int
+            array<int, 4> a = { 1, 2, 3, 4 }
+            numbers = a
+            a[0] = 100
+            return numbers[0]
+        end
+        function globals_literal() : int
+            numbers = { 9, 8, 7, 6 }
+            return numbers[3]
+        end
+        function globals_pass() : int
+            change_four(numbers)
+            return numbers[3]
+        end
+        function change_four(array<int, 4> a)
+            a[3] = 44
+        end
+        function global_particles() : float
+            particles[2].life += 1.0
+            return particles[2].life + particles[0].life
+        end
+        function global_defaults() : float
+            return weights[0] + weights[1] + weights[2]
+        end
+        function global_loop() : int
+            int total = 0
+            for int x in numbers do
+                total += x
+            end
+            return total
+        end
+    )");
+
+    const auto u = [](uint32_t v) { return MakeSlot(v); };
+    TEST_REQUIRE(s.Call("zero").i == 0);
+    TEST_REQUIRE(s.Call("literal").i == 1234);
+    TEST_REQUIRE(s.Call("typed_literal").f == 3.0f);
+    TEST_REQUIRE(s.Call("short_literal").i == 15);
+    TEST_REQUIRE(s.Call("read_write", {u(2), MakeSlot(10)}).i == 11);
+    TEST_REQUIRE(s.Call("count").u == 6u);
+    TEST_REQUIRE(s.Call("sum").i == 10);
+    TEST_REQUIRE(s.Call("loop_var_is_a_copy").i == 6);
+    TEST_REQUIRE(s.Call("fill_by_loop").i == 16 * 10 + 9);
+    TEST_REQUIRE(s.Call("copy_is_a_copy").i == 1100);
+    TEST_REQUIRE(s.Call("assign_copies").i == 2);
+    TEST_REQUIRE(s.Call("by_reference").i == 99);
+    TEST_REQUIRE(s.Call("parameter_is_written_through").i == 15);
+    TEST_REQUIRE(s.Call("returned").i == 56);
+    TEST_REQUIRE(Near(s.Call("vectors").f, 1.0f + 20.0f + 3.0f + 20.0f));
+    TEST_REQUIRE(Near(s.Call("matrices").f, 4.0f));
+    TEST_REQUIRE(s.Call("doubles_and_bools").d == 2.5);
+
+    TEST_REQUIRE(s.Call("struct_defaults").f == 2.0f);
+    TEST_REQUIRE(s.Call("struct_zero").i == 0);
+    TEST_REQUIRE(s.Call("struct_alive").i == 1);
+    TEST_REQUIRE(Near(s.Call("struct_fields").f, 1000.0f + 20.0f + 3.0f + 4.0f));
+    TEST_REQUIRE(s.Call("struct_element_assign").f == 9.0f);
+    TEST_REQUIRE(Near(s.Call("struct_literal").f, 500.0f + 20.0f + 7.0f));
+    TEST_REQUIRE(s.Call("struct_loop").f == 6.0f);
+
+    // the arrays that are script variables keep their values from a call to the next
+    TEST_REQUIRE(s.Call("globals_get", {u(1)}).i == 0);
+    s.Call("globals_set", {u(1), MakeSlot(5)});
+    TEST_REQUIRE(s.Call("globals_get", {u(1)}).i == 5);
+    TEST_REQUIRE(s.Call("globals_copy_in").i == 1);
+    TEST_REQUIRE(s.Call("globals_literal").i == 6);
+    TEST_REQUIRE(s.Call("globals_pass").i == 44);
+    TEST_REQUIRE(s.Call("global_loop").i == 9 + 8 + 7 + 44);
+    TEST_REQUIRE(s.Call("global_particles").f == 5.0f);
+    TEST_REQUIRE(s.Call("global_particles").f == 6.0f);
+    TEST_REQUIRE(s.Call("global_defaults").f == 4.5f);
+
+    // an index that is out of range is an error of the script
+    {
+        const auto fn = s.Find("globals_get");
+        const Slot arg = u(4);
+        Slot result {};
+        std::string error;
+        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the index 4 is out of range, the array has 4 elements"));
+        // and the VM is fine afterwards
+        TEST_REQUIRE(s.Call("globals_get", {u(3)}).i == 44);
+    }
+}
+
+void unit_test_compile_arrays_use_the_arena()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // an array that a function makes lives in the memory of the call, it is given back when the call ends. The
+    // memory is limited, a script that makes too many arrays gets an error, the engine is fine.
+    Script s(R"(
+        function many(int n) : float
+            float total = 0.0
+            for int i = 1, n do
+                array<float, 1000> a
+                a[999] = 1.0
+                total += a[999]
+            end
+            return total
+        end
+    )");
+    TEST_REQUIRE(s.Call("many", {MakeSlot(10)}).f == 10.0f);
+    const auto fn = s.Find("many");
+    const Slot arg = MakeSlot(100000);
+    Slot result {};
+    std::string error;
+    TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+    TEST_REQUIRE(Contains(error, "the script used too much memory for the arrays"));
+    // the next call has all the memory again
+    TEST_REQUIRE(s.Call("many", {MakeSlot(100)}).f == 100.0f);
+}
+
+void unit_test_compile_array_errors()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const auto error = [](const std::string& source) { return CompileError(source); };
+    TEST_REQUIRE(Contains(error("function f() array<int, 0> a end"), "an array needs at least one element"));
+    TEST_REQUIRE(Contains(error("function f() array<int, 70000> a end"), "the array is too large"));
+    TEST_REQUIRE(Contains(error("function f() array<string, 2> a end"), "an array of strings is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() array<array<int, 2>, 2> a end"), "an array of arrays is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() array<Node, 2> a end"), "an array cannot hold"));
+    TEST_REQUIRE(Contains(error("struct S string name end\nfunction f() array<S, 2> a end"), "the struct has a string"));
+    TEST_REQUIRE(Contains(error("struct S array<int, 2> a end"), "cannot be an array"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> v end"), "the vector is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> v end"), "the dict is not supported yet"));
+    // the type of the elements and the number are part of the type
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a = array<int, 3>{ 1, 2, 3 } end"), "makes array<int, 3> but array<int, 2> is needed"));
+    TEST_REQUIRE(Contains(error("function g(array<int, 2> a) end\nfunction f() array<int, 3> a g(a) end"), "must be array<int, 2> but it is array<int, 3>"));
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a = { 1, 2, 3 } end"), "there are 3 values for an array of 2 elements"));
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a = { 1.5, 2 } end"), "the value of the element 0 must be int but it is float"));
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a = { x = 1 } end"), "the values of an array have no names"));
+    // the index
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a int i = 0 a[i] = 1 end"), "the index of the array must be unsigned but it is int (convert it with unsigned(...))"));
+    TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[2] end"), "the index 2 is out of range, the array has 2 elements"));
+    TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[-1] end"), "cannot be an unsigned"));
+    TEST_REQUIRE(Contains(error("function f() : int int a return a[0] end"), "only an array can be indexed, not int"));
+    TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[0].x end"), "the type 'int' has no field 'x'"));
+    TEST_REQUIRE(Contains(error("struct P float x end\nfunction f() : float array<P, 2> a return a[0].y end"), "the struct 'P' has no field 'y'"));
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a a[0] = 'text' end"), "the value assigned to the element must be int but it is string"));
+    // the use of the whole array
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a a:Size() end"), "an array has no method 'Size', it has Count()"));
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> a array<int, 2> b = 1 end"), "the value of 'b' must be array<int, 2> but it is int"));
+    TEST_REQUIRE(Contains(error("export function f(array<int, 2> a) end"), "an exported function cannot take an array yet"));
+    TEST_REQUIRE(Contains(error("export function f() : array<int, 2> array<int, 2> a return a end"), "an exported function cannot return an array yet"));
+    TEST_REQUIRE(CompileError("array<int, 2> a\nfunction f() a[1] = 3 end").empty());
+}
+
 void unit_test_compile_structs()
 {
     TEST_CASE(test::Type::Feature)
@@ -6735,6 +7059,9 @@ int test_main(int argc, char* argv[])
     unit_test_compile_arithmetic();
     unit_test_compile_object_literals();
     unit_test_compile_structs();
+    unit_test_compile_arrays();
+    unit_test_compile_arrays_use_the_arena();
+    unit_test_compile_array_errors();
     unit_test_compile_struct_variables();
     unit_test_compile_struct_layout();
     unit_test_compile_struct_include();

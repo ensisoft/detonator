@@ -143,6 +143,18 @@ namespace script
         std::string name;
         std::vector<Function> functions;
         std::vector<External> externals;
+        // Blocks of bytes that the code copies to memory, for example the starting value of the
+        // elements of an array (in the memory form).
+        std::vector<std::vector<char>> blobs;
+        // The storage of the script variables that are not in the slots: the arrays. They are in one block
+        // of this many bytes, and each of them starts with its header, which the VM sets.
+        uint32_t global_bytes = 0;
+        struct GlobalArray {
+            uint32_t offset = 0;
+            uint32_t count  = 0;
+            uint32_t stride = 0;
+        };
+        std::vector<GlobalArray> global_arrays;
         // The structs that the script declares, and the ones of the scripts that it includes.
         std::vector<StructType> structs;
         std::vector<Slot> constants;

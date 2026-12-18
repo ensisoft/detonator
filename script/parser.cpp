@@ -207,13 +207,36 @@ private:
         return import;
     }
 
+    bool IsContainerStart() const
+    {
+        return Check(Tok::Array) || Check(Tok::Vector) || Check(Tok::Dict);
+    }
+
+    // The > that closes a type. A >> (the shift) is the end of two types, as in dict<string, vector<int>>:
+    // the first > is taken and the other is left for the type that is waiting for it.
+    void ExpectCloseAngle()
+    {
+        if (Check(Tok::Gt))
+        {
+            Advance();
+            return;
+        }
+        if (Check(Tok::Shr))
+        {
+            mTokens[mPos].kind = Tok::Gt;
+            mTokens[mPos].loc.column += 1;
+            return;
+        }
+        Fail(Cur(), "expected '>' to close the type but found " + Describe(Cur()));
+    }
+
     bool IsDeclarationStart() const
     {
         // A declaration starts with a type, either a built-in type name
         // or the name of a host class. A class name is an identifier
         // so the only way to tell it from an expression is that it is
         // followed by the name of the thing that's being declared.
-        if (Check(Tok::TypeName))
+        if (Check(Tok::TypeName) || IsContainerStart())
             return true;
         return Check(Tok::Identifier) && Peek(1).kind == Tok::Identifier;
     }
@@ -222,6 +245,38 @@ private:
     {
         TypeSpec spec;
         spec.loc = Cur().loc;
+        if (IsContainerStart())
+        {
+            // array<Element, Count>, vector<Element>, dict<Key, Value>
+            Nesting nesting(*this, spec.loc);
+            const auto kind = Advance().kind;
+            spec.builtin = false;
+            spec.name    = kind == Tok::Array ? "array" : kind == Tok::Vector ? "vector" : "dict";
+            Expect(Tok::Lt, "after the name of the container (the types come in <>)");
+            if (kind == Tok::Dict)
+            {
+                spec.container = Container::Dict;
+                spec.key = std::make_shared<TypeSpec>(ParseTypeSpec());
+                Expect(Tok::Comma, "between the type of the keys and the type of the values");
+                spec.element = std::make_shared<TypeSpec>(ParseTypeSpec());
+            }
+            else if (kind == Tok::Vector)
+            {
+                spec.container = Container::Vector;
+                spec.element = std::make_shared<TypeSpec>(ParseTypeSpec());
+            }
+            else
+            {
+                spec.container = Container::Array;
+                spec.element = std::make_shared<TypeSpec>(ParseTypeSpec());
+                Expect(Tok::Comma, "between the type of the elements and their number");
+                if (!Check(Tok::Int) && !Check(Tok::Unsigned))
+                    Fail(Cur(), "expected the number of the elements of the array but found " + Describe(Cur()));
+                spec.count = Advance().int_value;
+            }
+            ExpectCloseAngle();
+            return spec;
+        }
         if (Check(Tok::TypeName))
         {
             spec.builtin = true;
@@ -368,18 +423,47 @@ private:
     {
         if (expr.kind == ExprKind::Name)
             return true;
-        return expr.kind == ExprKind::Field && IsPlainTarget(*expr.operands[0]);
+        if (expr.kind == ExprKind::Field)
+            return IsPlainTarget(*expr.operands[0]);
+        // a[i]: the index can be any expression that doesn't call anything
+        return expr.kind == ExprKind::Index && IsPlainTarget(*expr.operands[0]) && IsPureExpr(*expr.operands[1]);
     }
 
+    // An expression that can be evaluated twice: no calls, no objects.
+    static bool IsPureExpr(const Expr& expr)
+    {
+        switch (expr.kind)
+        {
+            case ExprKind::Int: case ExprKind::Unsigned: case ExprKind::Float: case ExprKind::Bool:
+            case ExprKind::String: case ExprKind::Nil: case ExprKind::Name:
+                return true;
+            case ExprKind::Field: case ExprKind::Unary: case ExprKind::Binary: case ExprKind::Index:
+                for (const auto& operand : expr.operands)
+                {
+                    if (!IsPureExpr(*operand))
+                        return false;
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // A copy of a target, and of the expressions in it (see IsPureExpr).
     static ExprPtr CloneTarget(const Expr& expr)
     {
         auto copy = std::make_unique<Expr>();
-        copy->kind  = expr.kind;
-        copy->loc   = expr.loc;
-        copy->text  = expr.text;
-        copy->depth = expr.depth;
-        if (expr.kind == ExprKind::Field)
-            copy->operands.push_back(CloneTarget(*expr.operands[0]));
+        copy->kind        = expr.kind;
+        copy->loc         = expr.loc;
+        copy->text        = expr.text;
+        copy->depth       = expr.depth;
+        copy->int_value   = expr.int_value;
+        copy->float_value = expr.float_value;
+        copy->bool_value  = expr.bool_value;
+        copy->unary_op    = expr.unary_op;
+        copy->binary_op   = expr.binary_op;
+        for (const auto& operand : expr.operands)
+            copy->operands.push_back(CloneTarget(*operand));
         return copy;
     }
 
@@ -390,8 +474,8 @@ private:
         auto expr = ParsePostfix();
         if (Match(Tok::Assign))
         {
-            if (expr->kind != ExprKind::Name && expr->kind != ExprKind::Field)
-                Fail(stmt->loc, "cannot assign to this expression, only variables and fields can be assigned");
+            if (expr->kind != ExprKind::Name && expr->kind != ExprKind::Field && expr->kind != ExprKind::Index)
+                Fail(stmt->loc, "cannot assign to this expression, only variables, fields and elements can be assigned");
             stmt->kind   = StmtKind::Assign;
             stmt->target = std::move(expr);
             stmt->value  = ParseExpr();
@@ -409,7 +493,7 @@ private:
             const auto op_loc = Advance().loc;
             if (!IsPlainTarget(*expr))
                 Fail(stmt->loc, std::string("the target of ") + TokenName(kind) +
-                     " must be a variable or a field of a variable, it cannot be a call or have one inside");
+                     " must be a variable, a field or an element, it cannot be a call or have one inside");
             auto target = CloneTarget(*expr);
             stmt->kind   = StmtKind::Assign;
             stmt->target = std::move(expr);
@@ -708,6 +792,18 @@ private:
                 SetDepth(*call);
                 expr = std::move(call);
             }
+            else if (Check(Tok::LBracket))
+            {
+                const auto loc = Advance().loc;
+                auto index = std::make_unique<Expr>();
+                index->kind = ExprKind::Index;
+                index->loc  = loc;
+                index->operands.push_back(std::move(expr));
+                index->operands.push_back(ParseExpr());
+                Expect(Tok::RBracket, "to close the index");
+                SetDepth(*index);
+                expr = std::move(index);
+            }
             else if (Check(Tok::LParen))
             {
                 const auto loc = Advance().loc;
@@ -737,6 +833,20 @@ private:
         Expect(Tok::RParen, "to close the argument list");
     }
 
+    // Can the current token begin an expression? For the values in { ... } that don't have a name.
+    bool StartsExpression() const
+    {
+        switch (Cur().kind)
+        {
+            case Tok::Int: case Tok::Unsigned: case Tok::Float: case Tok::String: case Tok::Nil: case Tok::True:
+            case Tok::False: case Tok::Identifier: case Tok::TypeName: case Tok::LParen: case Tok::LBrace:
+            case Tok::Minus: case Tok::Not: case Tok::Tilde: case Tok::Array: case Tok::Vector: case Tok::Dict:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     // { name = value, name = value } when the current token is the brace. The names are
     // the fields of an object of the host's. A comma after the last one is fine.
     void ParseObject(Expr& object)
@@ -749,8 +859,17 @@ private:
             auto field = std::make_unique<Expr>();
             field->kind = ExprKind::FieldInit;
             field->loc  = Cur().loc;
-            field->text = Expect(Tok::Identifier, "in '{ ... }' (the name of a field)").text;
-            Expect(Tok::Assign, "after the name of the field");
+            if (Check(Tok::Identifier) && Peek(1).kind == Tok::Assign)
+            {
+                // name = value
+                field->text = Advance().text;
+                Advance();
+            }
+            else if (!StartsExpression())
+            {
+                Fail(Cur(), "expected a name in '{ ... }' (the name of a field) but found " + Describe(Cur()));
+            }
+            // (otherwise it is a value without a name, for the elements of an array)
             field->operands.push_back(ParseExpr());
             SetDepth(*field);
             object.operands.push_back(std::move(field));
@@ -802,6 +921,16 @@ private:
             case Tok::LBrace:
                 ParseObject(*expr);
                 return expr;
+            case Tok::Array:
+            case Tok::Vector:
+            case Tok::Dict: {
+                // array<float, 3>{ 1.0, 2.0, 3.0 }
+                expr->type_spec = std::make_shared<TypeSpec>(ParseTypeSpec());
+                if (!Check(Tok::LBrace))
+                    Fail(Cur(), "expected '{' with the values after the type but found " + Describe(Cur()));
+                ParseObject(*expr);
+                return expr;
+            }
             case Tok::TypeName:
                 // A type name in an expression is a constructor or a
                 // conversion, for example vec2(1.0, 2.0) or float(i).

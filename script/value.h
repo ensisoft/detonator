@@ -41,7 +41,10 @@ namespace script
         Object,
         // a type that the script defines (struct). A value of it is a number of consecutive
         // registers, one for each of the slots of its fields. Which struct it is, is known to the compiler only.
-        Struct
+        Struct,
+        // array<Element, Count>. A value of it is a register with the address of the array in memory (the header
+        // and then the elements, see ArrayHeader). The element type and the count are known to the compiler only.
+        Array
     };
 
     // The name of the type in the language.
@@ -64,6 +67,7 @@ namespace script
             case Type::String:   return "string";
             case Type::Object:   return "object";
             case Type::Struct:   return "struct";
+            case Type::Array:    return "array";
         }
         return "?";
     }
@@ -102,6 +106,17 @@ namespace script
         uint32_t size;
     };
 
+    // The start of an array in memory: this header, then the elements, one after the other. A register that holds an array holds
+    // the address of the header. The size of the header keeps the elements aligned for any type.
+    struct ArrayHeader {
+        uint32_t count;
+        // the size of an element in bytes
+        uint32_t stride;
+        uint32_t reserved[2];
+    };
+    constexpr uint32_t kArrayHeaderSize = 16;
+    static_assert(sizeof(ArrayHeader) == kArrayHeaderSize);
+
     // The layout in memory of a type that is not a struct.
     inline MemoryLayout MemoryLayoutOf(Type type) noexcept
     {
@@ -122,6 +137,7 @@ namespace script
             case Type::Object:   return {static_cast<uint32_t>(sizeof(void*)), static_cast<uint32_t>(alignof(void*))};
             case Type::Void:
             case Type::Struct:
+            case Type::Array:
                 break;
         }
         return {0, 1};
