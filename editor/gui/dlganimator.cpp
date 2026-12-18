@@ -696,7 +696,7 @@ void DlgAnimator::on_btnEditAnimatorScript_clicked()
 
 void DlgAnimator::on_btnAddAnimatorScript_clicked()
 {
-    app::Script script;
+    app::LuaScript script;
     const auto& uri = app::toString("ws://lua/%1.lua", script.GetId());
     const auto& file = mWorkspace->MapFileToFilesystem(uri);
     if (app::FileExists(file))
@@ -725,7 +725,7 @@ void DlgAnimator::on_btnAddAnimatorScript_clicked()
     }
     script.SetFileURI(uri);
     script.SetName(base::FormatString("%1 / Controller", mEntity->GetName()));
-    app::ScriptResource resource(script, app::toString("%1 / Controller", mEntity->GetName()));
+    app::LuaScriptResource resource(script, app::toString("%1 / Controller", mEntity->GetName()));
     mWorkspace->SaveResource(resource);
 
     mAnimator.SetScriptId(script.GetId());
@@ -916,7 +916,7 @@ void DlgAnimator::UpdateScriptList()
         ResourceListItem pair;
         pair.name = res.GetName();
         pair.id   = res.GetId();
-        if (res.GetType() == app::Resource::Type::Script)
+        if (res.GetType() == app::Resource::Type::LuaScript)
             scripts.push_back(pair);
     }
     SetList(mUI.animatorScript, scripts);

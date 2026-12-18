@@ -434,9 +434,9 @@ R"(
     gfx::ParticleEngineClass particles;
     app::ParticleSystemResource  particle_resource(particles, "particles");
 
-    app::Script script;
+    app::LuaScript script;
     script.SetFileURI(workspace.MapFileToWorkspace(std::string("lua/game_script.lua")));
-    app::ScriptResource script_resource(script, "GameScript");
+    app::LuaScriptResource script_resource(script, "GameScript");
 
     audio::GraphClass audio_graph("music_graph");
     audio::GraphClass::Element music_src;
@@ -1452,9 +1452,9 @@ void unit_test_packing_dependent_scripts()
     workspace.GetProjectSettings().loading_font.clear();
 
     // setup the game content.
-    app::Script  script;
+    app::LuaScript  script;
     script.SetFileURI(workspace.MapFileToWorkspace("TestWorkspace/lua/my_script.lua"));
-    app::ScriptResource  resource(script, "MyScript");
+    app::LuaScriptResource  resource(script, "MyScript");
 
     workspace.SaveResource(resource);
 
@@ -1506,9 +1506,9 @@ void unit_test_packing_dependent_scripts_subfolder()
     app::Workspace workspace("TestWorkspace");
     workspace.GetProjectSettings().loading_font.clear();
 
-    app::Script script;
+    app::LuaScript script;
     script.SetFileURI(workspace.MapFileToWorkspace(std::string("lua/game_script.lua")));
-    app::ScriptResource script_resource(script, "GameScript");
+    app::LuaScriptResource script_resource(script, "GameScript");
 
     workspace.SaveResource(script_resource);
 
@@ -1539,6 +1539,75 @@ void unit_test_packing_dependent_scripts_subfolder()
 "  print('hello')\n"
 "end\n");
     TEST_REQUIRE(app::ReadTextFile("TestPackage/test/lua/test/other.lua") == "other.lua");
+
+    DeleteDir("TestPackage");
+}
+
+void unit_test_packing_dependent_c4_scripts()
+{
+    TEST_CASE(test::Type::Feature)
+
+    DeleteDir("TestWorkspace");
+    DeleteDir("TestPackage");
+
+    QDir d;
+    TEST_REQUIRE(d.mkpath("c4"));
+    TEST_REQUIRE(d.mkpath("c4/test"));
+
+    TEST_REQUIRE(app::WriteTextFile("c4/test/other.c4", "-- other\n"));
+    TEST_REQUIRE(app::WriteTextFile("c4/uri.c4", "-- uri\n"));
+    TEST_REQUIRE(app::WriteTextFile("c4/test/script.c4",
+"include('test/other')\n"
+"function Meh()\n"
+"end\n"));
+
+    MakeDir("TestWorkspace");
+    app::Workspace workspace("TestWorkspace");
+    workspace.GetProjectSettings().loading_font.clear();
+
+    const auto uri_include = workspace.MapFileToWorkspace(std::string("c4/uri.c4"));
+
+    // an include in a comment is not a dependency, the file doesn't exist.
+    TEST_REQUIRE(app::WriteTextFile("c4/game_script.c4",
+"-- include('does_not_exist')\n"
+"include('test/script')\n"
+"include(\"" + app::ToUtf8(uri_include) + "\")\n"
+"function Meh()\n"
+"end\n"));
+
+    app::C4Script script;
+    script.SetFileURI(workspace.MapFileToWorkspace(std::string("c4/game_script.c4")));
+    app::C4ScriptResource script_resource(script, "GameScript");
+    workspace.SaveResource(script_resource);
+
+    app::Workspace::ContentPackingOptions options;
+    options.directory          = "TestPackage";
+    options.package_name       = "test";
+    options.write_content_file = true;
+    options.write_config_file  = true;
+    options.combine_textures   = false;
+    options.resize_textures    = false;
+
+    std::vector<const app::Resource*> resources;
+    resources.push_back(&workspace.GetUserDefinedResource(0));
+    TEST_REQUIRE(workspace.BuildReleasePackage(resources, options));
+
+    TEST_REQUIRE(base::FileExists("TestPackage/test/c4/game_script.c4"));
+    TEST_REQUIRE(base::FileExists("TestPackage/test/c4/test/script.c4"));
+    TEST_REQUIRE(base::FileExists("TestPackage/test/c4/test/other.c4"));
+    TEST_REQUIRE(base::FileExists("TestPackage/test/c4/uri.c4"));
+
+    // relative include stays as-is, the URI include is mapped to the package.
+    TEST_REQUIRE(app::ReadTextFile("TestPackage/test/c4/game_script.c4") ==
+"-- include('does_not_exist')\n"
+"include('test/script')\n"
+"include(\"pck://c4/uri.c4\")\n"
+"function Meh()\n"
+"end\n");
+    TEST_REQUIRE(app::ReadTextFile("TestPackage/test/c4/test/script.c4") ==
+"include('test/other')\n"
+"function Meh()\n"
+"end\n");
 
     DeleteDir("TestPackage");
 }
@@ -1626,8 +1695,8 @@ void unit_test_list_deps()
     }
 
     {
-        app::Script script;
-        app::ScriptResource script_resource(script, "EntityScript");
+        app::LuaScript script;
+        app::LuaScriptResource script_resource(script, "EntityScript");
         workspace.SaveResource(script_resource);
 
         game::EntityClass entity;
@@ -1681,8 +1750,8 @@ void unit_test_list_deps()
     {
         const auto* map = workspace.FindResourceByName("map", app::Resource::Type::Tilemap);
 
-        app::Script script;
-        app::ScriptResource script_resource(script, "SceneScript");
+        app::LuaScript script;
+        app::LuaScriptResource script_resource(script, "SceneScript");
         workspace.SaveResource(script_resource);
 
         game::SceneClass scene;
@@ -1865,9 +1934,9 @@ void unit_test_export_import_basic()
         gfx::ParticleEngineClass particles;
         app::ParticleSystemResource particle_resource(particles, "particles");
 
-        app::Script script;
+        app::LuaScript script;
         script.SetFileURI(workspace.MapFileToWorkspace(std::string("TestWorkspace/lua/game_script.lua")));
-        app::ScriptResource script_resource(script, "GameScript");
+        app::LuaScriptResource script_resource(script, "GameScript");
 
         audio::GraphClass audio_graph("music_graph");
         audio::GraphClass::Element music_src;
@@ -2955,8 +3024,8 @@ void unit_test_resource_import_bug_dependent_script()
         TEST_REQUIRE(workspace.FindResourceByName("LPC/Weapon/Spear/Thrust", app::Resource::Type::Material));
         TEST_REQUIRE(workspace.FindResourceByName("LPC/Health Bar", app::Resource::Type::Material));
         TEST_REQUIRE(workspace.FindResourceByName("LPC/Character/Player", app::Resource::Type::Entity));
-        TEST_REQUIRE(workspace.FindResourceByName("LPC/Character/Player", app::Resource::Type::Script));
-        TEST_REQUIRE(workspace.FindResourceByName("LPC/Character/Animator", app::Resource::Type::Script));
+        TEST_REQUIRE(workspace.FindResourceByName("LPC/Character/Player", app::Resource::Type::LuaScript));
+        TEST_REQUIRE(workspace.FindResourceByName("LPC/Character/Animator", app::Resource::Type::LuaScript));
 
         TEST_REQUIRE(app::FileExists("TestWorkspace/LPC/lua/7lLEJ9i9vM.lua"));
         TEST_REQUIRE(app::FileExists("TestWorkspace/LPC/lua/damage.lua"));
@@ -3003,6 +3072,7 @@ int test_main(int argc, char* argv[])
     unit_test_packing_texture_name_collision_resample_bug();
     unit_test_packing_dependent_scripts();
     unit_test_packing_dependent_scripts_subfolder();
+    unit_test_packing_dependent_c4_scripts();
     unit_test_json_export_import();
     unit_test_list_deps();
     unit_test_export_import_basic();

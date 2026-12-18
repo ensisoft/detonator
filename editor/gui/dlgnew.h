@@ -78,7 +78,7 @@ namespace gui
         }
         void on_btnScript_clicked()
         {
-            mSelection = app::Resource::Type::Script;
+            mSelection = app::Resource::Type::LuaScript;
             accept();
         }
         void on_btnUI_clicked()

@@ -129,7 +129,7 @@ ScriptWidget::ScriptWidget(app::Workspace* workspace)
 
 ScriptWidget::ScriptWidget(app::Workspace* workspace, const app::Resource& resource) : ScriptWidget(workspace)
 {
-    const app::Script* script = nullptr;
+    const app::LuaScript* script = nullptr;
     resource.GetContent(&script);
 
     const std::string& uri = script->GetFileURI();
@@ -515,10 +515,10 @@ void ScriptWidget::on_actionSave_triggered()
         const auto& URI = mWorkspace->MapFileToWorkspace(mFilename);
         DEBUG("Script file URI '%1'", URI);
 
-        app::Script script;
+        app::LuaScript script;
         script.SetFileURI(app::ToUtf8(URI));
-        script.SetTypeTag(app::Script::TypeTag::ScriptData);
-        app::ScriptResource resource(script, mResourceName);
+        script.SetTypeTag(app::LuaScript::TypeTag::ScriptData);
+        app::LuaScriptResource resource(script, mResourceName);
         SetUserProperty(resource, "main_splitter", mUI.mainSplitter);
         SetUserProperty(resource, "help_splitter", mUI.helpSplitter);
         SetUserProperty(resource, "show_settings", mUI.settings->isVisible());

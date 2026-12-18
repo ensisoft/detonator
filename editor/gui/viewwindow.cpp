@@ -84,7 +84,11 @@ gui::MainWidget* CreateWidget(app::Resource::Type type, app::Workspace* workspac
             if (resource)
                 return new gui::TilemapWidget(workspace, *resource);
             return new gui::TilemapWidget(workspace);
-        case app::Resource::Type::Script:
+        case app::Resource::Type::LuaScript:
+            if (resource)
+                return new gui::ScriptWidget(workspace, *resource);
+            return new gui::ScriptWidget(workspace);
+        case app::Resource::Type::C4Script:
             if (resource)
                 return new gui::ScriptWidget(workspace, *resource);
             return new gui::ScriptWidget(workspace);
@@ -252,7 +256,8 @@ void ViewWindow::SelectResource(const QItemSelection&, const QItemSelection&)
     // we don't know how to open these.
     if (resource.GetType() == app::Resource::Type::DataFile ||
         resource.GetType() == app::Resource::Type::AudioGraph ||
-        resource.GetType() == app::Resource::Type::Script ||
+        resource.GetType() == app::Resource::Type::LuaScript ||
+        resource.GetType() == app::Resource::Type::C4Script ||
         resource.GetType() == app::Resource::Type::Scene ||
         resource.GetType() == app::Resource::Type::Tilemap)
     {

@@ -3515,7 +3515,7 @@ void EntityWidget::on_btnResetIdleTrack_clicked()
 
 void EntityWidget::on_btnAddScript_clicked()
 {
-    app::Script script;
+    app::LuaScript script;
     // use the script ID as the file name so that we can
     // avoid naming clashes and always find the correct lua
     // file even if the entity is later renamed.
@@ -3562,7 +3562,7 @@ void EntityWidget::on_btnAddScript_clicked()
     }
 
     script.SetFileURI(uri);
-    app::ScriptResource resource(script, GetValue(mUI.entityName));
+    app::LuaScriptResource resource(script, GetValue(mUI.entityName));
     mState.workspace->SaveResource(resource);
     mState.entity->SetScriptFileId(script.GetId());
 
@@ -6950,7 +6950,8 @@ void EntityWidget::RebuildCombos()
             if (polygon_class->GetMeshType() == gfx::PolygonMeshClass::MeshType::Simple2DShardEffectMesh)
                 effect_polygons.push_back(pair);
         }
-        else if (res.GetType() == app::Resource::Type::Script)
+        else if (res.GetType() == app::Resource::Type::LuaScript ||
+                 res.GetType() == app::Resource::Type::C4Script)
         {
             scripts.push_back(pair);
         }

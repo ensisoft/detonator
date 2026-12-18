@@ -2153,7 +2153,7 @@ void UIWidget::on_btnEditScript_clicked()
 }
 void UIWidget::on_btnAddScript_clicked()
 {
-    app::Script script;
+    app::LuaScript script;
     // use the script ID as the file name so that we can
     // avoid naming clashes and always find the correct lua
     // file even if the entity is later renamed.
@@ -2189,7 +2189,7 @@ void UIWidget::on_btnAddScript_clicked()
     }
 
     script.SetFileURI(uri);
-    app::ScriptResource resource(script, name);
+    app::LuaScriptResource resource(script, name);
     mState.workspace->SaveResource(resource);
     mState.window->SetScriptFile(script.GetId());
 

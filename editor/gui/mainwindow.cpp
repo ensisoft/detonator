@@ -142,7 +142,11 @@ gui::MainWidget* CreateWidget(app::Resource::Type type, app::Workspace* workspac
             if (resource)
                 return new gui::TilemapWidget(workspace, *resource);
             return new gui::TilemapWidget(workspace);
-        case app::Resource::Type::Script:
+        case app::Resource::Type::LuaScript:
+            if (resource)
+                return new gui::ScriptWidget(workspace, *resource);
+            return new gui::ScriptWidget(workspace);
+        case app::Resource::Type::C4Script:
             if (resource)
                 return new gui::ScriptWidget(workspace, *resource);
             return new gui::ScriptWidget(workspace);
@@ -1437,12 +1441,12 @@ void MainWindow::on_actionNewScene_triggered()
 
 void MainWindow::on_actionNewScript_triggered()
 {
-    OpenNewWidget(MakeWidget(app::Resource::Type::Script));
+    OpenNewWidget(MakeWidget(app::Resource::Type::LuaScript));
 }
 
 void MainWindow::on_actionNewBlankScript_triggered()
 {
-    OpenNewWidget(MakeWidget(app::Resource::Type::Script));
+    OpenNewWidget(MakeWidget(app::Resource::Type::LuaScript));
 }
 void MainWindow::on_actionNewEntityScript_triggered()
 {
@@ -1463,7 +1467,7 @@ void MainWindow::on_actionNewAnimatorScript_triggered()
     if (!mWorkspace)
         return;
 
-    app::Script script;
+    app::LuaScript script;
     // use the script ID as the file name so that we can
     // avoid naming clashes and always find the correct lua
     // file even if the entity is later renamed.
@@ -1497,7 +1501,7 @@ void MainWindow::on_actionNewAnimatorScript_triggered()
     }
 
     script.SetFileURI(uri);
-    app::ScriptResource resource(script, "Entity/EntityStateController Script");
+    app::LuaScriptResource resource(script, "Entity/EntityStateController Script");
     mWorkspace->SaveResource(resource);
     auto widget = new ScriptWidget(mWorkspace.get(), resource);
 
@@ -1776,9 +1780,9 @@ void MainWindow::on_actionEditResourceExternally_triggered()
 
             OpenExternalSourceFile(file);
         }
-        else if (resource.IsScript())
+        else if (resource.IsLuaScript())
         {
-            const app::Script* script = nullptr;
+            const app::LuaScript* script = nullptr;
             resource.GetContent(&script);
             const auto& file = mWorkspace->MapFileToFilesystem(script->GetFileURI());
 
@@ -2617,7 +2621,7 @@ void MainWindow::on_btnScene_clicked()
 }
 void MainWindow::on_btnScript_clicked()
 {
-    OpenNewWidget(MakeWidget(app::Resource::Type::Script));
+    OpenNewWidget(MakeWidget(app::Resource::Type::LuaScript));
 }
 void MainWindow::on_btnUI_clicked()
 {
@@ -3026,6 +3030,11 @@ bool MainWindow::OpenResource(const QString& id)
         if (resource->IsPrimitive())
         {
             WARN("Resource is primitive and cannot be edited. [id='%1']", id);
+            return false;
+        }
+        if (resource->IsC4Script())
+        {
+            WARN("C4 script editing is not supported yet. [id='%1']", id);
             return false;
         }
 
@@ -4138,7 +4147,7 @@ void MainWindow::GenerateNewScript(const QString& script_name, const QString& ar
     if (!mWorkspace)
         return;
 
-    app::Script script;
+    app::LuaScript script;
     // use the script ID as the file name so that we can
     // avoid naming clashes and always find the correct lua
     // file even if the entity is later renamed.
@@ -4172,7 +4181,7 @@ void MainWindow::GenerateNewScript(const QString& script_name, const QString& ar
     }
 
     script.SetFileURI(uri);
-    app::ScriptResource resource(script, script_name);
+    app::LuaScriptResource resource(script, script_name);
     mWorkspace->SaveResource(resource);
 
     auto widget = new ScriptWidget(mWorkspace.get(), resource);

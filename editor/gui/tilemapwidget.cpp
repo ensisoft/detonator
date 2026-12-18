@@ -2262,7 +2262,7 @@ void TilemapWidget::on_chkUpdateMapScript_stateChanged(int)
 
 void TilemapWidget::on_actionNewMapScript_triggered()
 {
-    app::Script script;
+    app::LuaScript script;
     // use the script ID as the file name so that we can
     // avoid naming clashes and always find the correct lua
     // file even if the tilemap is later renamed.
@@ -2308,7 +2308,7 @@ void TilemapWidget::on_actionNewMapScript_triggered()
 
     script.SetFileURI(uri);
     script.SetName(GetValue(mUI.mapName));
-    app::ScriptResource resource(script, GetValue(mUI.mapName));
+    app::LuaScriptResource resource(script, GetValue(mUI.mapName));
     mState.workspace->SaveResource(resource);
     mState.klass->SetScriptFile(script.GetId());
 

@@ -277,10 +277,10 @@ namespace {
 
     // pack script with dependencies by recursively reading
     // the script files and looking for other scripts via require
-    bool PackScriptRecursive(const app::AnyString& uri,
-                             const app::AnyString& dir,
-                             const app::AnyString& anchor,
-                             app::ResourcePacker& packer)
+    bool PackLuaScriptRecursive(const app::AnyString& uri,
+                                const app::AnyString& dir,
+                                const app::AnyString& anchor,
+                                app::ResourcePacker& packer)
     {
         // Read the contents of the Lua script file and look for dependent scripts
         // somehow we need to resolve those dependent scripts in order to package
@@ -333,7 +333,7 @@ namespace {
                 // and we should just explore the requires first and then
                 // visit the files instead of keeping all the current state
                 // and then recursing.?
-                ok &= PackScriptRecursive(module, "lua/",  ScriptAnchor(module), packer);
+                ok &= PackLuaScriptRecursive(module, "lua/",  ScriptAnchor(module), packer);
                 line.replace(module, packer.MapUri(module));
             }
             else
@@ -359,7 +359,7 @@ namespace {
                 module = anchor + "/" + module;
 
                 DEBUG("Dependent script generated path is '%1'", module);
-                ok &= PackScriptRecursive(module, path, anchor, packer);
+                ok &= PackLuaScriptRecursive(module, path, anchor, packer);
 
                 // do not change the outgoing line here, so it remains the
                 // same, for example require('foo/foo.lua')
@@ -371,6 +371,109 @@ namespace {
         ok &= packer.WriteFile(uri, dir, dst_buffer.constData(), dst_buffer.length());
         if (!ok) {
             ERROR("Error while packing script. [uri='%1']", uri);
+        }
+        return ok;
+    }
+
+    // Pack a C4 script with its dependencies by reading the script source and
+    // looking for the top level include('...') statements. Dependencies that use
+    // a URI (ws://, app://, ...) are packed and the path in the outgoing source is
+    // rewritten to the packed URI. Relative paths are resolved the same way as the
+    // runtime does it, i.e. relative to the script root, so they're packed under
+    // c4/ with the relative path kept as-is.
+    // Note that import('Class') is not handled here since it refers to an entity
+    // class by name and the script of that class is packed as part of the class.
+    // The stack contains the URIs currently being packed and is used to detect
+    // include cycles (which the C4 compiler will reject at runtime) so that we
+    // don't recurse forever.
+    bool PackC4ScriptRecursive(const app::AnyString& uri,
+                               const app::AnyString& dir,
+                               const app::AnyString& anchor,
+                               app::ResourcePacker& packer,
+                               QStringList& stack)
+    {
+        const QString uri_str = uri.GetWide();
+        if (stack.contains(uri_str))
+        {
+            ERROR("Cyclic C4 script include. [uri='%1']", uri);
+            return false;
+        }
+
+        QByteArray src_buffer;
+        if (!packer.ReadFile(uri, &src_buffer))
+        {
+            ERROR("Failed to read C4 script file. [uri='%1']", uri);
+            return false;
+        }
+        stack.push_back(uri_str);
+
+        QByteArray dst_buffer;
+        QTextStream dst_stream(&dst_buffer);
+        dst_stream.setCodec("UTF-8");
+        LuaBuffer src_stream(src_buffer); // just splits into lines
+
+        // \s* matches any amount of whitespace, the path is a quoted string
+        // and the quote must match (backreference \2).
+        QRegularExpression include;
+        include.setPattern(R"(^\s*include\s*\(\s*(['"])([^'"\r\n]*)\1\s*\))");
+        ASSERT(include.isValid());
+
+        bool ok = true;
+
+        for (size_t i=0; i<src_stream.LineCount(); ++i)
+        {
+            QString line = src_stream.GetLine(i);
+            const auto& match = include.match(line);
+            if (!match.hasMatch())
+            {
+                dst_stream << line;
+                continue;
+            }
+
+            QString module = match.captured(2);
+            if (module.startsWith("zip://") ||
+                module.startsWith("app://") ||
+                module.startsWith("fs://")  ||
+                module.startsWith("ws://"))
+            {
+                DEBUG("Found dependent C4 script. '%1' depends on '%2'.", uri, module);
+                // the runtime adds the extension when it's missing.
+                const bool has_ext = module.endsWith(".c4");
+                const QString file = has_ext ? module : module + ".c4";
+
+                ok &= PackC4ScriptRecursive(file, "c4/", ScriptAnchor(file), packer, stack);
+
+                const QString mapped = packer.MapUri(file).GetWide();
+                if (!mapped.isEmpty())
+                    line.replace(match.capturedStart(2), match.capturedLength(2), mapped);
+            }
+            else
+            {
+                // relative path, for example c4/game.c4 does include('foo/foo')
+                // and then c4/foo/foo.c4 is the dependency. The outgoing source
+                // is not changed since the same relative path works in the package.
+                QStringList paths = module.split("/");
+                paths.push_front("c4");
+                paths.pop_back();
+                const QString path = paths.join("/");
+
+                DEBUG("Found dependent C4 script. '%1' depends on '%2'.", uri, module);
+                if (!module.endsWith(".c4"))
+                    module.append(".c4");
+
+                module = anchor.GetWide() + "/" + module;
+
+                DEBUG("Dependent C4 script generated path is '%1'", module);
+                ok &= PackC4ScriptRecursive(module, path, anchor, packer, stack);
+            }
+            dst_stream << line;
+        }
+        dst_stream.flush();
+        stack.pop_back();
+
+        ok &= packer.WriteFile(uri, dir, dst_buffer.constData(), dst_buffer.length());
+        if (!ok) {
+            ERROR("Error while packing C4 script. [uri='%1']", uri);
         }
         return ok;
     }
@@ -654,13 +757,27 @@ QStringList ListResourceDependencies(const uik::Window& window, const QVariantMa
     return ret;
 }
 
-bool PackResource(app::Script& script, ResourcePacker& packer)
+bool PackResource(app::C4Script& script, ResourcePacker& packer)
 {
     const auto& uri = script.GetFileURI();
 
     bool ok = true;
 
-    ok &= PackScriptRecursive(uri, "lua/", ScriptAnchor(uri), packer);
+    QStringList stack;
+    ok &= PackC4ScriptRecursive(uri, "c4/", ScriptAnchor(uri), packer, stack);
+
+    script.SetFileURI(packer.MapUri(uri));
+
+    return ok;
+}
+
+bool PackResource(app::LuaScript& script, ResourcePacker& packer)
+{
+    const auto& uri = script.GetFileURI();
+
+    bool ok = true;
+
+    ok &= PackLuaScriptRecursive(uri, "lua/", ScriptAnchor(uri), packer);
 
     script.SetFileURI(packer.MapUri(uri));
 

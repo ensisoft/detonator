@@ -98,8 +98,9 @@ namespace app
         };
     } // detail
 
-    using Script    = detail::FileResource<0>;
+    using LuaScript = detail::FileResource<0>;
     using DataFile  = detail::FileResource<1>;
     using CppSource = detail::FileResource<2>;
+    using C4Script  = detail::FileResource<3>;
 
 } // namespace

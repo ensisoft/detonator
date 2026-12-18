@@ -91,7 +91,8 @@ bool ZipArchive::Open(const AnyString& zip_file)
     LoadResources<game::EntityClass>("entities", content, mResources);
     LoadResources<game::SceneClass>("scenes", content, mResources);
     LoadResources<game::TilemapClass>("tilemaps", content, mResources);
-    LoadResources<Script>("scripts", content, mResources);
+    LoadResources<LuaScript>("scripts", content, mResources);
+    LoadResources<C4Script>("scripts_c4", content, mResources);
     LoadResources<DataFile>("data_files", content, mResources);
     LoadResources<audio::GraphClass>("audio_graphs", content, mResources);
     LoadResources<uik::Window>("uis", content, mResources);

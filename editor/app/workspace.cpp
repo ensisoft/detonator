@@ -979,13 +979,20 @@ engine::EngineDataHandle Workspace::LoadEngineDataId(const std::string& id) cons
             resource->GetContent(&data);
             uri = data->GetFileURI();
         }
-        else if (resource->IsScript())
+        else if (resource->IsLuaScript())
         {
-            const Script* script = nullptr;
+            const LuaScript* script = nullptr;
+            resource->GetContent(&script);
+            uri = script->GetFileURI();
+        }
+        else if (resource->IsC4Script())
+        {
+            const C4Script* script = nullptr;
             resource->GetContent(&script);
             uri = script->GetFileURI();
         }
         else BUG("Unknown ID in engine data loading.");
+
         const auto& file = MapFileToFilesystem(uri);
         DEBUG("URI '%1' => '%2'", uri, file);
         return EngineBuffer::LoadFromFile(file, resource->GetName());
@@ -1251,7 +1258,8 @@ bool Workspace::LoadContent(const QString& filename, ResourceMigrationLog* log, 
             LoadResources<game::EntityClass>("entities", root, mResources, log, observer);
             LoadResources<game::SceneClass>("scenes", root, mResources, log, observer);
             LoadResources<game::TilemapClass>("tilemaps", root, mResources, log, observer);
-            LoadResources<Script>("scripts", root, mResources, log, observer);
+            LoadResources<LuaScript>("scripts", root, mResources, log, observer);
+            LoadResources<C4Script>("scripts_c4", root, mResources, log, observer);
             LoadResources<DataFile>("data_files", root, mResources, log, observer);
             LoadResources<audio::GraphClass>("audio_graphs", root, mResources, log, observer);
             LoadResources<uik::Window>("uis", root, mResources, log, observer);
@@ -1280,7 +1288,8 @@ bool Workspace::LoadContent(const QString& filename, ResourceMigrationLog* log, 
         LoadResources<game::EntityClass>("entities", root, mResources, log, nullptr);
         LoadResources<game::SceneClass>("scenes", root, mResources, log, nullptr);
         LoadResources<game::TilemapClass>("tilemaps", root, mResources, log, nullptr);
-        LoadResources<Script>("scripts", root, mResources, log, nullptr);
+        LoadResources<LuaScript>("scripts", root, mResources, log, nullptr);
+        LoadResources<C4Script>("scripts_c4", root, mResources, log, nullptr);
         LoadResources<DataFile>("data_files", root, mResources, log, nullptr);
         LoadResources<audio::GraphClass>("audio_graphs", root, mResources, log, nullptr);
         LoadResources<uik::Window>("uis", root, mResources, log, nullptr);
@@ -1577,7 +1586,10 @@ Workspace::ResourceList Workspace::ListUserDefinedMaps() const
 
 Workspace::ResourceList Workspace::ListUserDefinedScripts() const
 {
-    return ListResources(Resource::Type::Script, false, true);
+    ResourceList list;
+    base::AppendVector(list,ListResources(Resource::Type::LuaScript, false, true));
+    base::AppendVector(list,ListResources(Resource::Type::C4Script, false, true));
+    return list;
 }
 
 Workspace::ResourceList Workspace::ListUserDefinedMaterials() const
@@ -2188,11 +2200,21 @@ void Workspace::DeleteResources(const ModelIndexList& list, std::vector<QString>
     for (const auto& carcass : graveyard)
     {
         QString dead_file;
-        if (carcass->IsScript())
+        if (carcass->IsLuaScript())
         {
             // for scripts when the script resource is deleted we're actually
             // going to delete the underlying filesystem file as well.
-            Script* script = nullptr;
+            LuaScript* script = nullptr;
+            carcass->GetContent(&script);
+            if (dead_files)
+                dead_files->push_back(MapFileToFilesystem(script->GetFileURI()));
+            else dead_file = MapFileToFilesystem(script->GetFileURI());
+        }
+        else if (carcass->IsC4Script())
+        {
+            // for scripts when the script resource is deleted we're actually
+            // going to delete the underlying filesystem file as well.
+            C4Script* script = nullptr;
             carcass->GetContent(&script);
             if (dead_files)
                 dead_files->push_back(MapFileToFilesystem(script->GetFileURI()));
@@ -2430,7 +2452,8 @@ bool Workspace::ImportResourcesFromJson(const QString& filename, std::vector<std
     success = success && LoadResources<game::EntityClass>("entities", root, resources);
     success = success && LoadResources<game::SceneClass>("scenes", root, resources);
     success = success && LoadResources<game::TilemapClass>("tilemaps", root, resources);
-    success = success && LoadResources<Script>("scripts", root, resources);
+    success = success && LoadResources<LuaScript>("scripts", root, resources);
+    success = success && LoadResources<C4Script>("scripts_c4", root, resources);
     success = success && LoadResources<DataFile>("data_files", root, resources);
     success = success && LoadResources<audio::GraphClass>("audio_graphs", root, resources);
     success = success && LoadResources<uik::Window>("uis", root, resources);
@@ -2486,12 +2509,21 @@ void Workspace::ImportFilesAsResource(const QStringList& files)
         const auto& uri = MapFileToWorkspace(file);
         if (suffix == "LUA")
         {
-            Script script;
+            LuaScript script;
             script.SetFileURI(ToUtf8(uri));
-            script.SetTypeTag(Script::TypeTag::ScriptData);
-            ScriptResource res(script, name);
+            script.SetTypeTag(LuaScript::TypeTag::ScriptData);
+            LuaScriptResource res(script, name);
             SaveResource(res);
-            INFO("Imported new script file '%1' based on file '%2'", name, info.filePath());
+            INFO("Imported new Lua script file '%1' based on file '%2'", name, info.filePath());
+        }
+        else if (suffix == "C4")
+        {
+            C4Script script;
+            script.SetFileURI(ToUtf8(uri));
+            script.SetTypeTag(C4Script::TypeTag::ScriptData);
+            C4ScriptResource res(script, name);
+            SaveResource(res);
+            INFO("Imported new C4 script file '%1' based on file '%2'", name, info.filePath());
         }
         else if (suffix == "JPEG" || suffix == "JPG" || suffix == "PNG" || suffix == "TGA" || suffix == "BMP")
         {

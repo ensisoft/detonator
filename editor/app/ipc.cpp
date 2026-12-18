@@ -390,8 +390,10 @@ void IPCClient::ReadMessage()
             resource = CreateResource<gfx::PolygonMeshClass>("shapes", json, name);
         else if (type == Resource::Type::ParticleSystem)
             resource = CreateResource<gfx::ParticleEngineClass>("particles", json, name);
-        else if (type == Resource::Type::Script)
-            resource = CreateResource<Script>("scripts", json, name);
+        else if (type == Resource::Type::LuaScript)
+            resource = CreateResource<LuaScript>("scripts", json, name);
+        else if (type == Resource::Type::C4Script)
+            resource = CreateResource<C4Script>("scripts_c4", json, name);
         else if (type == Resource::Type::AudioGraph)
             resource = CreateResource<audio::GraphClass>("audio_graphs", json, name);
         else if (type == Resource::Type::DataFile)

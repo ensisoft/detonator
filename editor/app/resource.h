@@ -86,7 +86,8 @@ namespace app
             // It's a scene description
             Scene,
             // it's a script file.
-            Script,
+            LuaScript,
+            C4Script,
             // it's an audio graph with a network of audio elements
             AudioGraph,
             // it's an arbitrary application/game data file
@@ -184,7 +185,19 @@ namespace app
         inline bool IsScene() const
         { return GetType() == Type::Scene; }
         inline bool IsScript() const
-        { return GetType() == Type::Script; }
+        {
+            const auto type = GetType();
+            return type == Type::LuaScript || type == Type::C4Script;
+        }
+        inline bool IsLuaScript() const
+        {
+            return GetType() == Type::LuaScript;
+        }
+        inline bool IsC4Script() const
+        {
+            return GetType() == Type::C4Script;
+        }
+
         inline bool IsAudioGraph() const
         { return GetType() == Type::AudioGraph; }
         inline bool IsDataFile() const
@@ -337,8 +350,10 @@ namespace app
                     return QIcon("icons:entity.png");
                 case Resource::Type::Scene:
                     return QIcon("icons:scene.png");
-                case Resource::Type::Script:
+                case Resource::Type::LuaScript:
                     return QIcon("icons:script.png");
+                case Resource::Type::C4Script:
+                    return QIcon("icons:script_c4.png");
                 case Resource::Type::AudioGraph:
                     return QIcon("icons:audio.png");
                 case Resource::Type::DataFile:
@@ -355,7 +370,7 @@ namespace app
         }
         static QString GetTypeName(Resource::Type type)
         {
-            if (type == Resource::Type::Script)
+            if (type == Resource::Type::LuaScript)
                 return "Lua Script";
             else if (type == Resource::Type::CppSource)
                 return "C++ Source";
@@ -365,6 +380,8 @@ namespace app
                 return "User Interface";
             else if (type == Resource::Type::ParticleSystem)
                 return "Particles";
+            else if (type == Resource::Type::C4Script)
+                return "C4 Script";
             return toString(type);
         }
     protected:
@@ -415,8 +432,12 @@ namespace app
             static constexpr auto Type = app::Resource::Type::Drawable;
         };
         template<>
-        struct ResourceTypeTraits<Script> {
-            static constexpr auto Type = app::Resource::Type::Script;
+        struct ResourceTypeTraits<LuaScript> {
+            static constexpr auto Type = app::Resource::Type::LuaScript;
+        };
+        template<>
+        struct ResourceTypeTraits<C4Script> {
+            static constexpr auto Type = app::Resource::Type::C4Script;
         };
         template<>
         struct ResourceTypeTraits<audio::GraphClass> {
@@ -468,7 +489,8 @@ namespace app
         bool PackResource(const ResourceType&, const ResourcePacker&)
         { return true; }
 
-        bool PackResource(app::Script& script, ResourcePacker& packer);
+        bool PackResource(app::C4Script& script, ResourcePacker& packer);
+        bool PackResource(app::LuaScript& script, ResourcePacker& packer);
         bool PackResource(app::DataFile& data, ResourcePacker& packer);
         bool PackResource(audio::GraphClass& audio, ResourcePacker& packer);
         bool PackResource(game::EntityClass& entity, ResourcePacker& packer);
@@ -616,8 +638,10 @@ namespace app
             }
             else if (TypeValue == Resource::Type::Scene)
                 data.AppendChunk("scenes", std::move(chunk));
-            else if (TypeValue == Resource::Type::Script)
+            else if (TypeValue == Resource::Type::LuaScript)
                 data.AppendChunk("scripts", std::move(chunk));
+            else if (TypeValue == Resource::Type::C4Script)
+                data.AppendChunk("scripts_c4", std::move(chunk));
             else if (TypeValue == Resource::Type::AudioGraph)
                 data.AppendChunk("audio_graphs", std::move(chunk));
             else if (TypeValue == Resource::Type::DataFile)
@@ -798,7 +822,8 @@ namespace app
     using TilemapResource        = GameResource<game::TilemapClass>;
     using AudioResource          = GameResource<audio::GraphClass>;
     using UIResource             = GameResource<uik::Window>;
-    using ScriptResource         = GameResource<Script>;
+    using LuaScriptResource      = GameResource<LuaScript>;
+    using C4ScriptResource       = GameResource<C4Script>;
     using DataResource           = GameResource<DataFile>;
     using CppSourceResource      = GameResource<CppSource>;
 
