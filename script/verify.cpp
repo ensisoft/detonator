@@ -19,6 +19,7 @@
 #include <cstdarg>
 #include <cstdio>
 
+#include "script/intrinsic.h"
 #include "script/native.h"
 #include "script/opcode.h"
 #include "script/verify.h"
@@ -44,24 +45,39 @@ public:
             if (mProgram.functions[mProgram.init_function].num_params != 0)
                 return Fail("the initializer function must not have parameters");
         }
+        for (const auto& layout : mProgram.string_layouts)
+        {
+            for (const auto offset : layout)
+            {
+                if (offset % alignof(StringRef) != 0)
+                    return Fail("a string in the elements of a container is not aligned");
+            }
+        }
         for (const auto& array : mProgram.global_arrays)
         {
+            if (!VerifyLayout(array.layout, array.stride))
+                return false;
             const uint64_t end = static_cast<uint64_t>(array.offset) + kArrayHeaderSize + static_cast<uint64_t>(array.count) * array.stride;
             if (array.offset % 16 != 0 || end > mProgram.global_bytes)
                 return Fail("an array of the script variables is outside of their storage");
         }
         for (const auto& vec : mProgram.global_vectors)
         {
+            if (!VerifyLayout(vec.layout, vec.stride))
+                return false;
             const uint64_t end = static_cast<uint64_t>(vec.offset) + kVectorHeaderSize;
             if (vec.offset % 16 != 0 || end > mProgram.global_bytes)
                 return Fail("a vector of the script variables is outside of their storage");
         }
         for (const auto& dict : mProgram.global_dicts)
         {
+            if (!VerifyLayout(dict.layout, dict.stride))
+                return false;
             const uint64_t end = static_cast<uint64_t>(dict.offset) + kDictHeaderSize;
             if (dict.offset % 16 != 0 || end > mProgram.global_bytes)
                 return Fail("a dict of the script variables is outside of their storage");
-            if (dict.stride == 0 || dict.stride > kDictMaxStride || dict.value_offset >= dict.stride || dict.key_kind > kDictKeyUnsigned)
+            if (dict.stride == 0 || dict.stride > kDictMaxStride || dict.value_offset >= dict.stride || dict.key_kind > kDictKeyString ||
+                dict.value_offset < (dict.key_kind == kDictKeyString ? sizeof(StringRef) : sizeof(uint32_t)))
                 return Fail("a dict of the script variables has an entry that is not valid");
         }
         for (mFunc=0; mFunc<mProgram.functions.size(); ++mFunc)
@@ -108,7 +124,8 @@ private:
             {
                 const uint32_t stride = instr.b & kDictMaxStride;
                 const uint32_t kind   = instr.b >> kDictStrideBits;
-                if (stride == 0 || instr.c >= stride || kind > kDictKeyUnsigned)
+                const uint32_t key_size = kind == kDictKeyString ? sizeof(StringRef) : sizeof(uint32_t);
+                if (stride == 0 || instr.c < key_size || instr.c >= stride || kind > kDictKeyString)
                     return Fail("the entry of the dict is not valid");
             }
         }
@@ -193,6 +210,21 @@ private:
         return true;
     }
 
+    // The strings that a container has must be inside its elements.
+    bool VerifyLayout(uint32_t layout, uint32_t stride)
+    {
+        if (layout == 0)
+            return true;
+        if (layout > mProgram.string_layouts.size())
+            return Fail("a container of the script variables has a layout of strings that does not exist");
+        for (const auto offset : mProgram.string_layouts[layout - 1])
+        {
+            if (static_cast<uint64_t>(offset) + sizeof(StringRef) > stride)
+                return Fail("a string of the elements of a container is outside of the element");
+        }
+        return true;
+    }
+
     // The address of an array in the storage of the script variables must be the one of an array that the program has.
     bool VerifyGlobalArray(int32_t offset)
     {
@@ -240,6 +272,15 @@ private:
                 return Fail("imported call argument window r%u is out of range", instr.a);
             if (instr.a + external.signature.params.size() > fn.num_regs)
                 return Fail("imported call arguments starting at r%u are out of range", instr.a);
+        }
+        else if (instr.GetOp() == Op::CALL_INTRINSIC)
+        {
+            if (instr.b >= static_cast<unsigned>(Intrinsic::Count))
+                return Fail("the intrinsic %u does not exist", static_cast<unsigned>(instr.b));
+            if (instr.a >= fn.num_regs)
+                return Fail("intrinsic result r%u is out of range", instr.a);
+            if (instr.c + kIntrinsics[instr.b].args > fn.num_regs)
+                return Fail("intrinsic arguments starting at r%u are out of range", instr.c);
         }
         else if (instr.GetOp() == Op::CALL_NATIVE)
         {

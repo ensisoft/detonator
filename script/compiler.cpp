@@ -29,6 +29,7 @@
 #include "base/assert.h"
 #include "script/assembler.h"
 #include "script/compiler.h"
+#include "script/intrinsic.h"
 #include "script/native.h"
 #include "script/parser.h"
 #include "script/verify.h"
@@ -478,13 +479,8 @@ private:
         {
             case Type::Bool: case Type::Int: case Type::Unsigned: case Type::Float: case Type::Double:
             case Type::Vec2: case Type::Vec3: case Type::Vec4: case Type::Mat2: case Type::Mat3: case Type::Mat4:
+            case Type::String: case Type::Struct:
                 break;
-            case Type::Struct:
-                if (ContainsString(element))
-                    Fail(spec.element->loc, noun + " of " + Describe(element) + " is not supported yet, the struct has a string");
-                break;
-            case Type::String:
-                Fail(spec.element->loc, noun + " of strings is not supported yet");
             case Type::Array:
                 Fail(spec.element->loc, noun + " of arrays is not supported yet");
             case Type::Vector:
@@ -990,6 +986,7 @@ private:
                     case Type::Vec2:     std::memcpy(at, slot.v, 8);  break;
                     case Type::Vec3:     std::memcpy(at, slot.v, 12); break;
                     case Type::Vec4:     std::memcpy(at, slot.v, 16); break;
+                    case Type::String:   std::memcpy(at, &slot.s, sizeof(StringRef)); break;
                     default: break;
                 }
             }
@@ -1014,12 +1011,89 @@ private:
         return index;
     }
 
+    // An argument of an intrinsic: a register or a number.
+    struct IArg {
+        bool imm = false;
+        int32_t value = 0;
+        static IArg R(uint16_t reg) { return IArg{false, reg}; }
+        static IArg I(int32_t number) { return IArg{true, number}; }
+    };
+
+    // Call an intrinsic (see intrinsic.h). The arguments are put in registers that are not in use, one after the
+    // other, and the result is in the register dest (-1: the intrinsic has no result). The registers that are
+    // in use are not changed.
+    void EmitIntrinsic(Intrinsic id, int dest, std::initializer_list<IArg> args)
+    {
+        unsigned top = mNextReg;
+        for (const auto& arg : args)
+        {
+            if (!arg.imm)
+                top = std::max<unsigned>(top, static_cast<unsigned>(arg.value) + 1u);
+        }
+        if (dest >= 0)
+            top = std::max<unsigned>(top, static_cast<unsigned>(dest) + 1u);
+        const auto window = static_cast<uint16_t>(top);
+        NoteReg(window + kMaxIntrinsicArgs + 1u);
+        unsigned i = 0;
+        for (const auto& arg : args)
+        {
+            const auto reg = static_cast<uint16_t>(window + i++);
+            if (arg.imm)
+                mAsm.EmitImm(Op::LOADI, reg, arg.value);
+            else mAsm.Emit(Op::MOV, reg, static_cast<uint16_t>(arg.value));
+        }
+        mAsm.Emit(Op::CALL_INTRINSIC, dest >= 0 ? static_cast<unsigned>(dest) : window, static_cast<unsigned>(id), window);
+    }
+
     // The elements start with the defaults of the struct, when they have any (the rest is zero).
     void EmitFillArray(uint16_t array, const ArrayInfo& info)
     {
         if (!HasDefaults(info.element))
             return;
-        mAsm.Emit(Op::ARR_FILL, array, DefaultBlob(*static_cast<const StructInfo*>(info.element.cls)));
+        EmitIntrinsic(Intrinsic::ArrayFill, -1, {IArg::R(array), IArg::I(DefaultBlob(*static_cast<const StructInfo*>(info.element.cls)))});
+    }
+
+    // Where the strings are in a value of the type in memory (the offsets from its start).
+    void CollectStrings(const TypeRef& type, unsigned base, std::vector<uint32_t>& offsets) const
+    {
+        if (type.type == Type::String)
+            offsets.push_back(base);
+        else if (type.type == Type::Struct)
+        {
+            for (const auto& field : static_cast<const StructInfo*>(type.cls)->fields)
+                CollectStrings(field.type, base + field.offset, offsets);
+        }
+    }
+
+    // The number of the layout of the strings in the elements of a container (0: there are none).
+    uint32_t StringLayout(const TypeRef& container)
+    {
+        std::vector<uint32_t> offsets;
+        if (container.type == Type::Dict)
+        {
+            const auto& info = *static_cast<const DictInfo*>(container.cls);
+            CollectStrings(info.key, 0, offsets);
+            CollectStrings(info.value, info.value_offset, offsets);
+        }
+        else CollectStrings(ElementOf(container), 0, offsets);
+        if (offsets.empty())
+            return 0;
+        for (size_t i=0; i<mProgram.string_layouts.size(); ++i)
+        {
+            if (mProgram.string_layouts[i] == offsets)
+                return static_cast<uint32_t>(i + 1);
+        }
+        mProgram.string_layouts.push_back(std::move(offsets));
+        return static_cast<uint32_t>(mProgram.string_layouts.size());
+    }
+
+    // The container that was just made has strings in its elements: it has to know where.
+    void EmitSetStrings(uint16_t reg, const TypeRef& container)
+    {
+        const auto layout = StringLayout(container);
+        if (layout)
+            EmitIntrinsic(container.type == Type::Array ? Intrinsic::ArraySetStrings : Intrinsic::VectorSetStrings,
+                          -1, {IArg::R(reg), IArg::I(static_cast<int32_t>(layout))});
     }
 
     // A new array, in memory of the call, in the register.
@@ -1027,6 +1101,7 @@ private:
     {
         NoteReg(reg + 1u);
         mAsm.Emit(Op::ARR_NEW, reg, info.count, info.stride);
+        EmitSetStrings(reg, TypeRef{Type::Array, &info});
         if (defaults)
             EmitFillArray(reg, info);
     }
@@ -1044,9 +1119,9 @@ private:
         {
             const auto& info = *static_cast<const DictInfo*>(type.cls);
             mAsm.Emit(Op::DICT_NEW, reg, info.stride | (info.key_kind << kDictStrideBits), info.value_offset);
-            return;
         }
-        mAsm.Emit(Op::VEC_NEW, reg, static_cast<const VectorInfo*>(type.cls)->stride, 0);
+        else mAsm.Emit(Op::VEC_NEW, reg, static_cast<const VectorInfo*>(type.cls)->stride, 0);
+        EmitSetStrings(reg, type);
     }
 
     // The value of a type from the memory form, the address is in a register.
@@ -1062,6 +1137,7 @@ private:
             case Type::Unsigned:
             case Type::Float:    mAsm.Emit(Op::LD32, dest, addr, offset); return;
             case Type::Double:   mAsm.Emit(Op::LD64, dest, addr, offset); return;
+            case Type::String:   mAsm.Emit(Op::LD_S, dest, addr, offset); return;
             case Type::Vec2:     mAsm.Emit(Op::LDV2, dest, addr, offset); return;
             case Type::Vec3:     mAsm.Emit(Op::LDV3, dest, addr, offset); return;
             case Type::Vec4:     mAsm.Emit(Op::LDV4, dest, addr, offset); return;
@@ -1078,7 +1154,14 @@ private:
         BUG("A value of this type is not in an array.");
     }
 
-    void EmitStoreMem(const TypeRef& type, uint16_t addr, unsigned offset, uint16_t src)
+    // The container that an element is in. A string that is stored in the element belongs to the container: it
+    // keeps a copy of it when it is a script variable.
+    struct Owner {
+        int reg = -1;
+        bool array = false;
+    };
+
+    void EmitStoreMem(const TypeRef& type, uint16_t addr, unsigned offset, uint16_t src, const Owner& owner)
     {
         if (offset > 0xffff)
             Fail(mLoc, "the array element is too large");
@@ -1095,9 +1178,14 @@ private:
             case Type::Mat2:     mAsm.Emit(Op::STM2, addr, src, offset); return;
             case Type::Mat3:     mAsm.Emit(Op::STM3, addr, src, offset); return;
             case Type::Mat4:     mAsm.Emit(Op::STM4, addr, src, offset); return;
+            case Type::String:
+                ASSERT(owner.reg >= 0);
+                EmitIntrinsic(owner.array ? Intrinsic::ArrayStoreString : Intrinsic::VectorStoreString, -1,
+                              {IArg::R(addr), IArg::R(static_cast<uint16_t>(owner.reg)), IArg::I(static_cast<int32_t>(offset)), IArg::R(src)});
+                return;
             case Type::Struct:
                 for (const auto& field : static_cast<const StructInfo*>(type.cls)->fields)
-                    EmitStoreMem(field.type, addr, offset + field.offset, static_cast<uint16_t>(src + field.slot));
+                    EmitStoreMem(field.type, addr, offset + field.offset, static_cast<uint16_t>(src + field.slot), owner);
                 return;
             default:
                 break;
@@ -1115,11 +1203,24 @@ private:
         bool pending = false;
         // a dict: the key is in the register, not the index
         bool dict = false;
+        // the keys of the dict are strings
+        bool string_key = false;
         // the whole value of an element, not a field of it
         bool whole = true;
         uint16_t vec = 0;
         uint16_t index = 0;
+        // the container
+        Owner owner;
     };
+
+    // The address of the value of the key, the entry is made if it is not there. A string key is stored by an
+    // intrinsic (a dict that is a script variable keeps a copy of the text).
+    void EmitDictSet(uint16_t dest, uint16_t dict, uint16_t key, bool string_key)
+    {
+        if (string_key)
+            EmitIntrinsic(Intrinsic::DictSetString, dest, {IArg::R(dict), IArg::R(key)});
+        else mAsm.Emit(Op::DICT_SET, dest, dict, key);
+    }
 
     // The address of the element. A store of a whole value to a dict makes the entry if it is not there, otherwise
     // the key must be there.
@@ -1128,8 +1229,10 @@ private:
         if (!path.pending)
             return;
         path.reg = Alloc();
-        if (path.dict)
-            mAsm.Emit(store && path.whole ? Op::DICT_SET : Op::DICT_GET, path.reg, path.vec, path.index);
+        if (path.dict && store && path.whole)
+            EmitDictSet(path.reg, path.vec, path.index, path.string_key);
+        else if (path.dict)
+            mAsm.Emit(Op::DICT_GET, path.reg, path.vec, path.index);
         else mAsm.Emit(Op::VEC_IDX, path.reg, path.vec, path.index);
         path.pending = false;
     }
@@ -1138,7 +1241,8 @@ private:
     MemPath ElementAt(uint16_t array, const ArrayInfo& info, unsigned i)
     {
         MemPath path;
-        path.type = info.element;
+        path.type  = info.element;
+        path.owner = Owner{array, true};
         // the element is at a fixed distance from the header, if the distance fits in the instruction
         if (kArrayHeaderSize + (static_cast<uint64_t>(i) + 1) * info.stride <= 0xffff)
         {
@@ -1210,8 +1314,10 @@ private:
             path.type    = ElementOf(array.type);
             path.pending = true;
             path.dict    = true;
+            path.string_key = static_cast<const DictInfo*>(array.type.cls)->key.type == Type::String;
             path.vec     = array_reg;
             path.index   = Reg(index);
+            path.owner   = Owner{array_reg, false};
             return path;
         }
         if (is_vector)
@@ -1221,6 +1327,7 @@ private:
             path.pending = true;
             path.vec     = array_reg;
             path.index   = Reg(index);
+            path.owner   = Owner{array_reg, false};
             return path;
         }
         const auto& info = *static_cast<const ArrayInfo*>(array.type.cls);
@@ -1233,8 +1340,9 @@ private:
             return ElementAt(array_reg, info, i);
         }
         MemPath path;
-        path.type = info.element;
-        path.reg  = Alloc();
+        path.type  = info.element;
+        path.owner = Owner{array_reg, true};
+        path.reg   = Alloc();
         mAsm.Emit(Op::ARR_IDX, path.reg, array_reg, Reg(index));
         return path;
     }
@@ -1278,13 +1386,14 @@ private:
         NoteReg(mNextReg);
         mLoc = stmt.loc;
         ResolvePath(path, true);
-        EmitStoreMem(path.type, path.reg, path.offset, reg);
+        EmitStoreMem(path.type, path.reg, path.offset, reg, path.owner);
     }
 
     // The array or the vector in the register is replaced by the contents of the other: the copy of the values.
     void EmitCopyContainer(const TypeRef& type, uint16_t dest, uint16_t src)
     {
-        mAsm.Emit(type.type == Type::Dict ? Op::DICT_COPY : type.type == Type::Vector ? Op::VEC_COPY : Op::ARR_COPY, dest, src);
+        EmitIntrinsic(type.type == Type::Dict ? Intrinsic::DictCopy : type.type == Type::Vector ? Intrinsic::VectorCopy : Intrinsic::ArrayCopy,
+                      -1, {IArg::R(dest), IArg::R(src)});
     }
 
     // { a, b, c } where the type is an array
@@ -1315,7 +1424,7 @@ private:
             ExpectType(init.operands[0]->loc, got, info.element, "the value of the element " + std::to_string(i));
             mLoc = init.loc;
             const auto path = ElementAt(array, info, static_cast<unsigned>(i));
-            EmitStoreMem(info.element, path.reg, path.offset, reg);
+            EmitStoreMem(info.element, path.reg, path.offset, reg, path.owner);
             mNextReg = top;
         }
         mLoc = expr.loc;
@@ -1368,8 +1477,8 @@ private:
             mNextReg = static_cast<uint16_t>(reg + Slots(info.value));
             mLoc = init.loc;
             const auto addr = Alloc();
-            mAsm.Emit(Op::DICT_SET, addr, dict, key_reg);
-            EmitStoreMem(info.value, addr, 0, reg);
+            EmitDictSet(addr, dict, key_reg, info.key.type == Type::String);
+            EmitStoreMem(info.value, addr, 0, reg, Owner{dict, false});
             mNextReg = top;
         }
         mLoc = expr.loc;
@@ -1413,7 +1522,7 @@ private:
         if (name == "Clear")
         {
             ExpectArgCount(call, "Clear", 0);
-            mAsm.Emit(Op::DICT_CLEAR, dict);
+            EmitIntrinsic(Intrinsic::DictClear, -1, {IArg::R(dict)});
             mNextReg = mark;
             return Value{};
         }
@@ -1423,7 +1532,7 @@ private:
             const auto key = eval_key(1);
             mLoc = call.loc;
             const auto dest = FinishDest(hint, mark);
-            mAsm.Emit(name == "Has" ? Op::DICT_HAS : Op::DICT_REMOVE, dest, dict, key);
+            EmitIntrinsic(name == "Has" ? Intrinsic::DictHas : Intrinsic::DictRemove, dest, {IArg::R(dict), IArg::R(key)});
             return InReg(bool_type, dest);
         }
         if (name == "ValueOr")
@@ -1439,7 +1548,7 @@ private:
             NoteReg(mNextReg);
             mLoc = call.loc;
             const auto has = Alloc();
-            mAsm.Emit(Op::DICT_HAS, has, dict, key);
+            EmitIntrinsic(Intrinsic::DictHas, has, {IArg::R(dict), IArg::R(key)});
             auto end = mAsm.NewLabel();
             mAsm.Branch(Op::JF, has, end);
             const auto addr = Alloc();
@@ -1465,6 +1574,7 @@ private:
         const auto vec = direct ? static_cast<uint16_t>(hint) : Alloc();
         NoteReg(vec + 1u);
         mAsm.Emit(Op::VEC_NEW, vec, info.stride, std::min<size_t>(expr.operands.size(), 0xffff));
+        EmitSetStrings(vec, type);
         if (mNextReg <= vec)
             mNextReg = static_cast<uint16_t>(vec + 1);
         const auto top = mNextReg;
@@ -1481,8 +1591,8 @@ private:
             mNextReg = static_cast<uint16_t>(reg + Slots(info.element));
             mLoc = init.loc;
             const auto addr = Alloc();
-            mAsm.Emit(Op::VEC_ADD, addr, vec);
-            EmitStoreMem(info.element, addr, 0, reg);
+            EmitIntrinsic(Intrinsic::VectorAdd, addr, {IArg::R(vec)});
+            EmitStoreMem(info.element, addr, 0, reg, Owner{vec, false});
             mNextReg = top;
         }
         mLoc = expr.loc;
@@ -1534,7 +1644,7 @@ private:
         if (name == "Clear")
         {
             ExpectArgCount(call, "Clear", 0);
-            mAsm.Emit(Op::VEC_CLEAR, vec);
+            EmitIntrinsic(Intrinsic::VectorClear, -1, {IArg::R(vec)});
             mNextReg = mark;
             return Value{};
         }
@@ -1547,16 +1657,17 @@ private:
                 // a new element that has the starting value
                 const auto addr = Alloc();
                 if (HasDefaults(info.element))
-                    mAsm.Emit(Op::VEC_ADD_D, addr, vec, DefaultBlob(*static_cast<const StructInfo*>(info.element.cls)));
-                else mAsm.Emit(Op::VEC_ADD, addr, vec);
+                    EmitIntrinsic(Intrinsic::VectorAddDefault, addr,
+                                  {IArg::R(vec), IArg::I(DefaultBlob(*static_cast<const StructInfo*>(info.element.cls)))});
+                else EmitIntrinsic(Intrinsic::VectorAdd, addr, {IArg::R(vec)});
             }
             else
             {
                 const auto reg = eval_value(1, "the value that is added");
                 mLoc = call.loc;
                 const auto addr = Alloc();
-                mAsm.Emit(Op::VEC_ADD, addr, vec);
-                EmitStoreMem(info.element, addr, 0, reg);
+                EmitIntrinsic(Intrinsic::VectorAdd, addr, {IArg::R(vec)});
+                EmitStoreMem(info.element, addr, 0, reg, Owner{vec, false});
             }
             mNextReg = mark;
             return Value{};
@@ -1568,8 +1679,8 @@ private:
             const auto reg = eval_value(2, "the value that is inserted");
             mLoc = call.loc;
             const auto addr = Alloc();
-            mAsm.Emit(Op::VEC_INSERT, addr, vec, index);
-            EmitStoreMem(info.element, addr, 0, reg);
+            EmitIntrinsic(Intrinsic::VectorInsert, addr, {IArg::R(vec), IArg::R(index)});
+            EmitStoreMem(info.element, addr, 0, reg, Owner{vec, false});
             mNextReg = mark;
             return Value{};
         }
@@ -1578,7 +1689,7 @@ private:
             ExpectArgCount(call, "Remove", 1);
             const auto index = eval_index(1, "the index of the element");
             mLoc = call.loc;
-            mAsm.Emit(Op::VEC_REMOVE, vec, index);
+            EmitIntrinsic(Intrinsic::VectorRemove, -1, {IArg::R(vec), IArg::R(index)});
             mNextReg = mark;
             return Value{};
         }
@@ -1589,7 +1700,7 @@ private:
             MemPath path;
             path.type = info.element;
             path.reg  = Alloc();
-            mAsm.Emit(Op::VEC_POP, path.reg, vec);
+            EmitIntrinsic(Intrinsic::VectorPop, path.reg, {IArg::R(vec)});
             return LoadElement(path, hint, mark);
         }
         Fail(call.loc, "a vector has no method '" + name + "', it has Count(), Add(value), Insert(index, value), Remove(index), Pop() and Clear()");
@@ -1666,10 +1777,8 @@ private:
     TypeRef ResolveDictType(const ast::TypeSpec& spec)
     {
         const auto key = ResolveType(*spec.key);
-        if (key.type == Type::String)
-            Fail(spec.key->loc, "a dict with the keys that are strings is not supported yet, the keys are int or unsigned");
-        if (key.type != Type::Int && key.type != Type::Unsigned)
-            Fail(spec.key->loc, "a dict cannot have the keys of the type " + Describe(key) + ", the keys are int or unsigned");
+        if (key.type != Type::Int && key.type != Type::Unsigned && key.type != Type::String)
+            Fail(spec.key->loc, "a dict cannot have the keys of the type " + Describe(key) + ", the keys are int, unsigned or string");
         const auto value = ResolveElementType(spec, "a dict");
         for (const auto& info : mDicts)
         {
@@ -1678,8 +1787,9 @@ private:
         }
         // the entry is the key (4 bytes) and the value after it, the value is where its alignment wants it
         const auto layout = LayoutOf(value);
-        const unsigned alignment = std::max(4u, layout.alignment);
-        const unsigned value_offset = (4 + layout.alignment - 1) / layout.alignment * layout.alignment;
+        const auto key_layout = LayoutOf(key);
+        const unsigned alignment = std::max(key_layout.alignment, layout.alignment);
+        const unsigned value_offset = (key_layout.size + layout.alignment - 1) / layout.alignment * layout.alignment;
         const unsigned stride = (value_offset + layout.size + alignment - 1) / alignment * alignment;
         if (stride > kDictMaxStride)
             Fail(spec.element->loc, "the values are too large, an entry of the dict takes " + std::to_string(stride) +
@@ -1689,7 +1799,7 @@ private:
         info->value        = value;
         info->stride       = stride;
         info->value_offset = value_offset;
-        info->key_kind     = key.type == Type::Unsigned ? kDictKeyUnsigned : kDictKeyInt;
+        info->key_kind     = key.type == Type::String ? kDictKeyString : key.type == Type::Unsigned ? kDictKeyUnsigned : kDictKeyInt;
         mDicts.push_back(std::move(info));
         return TypeRef{Type::Dict, mDicts.back().get()};
     }
@@ -1807,7 +1917,7 @@ private:
             if (static_cast<uint64_t>(mProgram.global_bytes) + size > 0x10000000)
                 Fail(stmt.loc, "the script variables take too much memory");
             var.index = mProgram.global_bytes;
-            mProgram.global_arrays.push_back(Program::GlobalArray {mProgram.global_bytes, info.count, info.stride});
+            mProgram.global_arrays.push_back(Program::GlobalArray {mProgram.global_bytes, info.count, info.stride, StringLayout(var.type)});
             mProgram.global_bytes += static_cast<uint32_t>(size);
             mGlobals.push_back(std::move(var));
             return;
@@ -1818,7 +1928,7 @@ private:
             if (static_cast<uint64_t>(mProgram.global_bytes) + kDictHeaderSize > 0x10000000)
                 Fail(stmt.loc, "the script variables take too much memory");
             var.index = mProgram.global_bytes;
-            mProgram.global_dicts.push_back(Program::GlobalDict {mProgram.global_bytes, info.stride, info.value_offset, info.key_kind});
+            mProgram.global_dicts.push_back(Program::GlobalDict {mProgram.global_bytes, info.stride, info.value_offset, info.key_kind, StringLayout(var.type)});
             mProgram.global_bytes += kDictHeaderSize;
             mGlobals.push_back(std::move(var));
             return;
@@ -1829,7 +1939,7 @@ private:
             if (static_cast<uint64_t>(mProgram.global_bytes) + kVectorHeaderSize > 0x10000000)
                 Fail(stmt.loc, "the script variables take too much memory");
             var.index = mProgram.global_bytes;
-            mProgram.global_vectors.push_back(Program::GlobalVector {mProgram.global_bytes, static_cast<const VectorInfo*>(var.type.cls)->stride});
+            mProgram.global_vectors.push_back(Program::GlobalVector {mProgram.global_bytes, static_cast<const VectorInfo*>(var.type.cls)->stride, StringLayout(var.type)});
             mProgram.global_bytes += kVectorHeaderSize;
             mGlobals.push_back(std::move(var));
             return;

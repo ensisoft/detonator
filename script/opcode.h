@@ -134,36 +134,24 @@ namespace script
         X(SHR_U,    Reg,     Reg,     Reg)     /* logical, the same count rule */ \
         /* arrays, in the memory form (see DESIGN.md). A register that holds an array holds the address of its header. */ \
         X(ARR_NEW,  Reg,     Imm16,   Imm16)   /* R(a) = a new array in the arena: b elements of c bytes, all zero */ \
-        X(ARR_FILL, Reg,     Blob,    None)    /* every element of the array R(a) = the bytes of the blob b */ \
         X(ARR_GADDR, Reg,    Imm32,   None)    /* R(a) = the array at the byte offset imm32 in the storage of the script variables */ \
         X(ARR_IDX,  Reg,     Reg,     Reg)     /* R(a) = the address of the element R(c) of the array R(b), an error if out of range */ \
-        X(ARR_COPY, Reg,     Reg,     None)    /* the elements of the array R(a) = the elements of the array R(b) */ \
-        /* vectors: a register holds the address of the header. A new element is zero (or the blob) and its address is the result */ \
+        /* vectors: a register holds the address of the header. The operations that don't work on a typed value are intrinsics. */ \
         X(VEC_NEW,  Reg,     Imm16,   Imm16)   /* R(a) = a new empty vector in the arena, elements of b bytes, room for c */ \
         X(VEC_IDX,  Reg,     Reg,     Reg)     /* R(a) = the address of the element R(c) of the vector R(b), an error if out of range */ \
-        X(VEC_ADD,  Reg,     Reg,     None)    /* R(a) = the address of a new zero element at the end of the vector R(b) */ \
-        X(VEC_ADD_D, Reg,    Reg,     Blob)    /* the same, the element is the bytes of the blob c */ \
-        X(VEC_INSERT, Reg,   Reg,     Reg)     /* R(a) = the address of a new zero element at the index R(c) of the vector R(b) */ \
-        X(VEC_REMOVE, Reg,   Reg,     None)    /* remove the element R(b) of the vector R(a), an error if out of range */ \
-        X(VEC_POP,  Reg,     Reg,     None)    /* remove the last element of the vector R(b), R(a) = its address (an error if empty) */ \
-        X(VEC_CLEAR, Reg,    None,    None)    /* the vector R(a) has no elements */ \
         X(VEC_COUNT, Reg,    Reg,     None)    /* R(a) = the number of elements of the vector R(b) */ \
         X(VEC_VERSION, Reg,  Reg,     None)    /* R(a) = the version of the vector R(b) */ \
         X(VEC_CHECK, Reg,    Reg,     None)    /* an error if the version of the vector R(a) is not R(b): it was changed in a loop */ \
-        X(VEC_COPY, Reg,     Reg,     None)    /* the elements of the vector R(a) = the elements of the vector R(b) */ \
         /* dicts: a register holds the address of the header. The count, the version and the check of the loops are the ones of the vector. */ \
         X(DICT_NEW, Reg,     Imm16,   Imm16)   /* R(a) = a new empty dict in the arena: b = the size of an entry | the kind of the key << 14, c = where the value is in the entry */ \
         X(DICT_GET, Reg,     Reg,     Reg)     /* R(a) = the address of the value of the key R(c) of the dict R(b), an error if there is none */ \
         X(DICT_SET, Reg,     Reg,     Reg)     /* the same, a new entry with a zero value is made if there is none */ \
-        X(DICT_HAS, Reg,     Reg,     Reg)     /* R(a) = does the dict R(b) have the key R(c) */ \
-        X(DICT_REMOVE, Reg,  Reg,     Reg)     /* remove the key R(c) from the dict R(b), R(a) = was it there */ \
-        X(DICT_CLEAR, Reg,   None,    None)    /* the dict R(a) has no entries */ \
-        X(DICT_COPY, Reg,    Reg,     None)    /* the entries of the dict R(a) = the entries of the dict R(b) */ \
         X(DICT_ENTRY, Reg,   Reg,     Reg)     /* R(a) = the address of the entry R(c) of the dict R(b) (the key is there, and the value after it) */ \
         /* loads and stores in the memory form. The address is in a register and c is the offset from it in bytes. */ \
         X(LD8,      Reg,     Reg,     Imm16)   /* R(a) = bool at R(b) + c */ \
         X(LD32,     Reg,     Reg,     Imm16)   /* R(a) = int, unsigned or float */ \
         X(LD64,     Reg,     Reg,     Imm16)   /* R(a) = double */ \
+        X(LD_S,     Reg,     Reg,     Imm16)   /* R(a) = string (a reference, the bytes are not copied) */ \
         X(LDV2,     Reg,     Reg,     Imm16) \
         X(LDV3,     Reg,     Reg,     Imm16) \
         X(LDV4,     Reg,     Reg,     Imm16) \
@@ -323,6 +311,7 @@ namespace script
         /* calls */                                                             \
         X(CALL,     ArgBase, Func,    None)    /* result in R(a) */             \
         X(CALL_NATIVE, Reg,  Native,  ArgBase) /* R(a) = native(R(c)...) */     \
+        X(CALL_INTRINSIC, Reg, Imm16, ArgBase) /* R(a) = the intrinsic b (see intrinsic.h) of R(c)... */ \
         /* R(a) = the function of another script's VM, args from R(a) */         \
         X(CALL_EXT, ArgBase, External, None)                                    \
         X(RET,      Reg,     None,    None)    /* return R(a) */                \

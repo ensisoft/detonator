@@ -120,7 +120,10 @@ namespace script
         uint32_t count;
         // the size of an element in bytes
         uint32_t stride;
-        uint32_t reserved[2];
+        // kVectorPersistent: the array owns its strings. The number of the layout of the strings is in
+        // the high bits, see ContainerLayout.
+        uint32_t flags;
+        uint32_t reserved;
     };
     constexpr uint32_t kArrayHeaderSize = 16;
     static_assert(sizeof(ArrayHeader) == kArrayHeaderSize);
@@ -144,7 +147,9 @@ namespace script
     };
     constexpr uint32_t kVectorHeaderSize = 32;
     static_assert(sizeof(VectorHeader) == kVectorHeaderSize);
-    // the buffer is always in the allocator: the vector is a script variable
+    // The container is a script variable: it keeps its elements from a call to the next. The buffer of a vector
+    // is always in the allocator. The container owns the strings that are in its elements (it has copies of them,
+    // see intrinsic.h), a container of a call only refers to strings that live as long as the call.
     constexpr uint32_t kVectorPersistent = 1;
     // the buffer is in the allocator, and has to be given back
     constexpr uint32_t kVectorSpilled    = 2;
@@ -167,10 +172,18 @@ namespace script
     static_assert(sizeof(DictHeader) == kDictHeaderSize);
     constexpr uint32_t kDictKeyInt      = 0;
     constexpr uint32_t kDictKeyUnsigned = 1;
+    // The key is a string (a StringRef, 16 bytes, at the start of the entry).
+    constexpr uint32_t kDictKeyString   = 2;
     // The instruction that makes a dict has the size of the entry and the kind of the key in one field.
     constexpr uint32_t kDictStrideBits = 14;
     constexpr uint32_t kDictMaxStride  = (1u << kDictStrideBits) - 1;
     constexpr uint32_t kDictNotFound   = 0xffffffffu;
+
+    // The elements of a container that has strings in them: the number of the layout (Program::string_layouts, one
+    // more than the index) is in the high bits of the flags. It is 0 when the elements have no strings.
+    constexpr uint32_t kContainerLayoutShift = 16;
+    inline uint32_t ContainerLayout(uint32_t flags) noexcept
+    { return flags >> kContainerLayoutShift; }
 
     // the buffers that are bigger than this are not in the arena (a call that grows a vector would
     // keep the old buffers until it ends, and the arena keeps only its first chunk when it is reset)

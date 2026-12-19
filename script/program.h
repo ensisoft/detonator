@@ -153,12 +153,15 @@ namespace script
             uint32_t offset = 0;
             uint32_t count  = 0;
             uint32_t stride = 0;
+            // the strings in the elements (the index in string_layouts + 1), 0 if there are none
+            uint32_t layout = 0;
         };
         std::vector<GlobalArray> global_arrays;
         // The vectors that are script variables: only the header is in the block (kVectorHeaderSize bytes).
         struct GlobalVector {
             uint32_t offset = 0;
             uint32_t stride = 0;
+            uint32_t layout = 0;
         };
         std::vector<GlobalVector> global_vectors;
         // The dicts that are script variables: the header is in the block (kDictHeaderSize bytes). The size of the
@@ -168,8 +171,13 @@ namespace script
             uint32_t stride = 0;
             uint32_t value_offset = 0;
             uint32_t key_kind = 0;
+            uint32_t layout = 0;
         };
         std::vector<GlobalDict> global_dicts;
+        // Where the strings are in an element of a container (the offsets from the start of the element, one for
+        // each string, also in the structs). Every container that has strings in its elements has one of them, the
+        // operations that don't know the type of the elements go through the strings with it.
+        std::vector<std::vector<uint32_t>> string_layouts;
         // The structs that the script declares, and the ones of the scripts that it includes.
         std::vector<StructType> structs;
         std::vector<Slot> constants;

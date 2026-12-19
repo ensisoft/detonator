@@ -128,9 +128,10 @@ namespace script
         bool StoreGlobalString(uint32_t index, StringRef text);
         // Clear the storage of the arrays that are script variables and set their headers.
         void ResetGlobalArrays();
-        void ReleaseGlobalVectors();
+        void ReleaseGlobalContainers();
         void CallExternal(uint32_t index, Slot* window, const Function* fn, const Instr* pc, const Frame* top);
         void CallNative(uint32_t index, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
+        void CallIntrinsic(uint32_t id, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
         std::string Describe(const Function* fn, const Instr* pc) const;
         [[noreturn]]
         void Fail(const char* message, const Function* fn, const Instr* pc, const Frame* top) const;
@@ -144,8 +145,15 @@ namespace script
         // The script variables that are arrays, in the memory form (Program::global_arrays). The block is made of
         // slots to be aligned to 16 bytes.
         std::vector<Slot> mGlobalBytes;
-        // where the headers of the vectors are in mGlobalBytes, to give their buffers back
-        std::vector<uint32_t> mGlobalVectors;
+        // The containers of mGlobalBytes that own memory (the buffer of a vector or a dict, the strings of the elements),
+        // to give it back. The layout is a copy, the program can have been replaced when it is needed.
+        struct GlobalContainer {
+            enum class Kind { Array, Vector };
+            Kind kind = Kind::Vector;
+            uint32_t offset = 0;
+            std::vector<uint32_t> strings;
+        };
+        std::vector<GlobalContainer> mGlobalContainers;
         // The imported functions of the program: the VM that runs the function
         // and the function's index in its program.
         struct ExternalLink {

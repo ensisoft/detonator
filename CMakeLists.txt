@@ -420,6 +420,7 @@ add_library(ScriptLib
     script/ast.cpp
     script/compiler.cpp
     script/allocator.cpp
+    script/intrinsic.cpp
     script/lexer.cpp
     script/opcode.cpp
     script/parser.cpp

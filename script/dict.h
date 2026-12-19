@@ -34,14 +34,44 @@ namespace script
         return h ^ (h >> 15);
     }
 
+    // FNV-1a
+    inline uint32_t DictHashBytes(const char* data, uint32_t size) noexcept
+    {
+        uint32_t h = 2166136261u;
+        for (uint32_t i=0; i<size; ++i)
+        {
+            h ^= static_cast<unsigned char>(data[i]);
+            h *= 16777619u;
+        }
+        return h;
+    }
+
+    inline uint32_t DictHashKey(const DictHeader* dict, const Slot& key) noexcept
+    {
+        if (dict->key_kind == kDictKeyString)
+            return DictHashBytes(key.s.data, key.s.size);
+        return DictHash(key.u);
+    }
+
     inline char* DictEntry(const DictHeader* dict, uint32_t index) noexcept
     { return dict->base.data + static_cast<size_t>(index) * dict->base.stride; }
 
-    inline uint32_t DictKeyOf(const DictHeader* dict, uint32_t index) noexcept
+    // The key of the entry as a slot.
+    inline Slot DictKeyOf(const DictHeader* dict, uint32_t index) noexcept
     {
-        uint32_t key;
-        std::memcpy(&key, DictEntry(dict, index), sizeof(key));
+        Slot key;
+        ZeroSlot(key);
+        if (dict->key_kind == kDictKeyString)
+            std::memcpy(&key.s, DictEntry(dict, index), sizeof(StringRef));
+        else std::memcpy(&key.u, DictEntry(dict, index), sizeof(uint32_t));
         return key;
+    }
+
+    inline bool DictKeysEqual(const DictHeader* dict, const Slot& a, const Slot& b) noexcept
+    {
+        if (dict->key_kind == kDictKeyString)
+            return a.s.size == b.s.size && (a.s.size == 0 || std::memcmp(a.s.data, b.s.data, a.s.size) == 0);
+        return a.u == b.u;
     }
 
     // The table is made again from the entries.
@@ -51,7 +81,7 @@ namespace script
         const uint32_t mask = dict->index_size - 1;
         for (uint32_t i=0; i<dict->base.count; ++i)
         {
-            uint32_t slot = DictHash(DictKeyOf(dict, i)) & mask;
+            uint32_t slot = DictHashKey(dict, DictKeyOf(dict, i)) & mask;
             while (dict->index[slot] != kDictEmpty)
                 slot = (slot + 1) & mask;
             dict->index[slot] = i;
@@ -59,18 +89,18 @@ namespace script
     }
 
     // The number of the entry that has the key, or kDictNotFound.
-    inline uint32_t DictFind(const DictHeader* dict, uint32_t key) noexcept
+    inline uint32_t DictFind(const DictHeader* dict, const Slot& key) noexcept
     {
         if (dict->base.count == 0)
             return kDictNotFound;
         const uint32_t mask = dict->index_size - 1;
-        uint32_t slot = DictHash(key) & mask;
+        uint32_t slot = DictHashKey(dict, key) & mask;
         for (;;)
         {
             const uint32_t entry = dict->index[slot];
             if (entry == kDictEmpty)
                 return kDictNotFound;
-            if (DictKeyOf(dict, entry) == key)
+            if (DictKeysEqual(dict, DictKeyOf(dict, entry), key))
                 return entry;
             slot = (slot + 1) & mask;
         }
@@ -114,7 +144,7 @@ namespace script
 
     // Add an entry that has the key and a value that is zero. Returns its number, or kDictNotFound when there is
     // no memory. The key must not be in the dict.
-    inline uint32_t DictAdd(DictHeader* dict, uint32_t key, Arena* arena)
+    inline uint32_t DictAdd(DictHeader* dict, const Slot& key, Arena* arena)
     {
         auto& base = dict->base;
         if (base.count == 0xfffffffeu || !DictReserve(dict, base.count + 1, arena))
@@ -122,9 +152,11 @@ namespace script
         const uint32_t number = base.count;
         char* entry = DictEntry(dict, number);
         std::memset(entry, 0, base.stride);
-        std::memcpy(entry, &key, sizeof(key));
+        if (dict->key_kind == kDictKeyString)
+            std::memcpy(entry, &key.s, sizeof(StringRef));
+        else std::memcpy(entry, &key.u, sizeof(uint32_t));
         const uint32_t mask = dict->index_size - 1;
-        uint32_t slot = DictHash(key) & mask;
+        uint32_t slot = DictHashKey(dict, key) & mask;
         while (dict->index[slot] != kDictEmpty)
             slot = (slot + 1) & mask;
         dict->index[slot] = number;

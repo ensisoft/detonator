@@ -114,6 +114,16 @@ namespace script
             mData = static_cast<char*>(Allocator::Allocate(tag, size, alignment));
             mSize = mData ? size : 0;
         }
+        // A block that was allocated with Allocator::Allocate with these arguments, and that this object gives back.
+        static MemoryBlock Adopt(Allocator::Tag tag, char* data, size_t size, size_t alignment = 16) noexcept
+        {
+            MemoryBlock block;
+            block.mData = data;
+            block.mSize = size;
+            block.mTag = tag;
+            block.mAlignment = alignment;
+            return block;
+        }
         MemoryBlock(const MemoryBlock&) = delete;
         MemoryBlock& operator=(const MemoryBlock&) = delete;
         MemoryBlock(MemoryBlock&& other) noexcept

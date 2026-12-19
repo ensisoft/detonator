@@ -927,7 +927,7 @@ Particle q = { position = p.position }          -- the type that the declaration
   on how the type is allocated.
 - **Strings in a struct** follow the rule of the strings: in a register a string is a view valid for the call, and storing the struct in a
   script variable copies each string field into the allocator's memory (`STOREG_S` for every string slot).
-- **Not in the first version:** `==` on structs, a struct as a property of an entity (the entity's variables are the engine's `ScriptVar`
+- **Not in the first version:** a struct as a property of an entity (the entity's variables are the engine's `ScriptVar`
   types), host objects as fields, a struct in the parameters or the result of `import`/`export` functions (matrices have the same limit),
   methods on structs.
 - **Compiler:** `TypeRef` gets a struct case with an index into a table of struct types (name, fields, offsets, size). `SlotCount`,
@@ -1082,7 +1082,7 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   the destination is a variable that the values may read.
 - **Memory form:** worked out for every struct (size, alignment, the offset of each field: `MemoryLayoutOf` and `StructInfo`) and published in `Program::structs`, with the number of
   registers and the offset of every field. Nothing uses it yet: it is for the containers (the loads, the stores and the descriptors are not written).
-- **Not done:** structs in `export`ed functions and across `import` (an error that says so), `==` on structs, a struct as a property of an entity, the tree-sitter grammar and
+- **Not done:** structs in `export`ed functions and across `import` (an error that says so), a struct as a property of an entity, the tree-sitter grammar and
   its queries (the grammar still has no `struct`, the bitwise operators or the object literals), and the editor's type check for the script's own types.
 
 #### Arrays: what is implemented (2026-12-18)
@@ -1100,7 +1100,7 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   The type is the element and the number: `ArrayInfo` is interned so two uses are the same type. The loop variable is a copy.
 - **Elements that work:** bool, int, unsigned, float, double, the vectors, the matrices and the structs without strings. The count and the size of an element are at most 65535
   (the 16 bit fields of `ARR_NEW`).
-- **Not done:** an array of strings, of arrays or of containers, an array as a field of a struct (an error), as a parameter or a result of an exported function, `==`, a keyed literal
+- **Not done:** an array of arrays or of containers, an array as a field of a struct (an error), as a parameter or a result of an exported function, a keyed literal
   `{ [i] = v }`, an array as an entity property, the memory limit of the arena is the only one (a script that makes too many arrays gets "the script used too much memory for the arrays").
   Then the `vector` and the `dict`.
 
@@ -1121,8 +1121,8 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   number of the elements (also by a function that the loop calls, and by the assignment of the vector) is a script error, a change of a value is fine.
 - **Copying:** `b = a` and `vector<T> b = a` copy the elements (`VEC_COPY`, which reserves room in the destination, arena or allocator as the destination is),
   passing is the address. The literal builds the vector straight in the destination.
-- **Not done:** strings, arrays and vectors as the elements (the copy of a buffer that has strings or other buffers needs the descriptor driven copy, shared with the dict), a vector as a field of a
-  struct, in the signature of an exported function, `==`, `Reserve`/`Resize`, the sort, the tree-sitter grammar.
+- **Not done:** arrays and vectors as the elements, a vector as a field of a
+  struct, in the signature of an exported function, `Reserve`/`Resize`, the sort, the tree-sitter grammar.
 
 #### Dicts: what is implemented (2026-12-18)
 
@@ -1136,8 +1136,32 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   A store to a field of a value, and `d[k] += 1` (the read), need the key to be there. The address of the value is worked out after the value to store (the same `MemPath::pending` as the vector), because the value can change the dict.
 - **Removing** moves the entries after it down and makes the table again: O(n). A change of the value of a key is not a change of the version, adding and removing are.
 - **Script variables:** the header is in the byte block (`Program::global_dicts`), the buffer is always in the allocator and is released with the vector buffers.
-- **Not done:** keys that are strings (the hash and the compare of `StringRef`, and the persistent copy of the key; with the strings in the values this needs the descriptor driven copy), values that are strings or containers,
-  `==`, a dict as a field of a struct or in an exported function, `Keys()`/`Values()`, a removal that is not O(n) (tombstones), and the tree-sitter grammar.
+- **Not done:** values that are containers,
+  a dict as a field of a struct or in an exported function, `Keys()`/`Values()`, a removal that is not O(n) (tombstones), and the tree-sitter grammar.
+
+#### Intrinsics and strings in containers (2026-12-19)
+
+- **No `==` on structs and containers, on purpose** (decided 2026-12-19): equality depends on the fields (exact floats, the text of strings, the order of a dict, nested user types) and any answer would surprise someone. The script compares the fields that matter.
+
+- **Intrinsics.** The operations of the containers that don't work on a typed value in a register (copy, fill, insert, remove, pop, clear, add, `Has`, `Remove` of a dict, the string stores) are not opcodes: they
+  are the cases of one instruction, `CALL_INTRINSIC a, id, window` (the arguments in the registers from the window, the result in `a`), and the functions are in `script/intrinsic.cpp` (`Intrinsic` in `intrinsic.h`).
+  An intrinsic gets the arena, the program and the graveyard (`IntrinsicContext`), and a mistake of the script is a `RuntimeError` like the one of a native. Adding an operation is a line in the table, the
+  instruction set doesn't grow. What stays an opcode is what is hot or typed: `ARR_IDX VEC_IDX DICT_GET DICT_SET DICT_ENTRY`, `VEC_COUNT/VERSION/CHECK`, the `*_NEW`, `ARR_GADDR`, and the loads and stores (`LD_S` for a string).
+  The verifier checks the number of the intrinsic and the registers of the window; the number of a block of bytes is a value in a register now, so an intrinsic that is given a block that doesn't exist raises a script error.
+- **Who owns a string.** A container that is a script variable (`kVectorPersistent` in its flags) **owns** its strings: it has its own copy of each of them in the allocator (`Persistent`, the size of the string is the size
+  of the memory, so there is no table of them). The other containers (the ones that a call makes, in the arena) only **refer** to strings that live as long as the call: constants, strings of the call, the strings of the
+  variables. That is safe because nothing that a running call can see is freed before the call ends: a string that an owning container replaces, removes, pops or clears is moved to the graveyard (the one that
+  the strings of the variables use), which is emptied when the next call begins.
+- **The layout.** The operations that don't know the type of the elements get the offsets of the strings in an element from `Program::string_layouts`, the number (one more than the index, in the high bits of the
+  header's `flags`, `ContainerLayout`) is set by the intrinsics `ArraySetStrings`/`VectorSetStrings` when the container is made, or by the VM for the script variables (`Program::GlobalArray::layout` and the others).
+  A dict has the key at offset 0 in it when the key is a string. `vector<float>` has no layout and keeps the plain `memcpy`/`memmove`.
+- **Copying is made in two steps** (`AssignElements`): the copies of the strings are allocated first, so when the allocator says no the script error leaves the container as it was, then the old strings are retired and the
+  bytes and the new strings are written. The same for `VectorAddDefault` and `DictSetString`.
+- **Giving it back.** The VM keeps a copy of the layout of each container of the script variables that owns memory (`GlobalContainer`), and `ReleaseGlobalContainers` frees the strings and the buffers when the VM
+  is initialized again and in the destructor.
+- **Dict keys that are strings** (`kDictKeyString`): the key is a `StringRef` at the start of the entry, the hash is FNV-1a, the compare is the bytes. The lookup (`DICT_GET`, `Has`, `Remove`) is the same code with the kind of
+  the key; making an entry is the intrinsic `DictSetString` (it keeps a copy of the key in an owning dict). The message of a missing key has the key (at most 40 characters).
+- **Checked with** the sanitizers (address and undefined behaviour, with the leak check) over the whole compiler test suite, and the allocator counters in the tests (everything is given back when the VM is destroyed).
 
 #### Settled in the discussion of 2026-12-18
 

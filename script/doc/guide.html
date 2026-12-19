@@ -538,7 +538,7 @@ end</code></pre>
   <li>A struct can be a local variable, a parameter, a result and a script variable. As a script variable it keeps its fields
       from one call to the next. A struct can take at most 32 registers as a value (a field is one, a vector is one, a matrix has one for each column),
       and the compiler tells you when one is too large.</li>
-  <li>A struct cannot be compared with <code>==</code> yet, and it cannot be the parameter or the result of an <code>export function</code> yet.</li>
+  <li>A struct cannot be compared with <code>==</code> (on purpose: compare the fields that matter), and it cannot be the parameter or the result of an <code>export function</code> yet.</li>
 </ul>
 <p>The braces of the objects of the application make a struct too. List the fields that you want to set, in any order. The type is the one that
   the declaration or the parameter has, or it is written before the brace.</p>
@@ -588,13 +588,13 @@ end</code></pre>
       the caller sees. The arrays must have the same type and the same number of elements.</li>
   <li>An array that a function makes lives until the outermost call of the script ends. Making a very large number of arrays in a
       loop is an error of the script ("the script used too much memory for the arrays").</li>
-  <li>Not supported yet: arrays of strings or of arrays, an array as the field of a struct, an array as a parameter or a result of
-      an <code>export function</code>, and <code>==</code> on arrays. The <code>dict</code> comes later.</li>
+  <li>Not supported yet: arrays of arrays, an array as the field of a struct, an array as a parameter or a result of
+      an <code>export function</code>. Arrays, vectors, dicts and structs cannot be compared with <code>==</code> on purpose: what equal means depends on the fields (exact floats, the text of strings, the order of a dict), so compare the values that you care about.</li>
 </ul>
 
 <h2 id="vectors">Vectors</h2>
-<p>A <code>vector&lt;Type&gt;</code> is a list of values of the same type that grows and shrinks. It holds what an array can hold (numbers, bools, vectors,
-matrices and structs without strings). Indexing, the literals, copying, passing and the loop work as they do for arrays.</p>
+<p>A <code>vector&lt;Type&gt;</code> is a list of values of the same type that grows and shrinks. It holds what an array can hold (numbers, bools, strings, vectors,
+matrices and structs). Indexing, the literals, copying, passing and the loop work as they do for arrays.</p>
 <pre class="c4"><code>struct Shot
     vec2 position
     float life = 1.5
@@ -644,12 +644,12 @@ end</code></pre>
   <li>Assigning a vector copies the elements (<code>b = a</code>), passing it to a function does not.
       A vector that a function makes is given up when the outermost call ends. A vector that is a script variable keeps its elements, and its memory is counted by the
       allocator of the application: when it is used up the script gets an error ("the script used too much memory for the vectors").</li>
-  <li>Not supported yet: vectors of strings, arrays or vectors, a vector as a field of a struct, as a parameter or a result of an <code>export function</code>, and <code>==</code>.</li>
+  <li>Not supported yet: vectors of arrays or vectors, a vector as a field of a struct, as a parameter or a result of an <code>export function</code>. Containers cannot be compared with <code>==</code> (see Arrays).</li>
 </ul>
 
 <h2 id="dicts">Dicts</h2>
 <p>A <code>dict&lt;Key, Value&gt;</code> finds a value by its key. The key is an <code>int</code> or an <code>unsigned</code>, the value is what an array can hold
-(numbers, bools, vectors, matrices and structs without strings). A dict remembers the order in which the keys were added, so a loop goes through them in the same order every time.</p>
+(numbers, bools, strings, vectors, matrices and structs). A dict remembers the order in which the keys were added, so a loop goes through them in the same order every time.</p>
 <pre class="c4"><code>struct Stats
     float health = 10.0
     int kills
@@ -682,9 +682,27 @@ end</code></pre>
       of the script, changing a value is fine.</li>
   <li>Assigning a dict copies the entries, passing it to a function does not. A dict that a function makes is given up when the outermost call ends. A dict that is a script variable keeps its entries and its
       memory is counted by the allocator of the application ("the script used too much memory for the dicts").</li>
-  <li>Removing a key takes time that grows with the number of entries. Keys that are strings, values that are strings, arrays, vectors or dicts, a dict as a field of a struct or in an
-      <code>export function</code>, and <code>==</code> are not supported yet.</li>
+  <li>Removing a key takes time that grows with the number of entries. Values that are arrays, vectors or dicts, a dict as a field of a struct or in an
+      <code>export function</code> are not supported yet. Containers cannot be compared with <code>==</code> (see Arrays).</li>
 </ul>
+
+<h3 id="containerstrings">Strings in containers</h3>
+<p>Arrays, vectors and dicts can hold strings: <code>vector&lt;string&gt;</code>, <code>dict&lt;string, int&gt;</code> (the keys can be strings), <code>dict&lt;int, string&gt;</code>,
+and structs that have strings. Nothing changes in how they are written. What changes is where the text lives: a container that is a script variable keeps its own copy of every string that
+is put in it, so a string that was made by one call is still there in the next. The copy is counted by the allocator of the application like the strings of the other script variables
+("the script used too much memory for the strings of its variables"). A string that is taken out of a container (replaced, removed, popped or cleared) is still good for the rest of the call.</p>
+<pre class="c4"><code>vector&lt;string&gt; log
+dict&lt;string, int&gt; scores
+
+function Note(string who, int points) : int
+    log:Add(who .. ' scored ' .. tostring(points))    -- the text is made by this call and kept
+    scores[who] = scores:ValueOr(who, 0) + points      -- the key is kept too
+    return scores[who]
+end
+
+function Last() : string
+    return log:Pop()
+end</code></pre>
 
 <h2 id="include">Including code</h2>
 <p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the

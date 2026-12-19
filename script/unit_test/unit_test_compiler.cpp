@@ -3372,10 +3372,8 @@ void unit_test_compile_dict_errors()
     TEST_CASE(test::Type::Feature)
 
     const auto error = [](const std::string& source) { return CompileError(source); };
-    TEST_REQUIRE(Contains(error("function f() dict<string, int> d end"), "a dict with the keys that are strings is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() dict<float, int> d end"), "a dict cannot have the keys of the type float"));
     TEST_REQUIRE(Contains(error("function f() dict<bool, int> d end"), "a dict cannot have the keys of the type bool"));
-    TEST_REQUIRE(Contains(error("function f() dict<int, string> d end"), "a dict of strings is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() dict<int, vector<int>> d end"), "a dict of vectors is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() vector<dict<int, int>> d end"), "a vector of dicts is not supported yet"));
     TEST_REQUIRE(Contains(error("struct S dict<int, int> a end"), "cannot be a dict"));
@@ -3411,16 +3409,532 @@ void unit_test_compile_dict_errors()
     TEST_REQUIRE(CompileError("dict<int, int> a\nfunction f() a[1] = 3 a:Clear() end").empty());
 }
 
+void unit_test_compile_container_strings()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using Tag = Allocator::Tag;
+    const auto before = Allocator::GetStats(Tag::Persistent).in_use;
+    {
+        Script s(R"(
+            struct Label
+                string name = 'none'
+                int count
+                string note
+            end
+            array<string, 3> names
+            vector<string> list
+            dict<int, string> texts
+            vector<Label> labels
+            array<Label, 2> label_array
+            dict<unsigned, Label> label_dict
+
+            function arr_local() : string
+                array<string, 3> a
+                a[1] = 'x' .. 'y'
+                return a[1] .. a[0] .. '!'
+            end
+            function arr_literal() : string
+                array<string, 3> a = { 'a', 'b' .. 'c', 'd' }
+                return a[2] .. a[1] .. a[0]
+            end
+            function arr_loop() : string
+                array<string, 3> a = { 'a', 'b', 'c' }
+                string total = ''
+                for string x in a do
+                    total = total .. x
+                end
+                return total
+            end
+            function vec_basic() : string
+                vector<string> v
+                v:Add('one')
+                v:Add('two' .. '!')
+                v:Insert(0, 'zero')
+                return v[0] .. v[1] .. v[2]
+            end
+            function vec_literal() : string
+                vector<string> v = { 'a', 'b' }
+                v[0] = v[0] .. v[1]
+                return v[0]
+            end
+            function vec_pop() : string
+                vector<string> v = { 'a', 'b' .. 'c' }
+                string s = v:Pop()
+                return s .. tostring(v:Count())
+            end
+            function vec_remove() : string
+                vector<string> v = { 'a', 'b', 'c' }
+                v:Remove(1)
+                return v[0] .. v[1]
+            end
+            function vec_loop() : string
+                vector<string> v = { 'a', 'b' }
+                string total = ''
+                for string x in v do
+                    total = total .. x
+                end
+                return total
+            end
+            function labels_defaults() : string
+                vector<Label> v
+                v:Add()
+                v:Add({ name = 'x' .. 'y', count = 2, note = 'n' })
+                return v[0].name .. v[1].name .. v[1].note .. tostring(v[1].count) .. '[' .. v[0].note .. ']'
+            end
+            function label_array_defaults() : string
+                array<Label, 2> a
+                a[1].note = 'hello'
+                Label l = a[1]
+                return a[0].name .. l.note .. l.name
+            end
+            function dict_values() : string
+                dict<int, string> d
+                d[1] = 'a'
+                d[2] = 'b' .. 'c'
+                d[1] = d[1] .. d[2]
+                return d[1] .. d:ValueOr(7, '?')
+            end
+            function dict_loop() : string
+                dict<int, string> d = { [1] = 'a', [2] = 'b' }
+                string total = ''
+                for int k, string v in d do
+                    total = total .. tostring(k) .. v
+                end
+                return total
+            end
+            function copy_is_a_copy() : string
+                vector<string> a = { 'x', 'y' }
+                vector<string> b = a
+                b[0] = 'changed'
+                return a[0] .. b[0]
+            end
+
+            -- the containers that are script variables keep copies of the strings
+            function names_set(unsigned i, string text)
+                names[i] = text
+            end
+            function names_get(unsigned i) : string
+                return names[i]
+            end
+            function names_build(int n)
+                names[0] = 'item' .. tostring(n)
+            end
+            function list_add(string text)
+                list:Add(text .. '!')
+            end
+            function list_join() : string
+                string total = ''
+                for string x in list do
+                    total = total .. x
+                end
+                return total
+            end
+            function list_count() : unsigned
+                return list:Count()
+            end
+            function list_replace_keeps_old() : string
+                -- the string that was in the vector is still good for the rest of the call
+                string old = list[0]
+                list[0] = 'new'
+                return old .. list[0]
+            end
+            function list_pop_keeps_value() : string
+                string last = list:Pop()
+                list:Add('other')
+                list:Add('other2')
+                return last
+            end
+            function list_clear_keeps_value() : string
+                string first = list[0]
+                list:Clear()
+                list:Add('after')
+                return first .. list[0]
+            end
+            function list_remove() : string
+                string first = list[0]
+                list:Remove(0)
+                return first
+            end
+            function list_copy_in() : string
+                vector<string> local = { 'p' .. 'q', 'r' }
+                list = local
+                local[0] = 'changed'
+                return list[0]
+            end
+            function list_clear()
+                list:Clear()
+            end
+            function texts_set(int k, string text)
+                texts[k] = text .. ''
+            end
+            function texts_get(int k) : string
+                return texts[k]
+            end
+            function texts_remove(int k) : string
+                string old = texts[k]
+                texts:Remove(k)
+                return old
+            end
+            function texts_clear() : unsigned
+                texts:Clear()
+                return texts:Count()
+            end
+            function labels_add(string name, string note)
+                labels:Add({ name = name .. '', note = note .. '' })
+            end
+            function labels_get(unsigned i) : string
+                return labels[i].name .. '/' .. labels[i].note .. '/' .. tostring(labels[i].count)
+            end
+            function labels_rename(unsigned i, string name)
+                labels[i].name = name .. ''
+            end
+            function labels_default_add()
+                labels:Add()
+            end
+            function label_array_set(string note)
+                label_array[1].note = note .. ''
+            end
+            function label_array_get() : string
+                return label_array[0].name .. label_array[1].note
+            end
+            function label_dict_set(unsigned k, string name)
+                label_dict[k] = { name = name .. '', count = 3 }
+            end
+            function label_dict_get(unsigned k) : string
+                return label_dict[k].name
+            end
+            function names_many(int n)
+                for int i = 1, n do
+                    names[0] = 'abcdefghij' .. tostring(i)
+                    list:Add('abcdefghij' .. tostring(i))
+                end
+            end
+        )");
+
+        const auto u = [](uint32_t v) { return MakeSlot(v); };
+        // (the array of the structs has the default strings, that is what the script variables have)
+        const auto baseline = Allocator::GetStats(Tag::Persistent).in_use;
+        TEST_REQUIRE(baseline > before);
+        TEST_REQUIRE(Text(s.Call("arr_local")) == "xy!");
+        TEST_REQUIRE(Text(s.Call("arr_literal")) == "dbca");
+        TEST_REQUIRE(Text(s.Call("arr_loop")) == "abc");
+        TEST_REQUIRE(Text(s.Call("vec_basic")) == "zeroonetwo!");
+        TEST_REQUIRE(Text(s.Call("vec_literal")) == "ab");
+        TEST_REQUIRE(Text(s.Call("vec_pop")) == "bc1");
+        TEST_REQUIRE(Text(s.Call("vec_remove")) == "ac");
+        TEST_REQUIRE(Text(s.Call("vec_loop")) == "ab");
+        TEST_REQUIRE(Text(s.Call("labels_defaults")) == "nonexyn2[]");
+        TEST_REQUIRE(Text(s.Call("label_array_defaults")) == "nonehellonone");
+        TEST_REQUIRE(Text(s.Call("dict_values")) == "abc?");
+        TEST_REQUIRE(Text(s.Call("dict_loop")) == "1a2b");
+        TEST_REQUIRE(Text(s.Call("copy_is_a_copy")) == "xchanged");
+        // (nothing of that is kept, the containers were made by the calls)
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == baseline);
+
+        // an array that is a script variable has copies of the strings: the string of the call is gone in the next call
+        s.Call("names_set", {u(1), Str("hello")});
+        s.Call("names_build", {MakeSlot(5)});
+        TEST_REQUIRE(Text(s.Call("names_get", {u(1)})) == "hello");
+        TEST_REQUIRE(Text(s.Call("names_get", {u(0)})) == "item5");
+        s.Call("names_build", {MakeSlot(7)});
+        TEST_REQUIRE(Text(s.Call("names_get", {u(0)})) == "item7");
+        TEST_REQUIRE(Text(s.Call("names_get", {u(2)})).empty());
+        // the array that has default strings in a struct
+        TEST_REQUIRE(Text(s.Call("label_array_get")) == "none");
+        s.Call("label_array_set", {Str("note")});
+        TEST_REQUIRE(Text(s.Call("label_array_get")) == "nonenote");
+
+        // a vector
+        s.Call("list_add", {Str("a")});
+        s.Call("list_add", {Str("b")});
+        TEST_REQUIRE(Text(s.Call("list_join")) == "a!b!");
+        TEST_REQUIRE(s.Call("list_count").u == 2u);
+        // what is taken out of the container is good for the rest of the call
+        TEST_REQUIRE(Text(s.Call("list_replace_keeps_old")) == "a!new");
+        TEST_REQUIRE(Text(s.Call("list_join")) == "newb!");
+        TEST_REQUIRE(Text(s.Call("list_pop_keeps_value")) == "b!");
+        TEST_REQUIRE(Text(s.Call("list_join")) == "newotherother2");
+        TEST_REQUIRE(Text(s.Call("list_clear_keeps_value")) == "newafter");
+        TEST_REQUIRE(Text(s.Call("list_remove")) == "after");
+        TEST_REQUIRE(s.Call("list_count").u == 0u);
+        TEST_REQUIRE(Text(s.Call("list_copy_in")) == "pq");
+        TEST_REQUIRE(Text(s.Call("list_join")) == "pqr");
+        s.Call("list_clear");
+        TEST_REQUIRE(s.Call("list_count").u == 0u);
+
+        // a dict
+        s.Call("texts_set", {MakeSlot(1), Str("one")});
+        s.Call("texts_set", {MakeSlot(2), Str("two")});
+        TEST_REQUIRE(Text(s.Call("texts_get", {MakeSlot(2)})) == "two");
+        TEST_REQUIRE(Text(s.Call("texts_remove", {MakeSlot(1)})) == "one");
+        TEST_REQUIRE(Text(s.Call("texts_get", {MakeSlot(2)})) == "two");
+        TEST_REQUIRE(s.Call("texts_clear").u == 0u);
+
+        // structs that have strings, in a vector, an array and a dict
+        s.Call("labels_add", {Str("n1"), Str("m1")});
+        TEST_REQUIRE(Text(s.Call("labels_get", {u(0)})) == "n1/m1/0");
+        s.Call("labels_rename", {u(0), Str("zz")});
+        TEST_REQUIRE(Text(s.Call("labels_get", {u(0)})) == "zz/m1/0");
+        s.Call("labels_default_add");
+        TEST_REQUIRE(Text(s.Call("labels_get", {u(1)})) == "none//0");
+        s.Call("label_dict_set", {u(5), Str("qq")});
+        TEST_REQUIRE(Text(s.Call("label_dict_get", {u(5)})) == "qq");
+
+        // many strings, and the limit of the allocator: a script error and the state is whole
+        s.Call("names_many", {MakeSlot(1000)});
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before + 1000 * 10);
+        TEST_REQUIRE(s.Call("list_count").u == 1000u);
+        TEST_REQUIRE(Text(s.Call("names_get", {u(0)})) == "abcdefghij1000");
+        const auto now = Allocator::GetStats(Tag::Persistent).in_use;
+        Allocator::SetLimit(Tag::Persistent, now + 200);
+        {
+            const auto fn = s.Find("names_many");
+            const Slot arg = MakeSlot(1000);
+            Slot result {};
+            std::string error;
+            TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+            TEST_REQUIRE(Contains(error, "the script used too much memory"));
+        }
+        Allocator::SetLimit(Tag::Persistent, 0);
+    }
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+}
+
+void unit_test_compile_dict_string_keys()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using Tag = Allocator::Tag;
+    const auto before = Allocator::GetStats(Tag::Persistent).in_use;
+    {
+        Script s(R"(
+            struct Info
+                string title = 'untitled'
+                int level
+            end
+            dict<string, int> counts
+            dict<string, string> aliases
+            dict<string, Info> infos
+            dict<string, int> table = { ['one'] = 1, ['two'] = 2 }
+
+            function local_basic() : int
+                dict<string, int> d
+                d['a'] = 1
+                d['b' .. 'c'] = 2
+                d['a'] += 5
+                return d['a'] * 100 + d['bc'] * 10 + int(d:Count())
+            end
+            function local_has() : int
+                dict<string, int> d = { ['x' .. 'y'] = 1 }
+                int r = 0
+                if d:Has('xy') then r += 1 end
+                if d:Has('x') then r += 10 end
+                if d:Has('') then r += 100 end
+                return r
+            end
+            function empty_key() : int
+                dict<string, int> d
+                d[''] = 7
+                return d[''] + int(d:Count())
+            end
+            function remove_and_order() : string
+                dict<string, int> d = { ['a'] = 1, ['b'] = 2, ['c'] = 3 }
+                bool had = d:Remove('b')
+                d:Remove('missing')
+                d['b'] = 9
+                string order = ''
+                for string k, int v in d do
+                    order = order .. k .. tostring(v)
+                end
+                return order
+            end
+            function keys_only() : string
+                dict<string, int> d = { ['x'] = 1, ['y'] = 2 }
+                string order = ''
+                for string k in d do
+                    order = order .. k
+                end
+                return order
+            end
+            function value_or_string() : string
+                dict<string, string> d = { ['a'] = 'A' }
+                return d:ValueOr('a', '?') .. d:ValueOr('b', '?')
+            end
+            function struct_values() : string
+                dict<string, Info> d
+                d['k'] = { level = 3 }
+                d['k'].level += 1
+                d['j'] = { title = 'jj' }
+                return d['k'].title .. tostring(d['k'].level) .. d['j'].title
+            end
+            function copy_is_a_copy() : int
+                dict<string, int> a = { ['x'] = 1 }
+                dict<string, int> b = a
+                b['x'] = 5
+                b['y'] = 6
+                return a['x'] * 100 + int(a:Count()) * 10 + int(b:Count())
+            end
+            function missing() : int
+                dict<string, int> d = { ['a'] = 1 }
+                return d['zz']
+            end
+            function missing_long() : int
+                dict<string, int> d
+                return d['a very long key that is more than forty characters long for sure']
+            end
+            function many(int n) : int
+                dict<string, int> d
+                for int i = 1, n do
+                    d['key' .. tostring(i)] = i
+                end
+                int total = 0
+                for int i = 1, n do
+                    total += d['key' .. tostring(i)]
+                end
+                return total
+            end
+
+            function counts_bump(string key) : int
+                counts[key .. ''] = counts:ValueOr(key, 0) + 1
+                return counts[key]
+            end
+            function counts_get(string key) : int
+                return counts:ValueOr(key, -1)
+            end
+            function counts_make(int n) : int
+                -- the keys are made in the call
+                counts['k' .. tostring(n)] = n
+                return int(counts:Count())
+            end
+            function counts_remove(string key) : bool
+                return counts:Remove(key)
+            end
+            function counts_clear()
+                counts:Clear()
+            end
+            function counts_keys() : string
+                string order = ''
+                for string k, int v in counts do
+                    order = order .. k .. ','
+                end
+                return order
+            end
+            function counts_copy_in() : string
+                dict<string, int> local = { ['p' .. 'q'] = 1, ['r'] = 2 }
+                counts = local
+                local['pq'] = 100
+                return counts_keys() .. tostring(counts['pq'])
+            end
+            function aliases_set(string a, string b)
+                aliases[a .. ''] = b .. ''
+            end
+            function aliases_get(string a) : string
+                return aliases[a]
+            end
+            function aliases_replace_keeps_old(string a) : string
+                string old = aliases[a]
+                aliases[a] = 'replaced'
+                return old .. aliases[a]
+            end
+            function infos_set(string k, string title)
+                infos[k .. ''] = { title = title .. '', level = 2 }
+            end
+            function infos_get(string k) : string
+                return infos[k].title .. tostring(infos[k].level)
+            end
+            function table_get(string k) : int
+                return table[k]
+            end
+            function many_global(int n)
+                for int i = 1, n do
+                    counts['abcdefghij' .. tostring(i)] = i
+                end
+            end
+        )");
+
+        const auto baseline = Allocator::GetStats(Tag::Persistent).in_use;
+        TEST_REQUIRE(s.Call("local_basic").i == 622);
+        TEST_REQUIRE(s.Call("local_has").i == 1);
+        TEST_REQUIRE(s.Call("empty_key").i == 8);
+        TEST_REQUIRE(Text(s.Call("remove_and_order")) == "a1c3b9");
+        TEST_REQUIRE(Text(s.Call("keys_only")) == "xy");
+        TEST_REQUIRE(Text(s.Call("value_or_string")) == "A?");
+        TEST_REQUIRE(Text(s.Call("struct_values")) == "untitled4jj");
+        TEST_REQUIRE(s.Call("copy_is_a_copy").i == 100 + 10 + 2);
+        TEST_REQUIRE(s.Call("many", {MakeSlot(3000)}).i == 3000 * 3001 / 2);
+        // (the table of the last call was in the allocator until now, the next call gives it back)
+        s.Call("local_has");
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == baseline);
+
+        const auto fails = [&](const char* name, const char* text) {
+            const auto fn = s.Find(name);
+            Slot result {};
+            std::string error;
+            const bool ok = s.vm.TryCall(fn, nullptr, 0, &result, &error);
+            if (ok || error.find(text) == std::string::npos)
+                std::fprintf(stderr, "%s: expected '%s' got ok=%d '%s'\n", name, text, ok, error.c_str());
+            TEST_REQUIRE(!ok);
+            TEST_REQUIRE(Contains(error, text));
+        };
+        fails("missing", "the key 'zz' is not in the dict");
+        fails("missing_long", "the key 'a very long key that is more than forty ' is not in the dict");
+
+        // the dicts that are script variables keep copies of the keys and the values
+        TEST_REQUIRE(s.Call("counts_bump", {Str("apple")}).i == 1);
+        TEST_REQUIRE(s.Call("counts_bump", {Str("apple")}).i == 2);
+        TEST_REQUIRE(s.Call("counts_bump", {Str("pear")}).i == 1);
+        TEST_REQUIRE(s.Call("counts_get", {Str("apple")}).i == 2);
+        TEST_REQUIRE(s.Call("counts_get", {Str("nothing")}).i == -1);
+        TEST_REQUIRE(s.Call("counts_make", {MakeSlot(5)}).i == 3);
+        TEST_REQUIRE(s.Call("counts_make", {MakeSlot(6)}).i == 4);
+        TEST_REQUIRE(s.Call("counts_get", {Str("k5")}).i == 5);
+        TEST_REQUIRE(Text(s.Call("counts_keys")) == "apple,pear,k5,k6,");
+        TEST_REQUIRE(s.Call("counts_remove", {Str("pear")}).i == 1);
+        TEST_REQUIRE(s.Call("counts_remove", {Str("pear")}).i == 0);
+        TEST_REQUIRE(Text(s.Call("counts_keys")) == "apple,k5,k6,");
+        TEST_REQUIRE(s.Call("counts_get", {Str("k6")}).i == 6);
+        TEST_REQUIRE(Text(s.Call("counts_copy_in")) == "pq,r,1");
+        s.Call("counts_clear");
+        TEST_REQUIRE(Text(s.Call("counts_keys")).empty());
+
+        s.Call("aliases_set", {Str("a"), Str("b")});
+        s.Call("aliases_set", {Str("c"), Str("d")});
+        TEST_REQUIRE(Text(s.Call("aliases_get", {Str("c")})) == "d");
+        TEST_REQUIRE(Text(s.Call("aliases_replace_keeps_old", {Str("a")})) == "breplaced");
+        TEST_REQUIRE(Text(s.Call("aliases_get", {Str("a")})) == "replaced");
+        s.Call("infos_set", {Str("x"), Str("title x")});
+        TEST_REQUIRE(Text(s.Call("infos_get", {Str("x")})) == "title x2");
+        TEST_REQUIRE(s.Call("table_get", {Str("two")}).i == 2);
+
+        // many keys, a growing table, and the limit of the allocator
+        s.Call("many_global", {MakeSlot(2000)});
+        TEST_REQUIRE(s.Call("counts_get", {Str("abcdefghij1234")}).i == 1234);
+        TEST_REQUIRE(s.Call("counts_get", {Str("abcdefghij2000")}).i == 2000);
+        const auto now = Allocator::GetStats(Tag::Persistent).in_use;
+        Allocator::SetLimit(Tag::Persistent, now + 300);
+        {
+            const auto fn = s.Find("many_global");
+            const Slot arg = MakeSlot(100000);
+            Slot result {};
+            std::string error;
+            TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+            TEST_REQUIRE(Contains(error, "the script used too much memory"));
+        }
+        Allocator::SetLimit(Tag::Persistent, 0);
+        TEST_REQUIRE(s.Call("counts_get", {Str("abcdefghij1234")}).i == 1234);
+    }
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+}
+
 void unit_test_compile_vector_errors()
 {
     TEST_CASE(test::Type::Feature)
 
     const auto error = [](const std::string& source) { return CompileError(source); };
-    TEST_REQUIRE(Contains(error("function f() vector<string> v end"), "a vector of strings is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() vector<array<int, 2>> v end"), "a vector of arrays is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() vector<vector<int>> v end"), "a vector of vectors is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() array<vector<int>, 2> v end"), "an array of vectors is not supported yet"));
-    TEST_REQUIRE(Contains(error("struct S string name end\nfunction f() vector<S> v end"), "the struct has a string"));
     TEST_REQUIRE(Contains(error("struct S vector<int> a end"), "cannot be a vector"));
         // the type of the elements is part of the type
     TEST_REQUIRE(Contains(error("function f() vector<int> a = vector<float>{ 1.0 } end"), "makes vector<float> but vector<int> is needed"));
@@ -3450,10 +3964,8 @@ void unit_test_compile_array_errors()
     const auto error = [](const std::string& source) { return CompileError(source); };
     TEST_REQUIRE(Contains(error("function f() array<int, 0> a end"), "an array needs at least one element"));
     TEST_REQUIRE(Contains(error("function f() array<int, 70000> a end"), "the array is too large"));
-    TEST_REQUIRE(Contains(error("function f() array<string, 2> a end"), "an array of strings is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() array<array<int, 2>, 2> a end"), "an array of arrays is not supported yet"));
     TEST_REQUIRE(Contains(error("function f() array<Node, 2> a end"), "an array cannot hold"));
-    TEST_REQUIRE(Contains(error("struct S string name end\nfunction f() array<S, 2> a end"), "the struct has a string"));
     TEST_REQUIRE(Contains(error("struct S array<int, 2> a end"), "cannot be an array"));
         // the type of the elements and the number are part of the type
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a = array<int, 3>{ 1, 2, 3 } end"), "makes array<int, 3> but array<int, 2> is needed"));
@@ -7950,6 +8462,8 @@ int test_main(int argc, char* argv[])
     unit_test_compile_array_errors();
     unit_test_compile_vector_containers();
     unit_test_compile_vector_errors();
+    unit_test_compile_container_strings();
+    unit_test_compile_dict_string_keys();
     unit_test_compile_dicts();
     unit_test_compile_dict_errors();
     unit_test_compile_struct_variables();

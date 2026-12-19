@@ -27,6 +27,7 @@
 #include "script/arena.h"
 #include "script/assembler.h"
 #include "script/allocator.h"
+#include "script/intrinsic.h"
 #include "script/native.h"
 #include "script/verify.h"
 #include "script/vm.h"
@@ -91,6 +92,24 @@ void ExpectRejected(const Program& program, const char* text)
 
 bool Contains(const std::string& text, const std::string& part)
 { return text.find(part) != std::string::npos; }
+
+// An intrinsic: the arguments (registers, or numbers) are copied to the registers from the window, the result
+// is in the register ret.
+struct IntrArg { bool imm; int value; };
+IntrArg R(int reg)    { return IntrArg{false, reg}; }
+IntrArg N(int number) { return IntrArg{true, number}; }
+void Intr(Assembler& as, Intrinsic id, unsigned ret, unsigned window, std::initializer_list<IntrArg> args)
+{
+    unsigned i = 0;
+    for (const auto& arg : args)
+    {
+        if (arg.imm)
+            as.EmitImm(Op::LOADI, window + i, arg.value);
+        else as.Emit(Op::MOV, window + i, arg.value);
+        ++i;
+    }
+    as.Emit(Op::CALL_INTRINSIC, ret, static_cast<unsigned>(id), window);
+}
 
 } // namespace
 
@@ -318,16 +337,16 @@ void unit_test_arrays_in_memory()
         std::memcpy(proto.data() + 4, &one_and_a_half, 4);
         program.blobs.push_back(proto);
 
-        as.BeginFunction("f", 0, 12);
+        as.BeginFunction("f", 0, 16);
         as.Emit(Op::ARR_NEW, 0, 3, 8);
-        as.Emit(Op::ARR_FILL, 0, 0);
+        Intr(as, Intrinsic::ArrayFill, 12, 12, {R(0), N(0)});
         as.EmitImm(Op::LOADI, 1, 2);
         as.Emit(Op::ARR_IDX, 2, 0, 1);
         as.Emit(Op::LD32, 3, 2, 0);
         as.Emit(Op::LD32, 4, 2, 4);
         // a copy is a copy: change the copy and read both
         as.Emit(Op::ARR_NEW, 5, 3, 8);
-        as.Emit(Op::ARR_COPY, 5, 0);
+        Intr(as, Intrinsic::ArrayCopy, 12, 12, {R(5), R(0)});
         as.Emit(Op::ARR_IDX, 6, 5, 1);
         as.EmitImm(Op::LOADI, 7, 99);
         as.Emit(Op::ST32, 6, 7, 0);
@@ -339,9 +358,9 @@ void unit_test_arrays_in_memory()
         as.Emit(Op::ADD_I, 11, 11, 3);
         as.Emit(Op::RET, 11);
         as.EndFunction();
-        as.BeginFunction("float_of_filled", 0, 8);
+        as.BeginFunction("float_of_filled", 0, 12);
         as.Emit(Op::ARR_NEW, 0, 3, 8);
-        as.Emit(Op::ARR_FILL, 0, 0);
+        Intr(as, Intrinsic::ArrayFill, 8, 8, {R(0), N(0)});
         as.EmitImm(Op::LOADI, 1, 1);
         as.Emit(Op::ARR_IDX, 2, 0, 1);
         as.Emit(Op::LD32, 3, 2, 4);
@@ -395,12 +414,37 @@ void unit_test_arrays_in_memory()
     {
         Program program;
         Assembler as(program);
-        as.BeginFunction("f", 0, 4);
+        as.BeginFunction("f", 0, 8);
         as.Emit(Op::ARR_NEW, 0, 1, 4);
-        as.Emit(Op::ARR_FILL, 0, 3);
+        Intr(as, Intrinsic::ArrayFill, 4, 4, {R(0), N(3)});
         as.Emit(Op::RET0);
         as.EndFunction();
-        ExpectRejected(program, "block of bytes 3 does not exist");
+        // (the number of the block is in a register, so it is the call that finds out)
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        Slot result {};
+        TEST_REQUIRE(!vm.TryCall(0, nullptr, 0, &result, &error));
+        TEST_REQUIRE(Contains(error, "the starting value does not exist"));
+    }
+    // the verifier checks the intrinsic call
+    {
+        Program program;
+        Assembler as(program);
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::CALL_INTRINSIC, 0, 1000, 1);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "the intrinsic 1000 does not exist");
+    }
+    {
+        Program program;
+        Assembler as(program);
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::CALL_INTRINSIC, 0, static_cast<unsigned>(Intrinsic::VectorInsert), 3);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "intrinsic arguments starting at r3 are out of range");
     }
     {
         Program program;
@@ -434,24 +478,24 @@ void unit_test_vectors_in_memory()
     {
         Program program;
         Assembler as(program);
-        as.BeginFunction("f", 0, 16);
+        as.BeginFunction("f", 0, 20);
         as.Emit(Op::VEC_NEW, 0, 4, 0);
         for (int value : {10, 20, 30})
         {
-            as.Emit(Op::VEC_ADD, 2, 0);
+            Intr(as, Intrinsic::VectorAdd, 2, 16, {R(0)});
             as.EmitImm(Op::LOADI, 1, value);
             as.Emit(Op::ST32, 2, 1, 0);
         }
         // insert 15 at the index 1: 10 15 20 30
         as.EmitImm(Op::LOADI, 3, 1);
-        as.Emit(Op::VEC_INSERT, 2, 0, 3);
+        Intr(as, Intrinsic::VectorInsert, 2, 16, {R(0), R(3)});
         as.EmitImm(Op::LOADI, 1, 15);
         as.Emit(Op::ST32, 2, 1, 0);
         // remove the first: 15 20 30
         as.EmitImm(Op::LOADI, 3, 0);
-        as.Emit(Op::VEC_REMOVE, 0, 3);
+        Intr(as, Intrinsic::VectorRemove, 16, 16, {R(0), R(3)});
         // take the last: 30, the vector is 15 20
-        as.Emit(Op::VEC_POP, 2, 0);
+        Intr(as, Intrinsic::VectorPop, 2, 16, {R(0)});
         as.Emit(Op::LD32, 4, 2, 0);
         as.Emit(Op::VEC_COUNT, 5, 0);
         // the element 1 is 20
@@ -469,22 +513,22 @@ void unit_test_vectors_in_memory()
         as.EndFunction();
 
         // the errors
-        as.BeginFunction("empty_pop", 0, 4);
+        as.BeginFunction("empty_pop", 0, 8);
         as.Emit(Op::VEC_NEW, 0, 4, 0);
-        as.Emit(Op::VEC_POP, 1, 0);
+        Intr(as, Intrinsic::VectorPop, 1, 4, {R(0)});
         as.Emit(Op::RET0);
         as.EndFunction();
-        as.BeginFunction("out_of_range", 1, 4);
+        as.BeginFunction("out_of_range", 1, 8);
         as.Emit(Op::VEC_NEW, 1, 4, 0);
-        as.Emit(Op::VEC_ADD, 2, 1);
+        Intr(as, Intrinsic::VectorAdd, 2, 4, {R(1)});
         as.Emit(Op::VEC_IDX, 2, 1, 0);
         as.Emit(Op::RET0);
         as.EndFunction();
-        as.BeginFunction("loop_check", 0, 8);
+        as.BeginFunction("loop_check", 0, 12);
         as.Emit(Op::VEC_NEW, 0, 4, 0);
         as.Emit(Op::VEC_VERSION, 1, 0);
         as.Emit(Op::VEC_CHECK, 0, 1);
-        as.Emit(Op::VEC_ADD, 2, 0);
+        Intr(as, Intrinsic::VectorAdd, 2, 8, {R(0)});
         as.Emit(Op::VEC_CHECK, 0, 1);
         as.Emit(Op::RET0);
         as.EndFunction();
@@ -510,7 +554,7 @@ void unit_test_vectors_in_memory()
         Program program;
         Assembler as(program);
         // 3000 elements of 4 bytes
-        as.BeginFunction("fill", 0, 8);
+        as.BeginFunction("fill", 0, 12);
         as.Emit(Op::VEC_NEW, 0, 4, 0);
         as.EmitImm(Op::LOADI, 1, 0);
         as.EmitImm(Op::LOADI, 2, 3000);
@@ -518,7 +562,7 @@ void unit_test_vectors_in_memory()
         auto end = as.NewLabel();
         as.Bind(top);
         as.Branch(Op::JLE_I, 2, 1, end);
-        as.Emit(Op::VEC_ADD, 3, 0);
+        Intr(as, Intrinsic::VectorAdd, 3, 8, {R(0)});
         as.Emit(Op::ST32, 3, 1, 0);
         as.Emit(Op::ADDI_I, 1, 1, 1);
         as.Jump(top);
@@ -558,9 +602,9 @@ void unit_test_vectors_in_memory()
         Assembler as(program);
         program.global_bytes = 32;
         program.global_vectors.push_back(Program::GlobalVector {0, 4});
-        as.BeginFunction("push", 1, 6);
+        as.BeginFunction("push", 1, 10);
         as.EmitImm(Op::ARR_GADDR, 2, 0);
-        as.Emit(Op::VEC_ADD, 3, 2);
+        Intr(as, Intrinsic::VectorAdd, 3, 6, {R(2)});
         as.Emit(Op::ST32, 3, 0, 0);
         as.Emit(Op::RET0);
         as.EndFunction();
@@ -602,12 +646,17 @@ void unit_test_vectors_in_memory()
     {
         Program program;
         Assembler as(program);
-        as.BeginFunction("f", 0, 4);
+        as.BeginFunction("f", 0, 8);
         as.Emit(Op::VEC_NEW, 0, 4, 0);
-        as.Emit(Op::VEC_ADD_D, 1, 0, 2);
+        Intr(as, Intrinsic::VectorAddDefault, 1, 4, {R(0), N(2)});
         as.Emit(Op::RET0);
         as.EndFunction();
-        ExpectRejected(program, "block of bytes 2 does not exist");
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        Slot result {};
+        TEST_REQUIRE(!vm.TryCall(0, nullptr, 0, &result, &error));
+        TEST_REQUIRE(Contains(error, "the starting value does not exist"));
     }
 }
 
@@ -620,7 +669,7 @@ void unit_test_dicts_in_memory()
         Program program;
         Assembler as(program);
         // set(5) = 50, set(7) = 70, set(5) = 55, has, remove, count
-        as.BeginFunction("f", 0, 16);
+        as.BeginFunction("f", 0, 20);
         as.Emit(Op::DICT_NEW, 0, 8, 4);
         for (const auto& [key, value] : {std::pair{5, 50}, std::pair{7, 70}, std::pair{5, 55}})
         {
@@ -636,13 +685,13 @@ void unit_test_dicts_in_memory()
         as.Emit(Op::LD32, 5, 2, 0);
         // has 7: true, has 9: false
         as.EmitImm(Op::LOADI, 1, 7);
-        as.Emit(Op::DICT_HAS, 6, 0, 1);
+        Intr(as, Intrinsic::DictHas, 6, 16, {R(0), R(1)});
         as.EmitImm(Op::LOADI, 1, 9);
-        as.Emit(Op::DICT_HAS, 7, 0, 1);
+        Intr(as, Intrinsic::DictHas, 7, 16, {R(0), R(1)});
         // remove 5: true, and again: false. 7 is the only one left, it is at the entry 0
         as.EmitImm(Op::LOADI, 1, 5);
-        as.Emit(Op::DICT_REMOVE, 8, 0, 1);
-        as.Emit(Op::DICT_REMOVE, 9, 0, 1);
+        Intr(as, Intrinsic::DictRemove, 8, 16, {R(0), R(1)});
+        Intr(as, Intrinsic::DictRemove, 9, 16, {R(0), R(1)});
         as.EmitImm(Op::LOADI, 1, 0);
         as.Emit(Op::DICT_ENTRY, 2, 0, 1);
         as.Emit(Op::LD32, 10, 2, 0);

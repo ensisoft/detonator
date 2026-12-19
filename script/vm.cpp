@@ -30,6 +30,7 @@
 #include "base/assert.h"
 #include "script/native.h"
 #include "script/dict.h"
+#include "script/intrinsic.h"
 #include "script/verify.h"
 #include "script/vm.h"
 
@@ -152,15 +153,41 @@ VM::VM(size_t stack_slots, size_t max_frames, size_t arena_limit)
 
 VM::~VM()
 {
-    ReleaseGlobalVectors();
+    ReleaseGlobalContainers();
 }
 
-void VM::ReleaseGlobalVectors()
+// The memory that the containers of the script variables own is given back: the buffers of the vectors and
+// the dicts, and the copies of the strings that the elements have.
+void VM::ReleaseGlobalContainers()
 {
     auto* bytes = reinterpret_cast<char*>(mGlobalBytes.data());
-    for (const auto offset : mGlobalVectors)
-        VectorRelease(reinterpret_cast<VectorHeader*>(bytes + offset));
-    mGlobalVectors.clear();
+    const auto free_strings = [](const std::vector<uint32_t>& layout, const char* elements, uint32_t count, uint32_t stride) {
+        for (uint32_t i=0; i<count; ++i)
+        {
+            for (const auto offset : layout)
+            {
+                StringRef string;
+                std::memcpy(&string, elements + static_cast<size_t>(i) * stride + offset, sizeof(string));
+                if (string.size)
+                    Allocator::Free(Allocator::Tag::Persistent, const_cast<char*>(string.data), string.size, 1);
+            }
+        }
+    };
+    for (const auto& container : mGlobalContainers)
+    {
+        char* at = bytes + container.offset;
+        if (container.kind == GlobalContainer::Kind::Array)
+        {
+            ArrayHeader header;
+            std::memcpy(&header, at, sizeof(header));
+            free_strings(container.strings, at + kArrayHeaderSize, header.count, header.stride);
+            continue;
+        }
+        auto* vec = reinterpret_cast<VectorHeader*>(at);
+        free_strings(container.strings, vec->data, vec->count, vec->stride);
+        VectorRelease(vec);
+    }
+    mGlobalContainers.clear();
 }
 
 bool VM::Load(const Program* program, std::string* error)
@@ -355,41 +382,54 @@ size_t VM::ClearDeadReferences()
     return cleared;
 }
 
-// A string that is stored in a script variable is copied. Its memory lives as
-// long as the variable holds it. The new copy is made first because the value
-// can be the old string of the variable. The old string is freed later since
-// the same call can still be using it.
 void VM::ResetGlobalArrays()
 {
-    ReleaseGlobalVectors();
+    ReleaseGlobalContainers();
     mGlobalBytes.assign((mProgram->global_bytes + 15) / 16, MakeSlot(0));
     auto* bytes = reinterpret_cast<char*>(mGlobalBytes.data());
+    const auto& layouts = mProgram->string_layouts;
+    const auto flags_of = [](uint32_t layout) { return kVectorPersistent | (layout << kContainerLayoutShift); };
+    const auto track = [&](GlobalContainer::Kind kind, uint32_t offset, uint32_t layout, bool always) {
+        if (!always && layout == 0)
+            return;
+        GlobalContainer container;
+        container.kind   = kind;
+        container.offset = offset;
+        if (layout)
+            container.strings = layouts[layout - 1];
+        mGlobalContainers.push_back(std::move(container));
+    };
     for (const auto& array : mProgram->global_arrays)
     {
-        const ArrayHeader header {array.count, array.stride, {0, 0}};
+        const ArrayHeader header {array.count, array.stride, flags_of(array.layout), 0};
         std::memcpy(bytes + array.offset, &header, sizeof(header));
+        track(GlobalContainer::Kind::Array, array.offset, array.layout, false);
     }
     for (const auto& vec : mProgram->global_vectors)
     {
         VectorHeader header {};
         header.stride = vec.stride;
-        header.flags  = kVectorPersistent;
+        header.flags  = flags_of(vec.layout);
         std::memcpy(bytes + vec.offset, &header, sizeof(header));
-        mGlobalVectors.push_back(vec.offset);
+        track(GlobalContainer::Kind::Vector, vec.offset, vec.layout, true);
     }
     for (const auto& dict : mProgram->global_dicts)
     {
         DictHeader header {};
         header.base.stride  = dict.stride;
-        header.base.flags   = kVectorPersistent;
+        header.base.flags   = flags_of(dict.layout);
         header.value_offset = dict.value_offset;
         header.key_kind     = dict.key_kind;
         std::memcpy(bytes + dict.offset, &header, sizeof(header));
         // (the buffer is released like the one of a vector, the header starts like it)
-        mGlobalVectors.push_back(dict.offset);
+        track(GlobalContainer::Kind::Vector, dict.offset, dict.layout, true);
     }
 }
 
+// A string that is stored in a script variable is copied. Its memory lives as
+// long as the variable holds it. The new copy is made first because the value
+// can be the old string of the variable. The old string is freed later since
+// the same call can still be using it.
 bool VM::StoreGlobalString(uint32_t index, StringRef text)
 {
     MemoryBlock copy;
@@ -459,6 +499,23 @@ void VM::CallNative(uint32_t index, Slot* args, Slot* ret, const Function* fn, c
     {
         const auto message = mProgram->registry->Get(index).name + ": " + error.what();
         Fail(message.c_str(), fn, pc, top);
+    }
+}
+
+// Call an intrinsic, the mistakes of the script get the call stack like the ones of the natives.
+void VM::CallIntrinsic(uint32_t id, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top)
+{
+    IntrinsicContext context;
+    context.arena     = &mArena;
+    context.program   = mProgram;
+    context.graveyard = &mGraveyard;
+    try
+    {
+        script::CallIntrinsic(static_cast<Intrinsic>(id), context, args, ret);
+    }
+    catch (const RuntimeError& error)
+    {
+        Fail(error.what(), fn, pc, top);
     }
 }
 
@@ -769,21 +826,9 @@ Slot VM::Run(const Function* fn)
         if (SCRIPT_UNLIKELY(!ptr))
             FAIL("the script used too much memory for the arrays");
         std::memset(ptr, 0, size);
-        const ArrayHeader header {static_cast<uint32_t>(count), static_cast<uint32_t>(stride), {0, 0}};
+        const ArrayHeader header {static_cast<uint32_t>(count), static_cast<uint32_t>(stride), 0, 0};
         std::memcpy(ptr, &header, sizeof(header));
         RA = MakeSlot(static_cast<void*>(ptr));
-        NEXT();
-    }
-    CASE(ARR_FILL) {
-        char* array = static_cast<char*>(RA.p);
-        ArrayHeader header;
-        std::memcpy(&header, array, sizeof(header));
-        const auto& blob = blobs[pc->b];
-        if (SCRIPT_UNLIKELY(blob.size() != header.stride))
-            FAIL("the starting value does not fit the elements of the array");
-        char* element = array + kArrayHeaderSize;
-        for (uint32_t i=0; i<header.count; ++i, element += header.stride)
-            std::memcpy(element, blob.data(), header.stride);
         NEXT();
     }
     CASE(ARR_GADDR) {
@@ -805,19 +850,8 @@ Slot VM::Run(const Function* fn)
         RA = MakeSlot(static_cast<void*>(array + kArrayHeaderSize + static_cast<size_t>(index) * header.stride));
         NEXT();
     }
-    CASE(ARR_COPY) {
-        char* dst = static_cast<char*>(RA.p);
-        const char* src = static_cast<const char*>(RB.p);
-        ArrayHeader dst_header, src_header;
-        std::memcpy(&dst_header, dst, sizeof(dst_header));
-        std::memcpy(&src_header, src, sizeof(src_header));
-        if (SCRIPT_UNLIKELY(dst_header.count != src_header.count || dst_header.stride != src_header.stride))
-            FAIL("the arrays are not of the same type");
-        std::memmove(dst + kArrayHeaderSize, src + kArrayHeaderSize, static_cast<size_t>(dst_header.count) * dst_header.stride);
-        NEXT();
-    }
-
-    // vectors: the header is where the register points, the elements are in its buffer
+    // vectors: the header is where the register points, the elements are in its buffer. (The operations that don't
+    // have a typed value are the intrinsics.)
     #define VECTOR(reg) (static_cast<VectorHeader*>((reg).p))
     CASE(VEC_NEW) {
         auto* vec = reinterpret_cast<VectorHeader*>(arena->AllocateAligned(kVectorHeaderSize, 16));
@@ -843,98 +877,11 @@ Slot VM::Run(const Function* fn)
         RA = MakeSlot(static_cast<void*>(vec->data + static_cast<size_t>(index) * vec->stride));
         NEXT();
     }
-    CASE(VEC_ADD)
-    CASE(VEC_ADD_D) {
-        auto* vec = VECTOR(RB);
-        if (SCRIPT_UNLIKELY(vec->count == 0xffffffffu || !VectorReserve(vec, vec->count + 1, arena)))
-            FAIL("the script used too much memory for the vectors");
-        char* element = vec->data + static_cast<size_t>(vec->count) * vec->stride;
-        if (pc->GetOp() == Op::VEC_ADD_D)
-        {
-            const auto& blob = blobs[pc->c];
-            if (SCRIPT_UNLIKELY(blob.size() != vec->stride))
-                FAIL("the starting value does not fit the elements of the vector");
-            std::memcpy(element, blob.data(), vec->stride);
-        }
-        else std::memset(element, 0, vec->stride);
-        vec->count++;
-        vec->version++;
-        RA = MakeSlot(static_cast<void*>(element));
-        NEXT();
-    }
-    CASE(VEC_INSERT) {
-        auto* vec = VECTOR(RB);
-        const uint32_t index = RC.u;
-        if (SCRIPT_UNLIKELY(index > vec->count))
-        {
-            char message[96];
-            std::snprintf(message, sizeof(message), "the index %u is out of range, the vector has %u elements",
-                          static_cast<unsigned>(index), static_cast<unsigned>(vec->count));
-            FAIL(message);
-        }
-        if (SCRIPT_UNLIKELY(vec->count == 0xffffffffu || !VectorReserve(vec, vec->count + 1, arena)))
-            FAIL("the script used too much memory for the vectors");
-        char* element = vec->data + static_cast<size_t>(index) * vec->stride;
-        std::memmove(element + vec->stride, element, static_cast<size_t>(vec->count - index) * vec->stride);
-        std::memset(element, 0, vec->stride);
-        vec->count++;
-        vec->version++;
-        RA = MakeSlot(static_cast<void*>(element));
-        NEXT();
-    }
-    CASE(VEC_REMOVE) {
-        auto* vec = VECTOR(RA);
-        const uint32_t index = RB.u;
-        if (SCRIPT_UNLIKELY(index >= vec->count))
-        {
-            char message[96];
-            std::snprintf(message, sizeof(message), "the index %u is out of range, the vector has %u elements",
-                          static_cast<unsigned>(index), static_cast<unsigned>(vec->count));
-            FAIL(message);
-        }
-        char* element = vec->data + static_cast<size_t>(index) * vec->stride;
-        std::memmove(element, element + vec->stride, static_cast<size_t>(vec->count - index - 1) * vec->stride);
-        vec->count--;
-        vec->version++;
-        NEXT();
-    }
-    CASE(VEC_POP) {
-        auto* vec = VECTOR(RB);
-        if (SCRIPT_UNLIKELY(vec->count == 0))
-            FAIL("the vector is empty, there is nothing to take");
-        vec->count--;
-        vec->version++;
-        // the element is still in the buffer until the next one is added
-        RA = MakeSlot(static_cast<void*>(vec->data + static_cast<size_t>(vec->count) * vec->stride));
-        NEXT();
-    }
-    CASE(VEC_CLEAR) {
-        auto* vec = VECTOR(RA);
-        vec->count = 0;
-        vec->version++;
-        NEXT();
-    }
     CASE(VEC_COUNT) { RA = MakeSlot(VECTOR(RB)->count); NEXT(); }
     CASE(VEC_VERSION) { RA = MakeSlot(VECTOR(RB)->version); NEXT(); }
     CASE(VEC_CHECK) {
         if (SCRIPT_UNLIKELY(VECTOR(RA)->version != RB.u))
             FAIL("the vector was changed while the loop goes through it");
-        NEXT();
-    }
-    CASE(VEC_COPY) {
-        auto* dst = VECTOR(RA);
-        const auto* src = VECTOR(RB);
-        if (SCRIPT_UNLIKELY(dst->stride != src->stride))
-            FAIL("the vectors are not of the same type");
-        if (dst != src)
-        {
-            if (SCRIPT_UNLIKELY(!VectorReserve(dst, src->count, arena)))
-                FAIL("the script used too much memory for the vectors");
-            if (src->count)
-                std::memcpy(dst->data, src->data, static_cast<size_t>(src->count) * src->stride);
-            dst->count = src->count;
-        }
-        dst->version++;
         NEXT();
     }
     #undef VECTOR
@@ -943,11 +890,14 @@ Slot VM::Run(const Function* fn)
     #define DICT(reg) (static_cast<DictHeader*>((reg).p))
     #define DICT_KEY_FAIL(dict, key)                                                                           \
         {                                                                                                      \
-            char message[96];                                                                                  \
-            if ((dict)->key_kind == kDictKeyUnsigned)                                                          \
-                std::snprintf(message, sizeof(message), "the key %u is not in the dict", static_cast<unsigned>(key)); \
+            char message[128];                                                                                 \
+            if ((dict)->key_kind == kDictKeyString)                                                            \
+                std::snprintf(message, sizeof(message), "the key '%.*s' is not in the dict",                    \
+                              static_cast<int>(std::min<uint32_t>((key).s.size, 40u)), (key).s.data ? (key).s.data : ""); \
+            else if ((dict)->key_kind == kDictKeyUnsigned)                                                     \
+                std::snprintf(message, sizeof(message), "the key %u is not in the dict", static_cast<unsigned>((key).u)); \
             else                                                                                               \
-                std::snprintf(message, sizeof(message), "the key %d is not in the dict", static_cast<int>(key));      \
+                std::snprintf(message, sizeof(message), "the key %d is not in the dict", static_cast<int>((key).i));      \
             FAIL(message);                                                                                     \
         }
     CASE(DICT_NEW) {
@@ -963,7 +913,7 @@ Slot VM::Run(const Function* fn)
     }
     CASE(DICT_GET) {
         auto* dict = DICT(RB);
-        const uint32_t key = RC.u;
+        const Slot key = RC;
         const uint32_t entry = DictFind(dict, key);
         if (SCRIPT_UNLIKELY(entry == kDictNotFound))
             DICT_KEY_FAIL(dict, key)
@@ -972,7 +922,10 @@ Slot VM::Run(const Function* fn)
     }
     CASE(DICT_SET) {
         auto* dict = DICT(RB);
-        const uint32_t key = RC.u;
+        const Slot key = RC;
+        // (a string key is stored by an intrinsic, a dict that owns its strings has a copy of it)
+        if (SCRIPT_UNLIKELY(dict->key_kind == kDictKeyString))
+            FAIL("the key of the dict is a string");
         uint32_t entry = DictFind(dict, key);
         if (entry == kDictNotFound)
         {
@@ -981,41 +934,6 @@ Slot VM::Run(const Function* fn)
                 FAIL("the script used too much memory for the dicts");
         }
         RA = MakeSlot(static_cast<void*>(DictEntry(dict, entry) + dict->value_offset));
-        NEXT();
-    }
-    CASE(DICT_HAS) { RA = MakeSlot(DictFind(DICT(RB), RC.u) != kDictNotFound); NEXT(); }
-    CASE(DICT_REMOVE) {
-        auto* dict = DICT(RB);
-        const uint32_t entry = DictFind(dict, RC.u);
-        if (entry != kDictNotFound)
-            DictRemoveAt(dict, entry);
-        RA = MakeSlot(entry != kDictNotFound);
-        NEXT();
-    }
-    CASE(DICT_CLEAR) {
-        auto* dict = DICT(RA);
-        dict->base.count = 0;
-        dict->base.version++;
-        if (dict->base.capacity)
-            DictRebuild(dict);
-        NEXT();
-    }
-    CASE(DICT_COPY) {
-        auto* dst = DICT(RA);
-        const auto* src = DICT(RB);
-        if (SCRIPT_UNLIKELY(dst->base.stride != src->base.stride || dst->value_offset != src->value_offset || dst->key_kind != src->key_kind))
-            FAIL("the dicts are not of the same type");
-        if (dst != src)
-        {
-            if (SCRIPT_UNLIKELY(!DictReserve(dst, src->base.count, arena)))
-                FAIL("the script used too much memory for the dicts");
-            if (src->base.count)
-                std::memcpy(dst->base.data, src->base.data, static_cast<size_t>(src->base.count) * src->base.stride);
-            dst->base.count = src->base.count;
-            if (dst->base.capacity)
-                DictRebuild(dst);
-        }
-        dst->base.version++;
         NEXT();
     }
     CASE(DICT_ENTRY) {
@@ -1029,12 +947,18 @@ Slot VM::Run(const Function* fn)
     #undef DICT_KEY_FAIL
     #undef DICT
 
+    CASE(CALL_INTRINSIC) {
+        CallIntrinsic(pc->b, &base[pc->c], &RA, fn, pc, frame);
+        NEXT();
+    }
+
     // loads and stores in the memory form
     #define ADDR_B (static_cast<char*>(RB.p) + pc->c)
     #define ADDR_A (static_cast<char*>(RA.p) + pc->c)
     CASE(LD8)  { RA = MakeSlot(*reinterpret_cast<const uint8_t*>(ADDR_B) != 0); NEXT(); }
     CASE(LD32) { uint32_t v; std::memcpy(&v, ADDR_B, 4); RA = MakeSlot(v); NEXT(); }
     CASE(LD64) { double v; std::memcpy(&v, ADDR_B, 8); RA = MakeSlot(v); NEXT(); }
+    CASE(LD_S) { Slot slot; ZeroSlot(slot); std::memcpy(&slot.s, ADDR_B, sizeof(StringRef)); RA = slot; NEXT(); }
     CASE(LDV2) { float v[2]; std::memcpy(v, ADDR_B, 8);  RA = MakeSlot(v[0], v[1], 0.0f, 0.0f); NEXT(); }
     CASE(LDV3) { float v[3]; std::memcpy(v, ADDR_B, 12); RA = MakeSlot(v[0], v[1], v[2], 0.0f); NEXT(); }
     CASE(LDV4) { float v[4]; std::memcpy(v, ADDR_B, 16); RA = MakeSlot(v[0], v[1], v[2], v[3]); NEXT(); }
