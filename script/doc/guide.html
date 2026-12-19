@@ -23,6 +23,7 @@
   nav .brand svg { width: 44px; height: 44px; }
   nav a { display: block; padding: 4px 0; color: var(--dim); font-size: 14.5px; }
   nav a:hover { color: var(--accent); text-decoration: none; }
+  nav a.sub { padding: 2px 0 2px 14px; font-size: 13.5px; }
   main { flex: 1; min-width: 0; padding: 0 44px 80px; }
   .hero { padding: 56px 0 28px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
   .hero .logos { margin-bottom: 14px; }
@@ -87,25 +88,39 @@
   </g>
 </svg> C4</div>
   <a href="#hello">Hello World</a>
-  <a href="#types">Built-in Types</a>
+  <a href="#types">Built-in types</a>
+  <a href="#containers">Built-in containers</a>
   <a href="#variables">Variables</a>
   <a href="#operators">Operators</a>
   <a href="#flow">Control flow</a>
   <a href="#functions">Functions</a>
+  <a href="#math">Mathematics</a>
+  <a class="sub" href="#mathlib">Math library</a>
+  <a class="sub" href="#mathvectors">Vectors</a>
+  <a class="sub" href="#matrices">Matrices</a>
+  <a class="sub" href="#transforms">Making transforms</a>
   <a href="#strings">Strings</a>
-  <a href="#math">Math and vectors</a>
-  <a href="#matrices">Matrices</a>
-  <a href="#structs">Structs</a>
   <a href="#arrays">Arrays</a>
   <a href="#vectors">Vectors</a>
   <a href="#dicts">Dicts</a>
+  <a href="#structs">Structs</a>
+  <a class="sub" href="#structinit">Object initialization</a>
+  <a href="#hosttypes">Host defined types</a>
+  <a class="sub" href="#borrowed">Borrowed objects</a>
+  <a class="sub" href="#weakrefs">Weak references to objects</a>
+  <a class="sub" href="#shared">Owned objects</a>
+  <a class="sub" href="#enums">Enums</a>
+  <a class="sub" href="#literals">Object literals</a>
   <a href="#include">Including code</a>
   <a href="#import">Import and export</a>
-  <a href="#hosttypes">Host defined types</a>
   <a href="#errors">When things go wrong</a>
   <a href="#cheat">Cheat sheet</a>
   <a href="#keywords">Keywords</a>
   <a href="#mathref">Math reference</a>
+  <a href="#stringref">String reference</a>
+  <a href="#arrayref">Array reference</a>
+  <a href="#vectorref">Vector reference</a>
+  <a href="#dictref">Dict reference</a>
 </nav>
 <main>
 
@@ -132,7 +147,6 @@
       <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.6"/>
     </filter>
   </defs>
-
 
   <g transform="translate(0 57)">
   <!-- the gun sight: a broken ring, a duplex crosshair and range marks -->
@@ -168,7 +182,6 @@
   </g>
   </g>
 
-
   <!-- the name -->
   <text x="210" y="334" text-anchor="middle" font-family="'Open Sans', 'DejaVu Sans', Arial, sans-serif" font-size="46" font-weight="300" letter-spacing="20" fill="#dfe2ee" filter="url(#c4-shadow)">C4</text>
   <g stroke="#cfd2de" stroke-width="1">
@@ -191,7 +204,6 @@
       <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000000" flood-opacity="0.6"/>
     </filter>
   </defs>
-
 
   <!-- the crosshair -->
   <g fill="none" stroke="#f2f4fa" stroke-opacity="0.9" stroke-width="1.2">
@@ -220,7 +232,6 @@
     <rect x="316" y="304" width="8" height="8"/>
   </g>
 
-
   <!-- the ruler -->
   <g transform="translate(0 8)">
   <g stroke="#cfd2de" stroke-width="1">
@@ -240,7 +251,7 @@
 </div>
 
 <div class="cards">
-  <div class="card"><h4>Typed</h4><p>Every variable has a type. Mistakes are found when the script loads.</p></div>
+  <div class="card"><h4>Statically typed</h4><p>Every variable has a type. Mistakes are found when the script compiles.</p></div>
   <div class="card"><h4>Compiled</h4><p>Compiled to bytecode for a register VM, for excellent performance.</p></div>
   <div class="card"><h4>Fast</h4><p>No garbage collector, no odd pauses.</p></div>
   <div class="card"><h4>Embeddable</h4><p>Designed to be embedded.</p></div>
@@ -273,9 +284,8 @@ calls <code>Hello('World')</code> and gets <code>Hello, World!</code> back.</p>
     return 'Hello, ' .. who .. '!'
 end</code></pre>
 
-<h2 id="types">Built-in Types</h2>
-<p>There are few types, and a value never changes its type by itself. When you want
-a conversion you write it: <code>float(x)</code>, <code>int(x)</code>.</p>
+<h2 id="types">Built-in types</h2>
+
 <table>
   <tr><th>Type</th><th>What it is</th><th>Example</th></tr>
   <tr><td><code>int</code></td><td>32 bit signed integer</td><td><code>-5</code>, <code>42</code></td></tr>
@@ -288,22 +298,88 @@ a conversion you write it: <code>float(x)</code>, <code>int(x)</code>.</p>
   <tr><td><code>mat2 mat3 mat4</code></td><td>Square matrices of floats, made of columns</td><td><code>mat4()</code></td></tr>
   <tr><td><code>quaternion</code></td><td>Rotations. <em>Todo, not available yet.</em></td><td>-</td></tr>
 </table>
-<p>A number that you write in the code has no type until it is used, so
-<code>float x = 1.5</code>, <code>double d = 1.5</code> and <code>unsigned u = 3</code> all work
-without suffixes. A float literal never becomes an integer and the other way around.
-Variables never convert, you ask for it:</p>
+
 <pre class="c4"><code>function Convert(int a, float f) : float
     float x = float(a) + f
     int whole = int(x)
     unsigned count = unsigned(whole)
     double precise = double(x)
     return float(precise) * 0.5
+end
+
+function Exclaim(string text) : string
+    text = text .. '!'            -- a new string, the string of the caller is not changed
+    return text
+end
+
+function Greet() : string
+    string hello = 'hello'
+    string loud = Exclaim(hello)  -- 'hello!'
+    return hello .. ' ' .. loud   -- 'hello hello!', hello is still 'hello'
 end</code></pre>
+
+<ul>
+  <li>Value types are semantically passed by value (copy) as a function parameter or as a return value.</li>
+  <li>Numeric conversions require explicit conversion: <code>float f = float(x)</code>, <code>int i = int(x)</code>.</li>
+  <li>Numbers are untyped until bound to a typed variable: <code>float x = 1.5</code>, <code>double d = 1.5</code> and <code>unsigned u = 3</code>.</li>
+  <li>Some types such as strings and matrices pass internally as references but still provide value semantics
+      so large values can be used just fine.</li>
+</ul>
+
+<h2 id="containers">Built-in containers</h2>
+<table>
+  <tr><th>Type</th><th>What it is</th><th>Example</th></tr>
+  <tr><td><code>array&lt;Type, Size&gt;</code></td><td>Fixed size array of objects.</td><td><code>array&lt;int, 3&gt; a = { 1, 2, 3 }</code></td></tr>
+  <tr><td><code>vector&lt;Type&gt;</code></td><td>Dynamically sized continguous block of objects.</td><td><code>vector&lt;float&gt; v = { 0.5, 1.5 }</code></td></tr>
+  <tr><td><code>dict&lt;Key, Type&gt;</code></td><td>Key value dictionary with fast lookups on key.</td><td><code>dict&lt;string, int&gt; d = { ['one'] = 1 }</code></td></tr>
+</table>
+
+<pre class="c4"><code>struct Item
+    string name
+    int price
+end
+
+function Total(vector&lt;Item&gt; items) : int
+    int sum = 0
+    for Item item in items do
+        sum += item.price
+    end
+    return sum
+end
+
+function AddGift(vector&lt;Item&gt; items)
+    items:Add({ name = 'gift', price = 0 })     -- the caller sees the new item
+end
+
+function Shop() : string
+    vector&lt;Item&gt; basket                        -- grows and shrinks
+    basket:Add({ name = 'apple', price = 3 })
+    basket:Add({ name = 'pear', price = 4 })
+    AddGift(basket)
+
+    dict&lt;string, int&gt; stock = { ['apple'] = 10, ['pear'] = 0 }   -- find a value by its key
+    stock['apple'] -= 1
+    int plums = stock:ValueOr('plum', 0)
+
+    array&lt;int, 3&gt; last_prices = { 3, 4, 3 }       -- a fixed number of elements
+    return tostring(Total(basket)) .. ' ' .. tostring(basket:Count()) .. ' ' ..
+           tostring(stock['apple']) .. ' ' .. tostring(plums) .. ' ' .. tostring(last_prices[2])
+end</code></pre>
+
+<ul>
+  <li>Container types are statically typed to a given type.</li>
+  <li>Containers are passed by reference. If you pass a container object to a method the called method may mutate it!</li>
+  <li>The elements of a container are numbers, bools, strings, enums, vectors, matrices and structs.</li>
+  <li>A container cannot hold another container, there is no <code>vector&lt;vector&lt;int&gt;&gt;</code>.</li>
+  <li>Adding or removing elements of a container during an iteration over it is an error of the script. Changing the values is fine.</li>
+  <li>There are no comparison operators for containers, compare the items instead.</li>
+</ul>
 
 <h2 id="variables">Variables</h2>
 <p>A variable is written with its type first. Variables at the top of the script are the
 state of the script: they keep their values from one call to the next. Variables inside a
-function are local to the call.</p>
+function are local to the function.</p>
+
 <pre class="c4"><code>-- the state of the script
 int total = 0
 float scale = 2.5
@@ -316,6 +392,10 @@ function Integrate(vec2 velocity, float dt) : vec2
     float step = dt * scale          -- a local variable
     return velocity + gravity * step
 end</code></pre>
+
+<ul>
+  <li>A function local variable hides a variable by the same name in non-function scope</li>
+</ul>
 
 <h2 id="operators">Operators</h2>
 <table>
@@ -399,40 +479,13 @@ function Fib(int n) : int
     return Fib(n - 1) + Fib(n - 2)
 end</code></pre>
 
-<h2 id="strings">Strings</h2>
-<p>A string is UTF-8 encoded text, written with single or double quotes, joined with <code>..</code> and compared
-with the normal operators. The operations of the language work on the <em>bytes</em> of the text, not on the characters:
-<code>s:len()</code> is the number of bytes (<code>'a'</code> is 1, <code>'&eacute;'</code> is 2 and <code>'&euro;'</code> is 3),
-and the comparisons compare the bytes. Text that has characters that are not ASCII goes through the language unchanged.
-The operations that work on characters, for example counting them, are for a string library that is planned. A number is never turned into text on its own, use
-<code>tostring</code>. A string that the script makes lives for the call only. When it is
-stored in a variable of the script, it is copied.</p>
-<pre class="c4"><code>function Describe(string who, int hp) : string
-    string text = who .. ' has ' .. tostring(hp) .. ' hp'
-    if text:len() &gt; 20 then
-        return who
-    end
-    return text
-end</code></pre>
-<p><code>tostring(value)</code> works for every type, which is handy for logging. What the text is:</p>
-<table>
-  <tr><th>Type</th><th>Text</th></tr>
-  <tr><td><code>int</code> <code>unsigned</code> <code>bool</code></td><td><code>-5</code> <code>7</code> <code>true</code></td></tr>
-  <tr><td><code>float</code> <code>double</code></td><td>the shortest text that gives the number back, a whole number has <code>.0</code>: <code>0.5</code> <code>2.0</code> <code>1e+20</code></td></tr>
-  <tr><td><code>string</code></td><td>the string itself</td></tr>
-  <tr><td>an enum</td><td>the name of the value: <code>Kiwi</code>, or <code>Fruits(9)</code> for a number that is not one of its values</td></tr>
-  <tr><td><code>vec2</code> <code>vec3</code> <code>vec4</code></td><td><code>vec3(1.0, 2.0, 3.5)</code></td></tr>
-  <tr><td><code>mat2</code> <code>mat3</code> <code>mat4</code></td><td><code>matrix3x3</code> (a matrix has no text that is easy to read)</td></tr>
-  <tr><td>an object of the application, <code>nil</code></td><td>the class and the address: <code>Entity 0x55d0c0a0</code>, or <code>nil</code></td></tr>
-  <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>the type, the address and the number of the elements: <code>vector&lt;int&gt;: 0x55d0c0a0 (3 elements)</code></td></tr>
-  <tr><td>a struct</td><td>its name and its fields, a string in quotes: <code>Particle{position=vec2(1.0, 2.0), name='p', count=-3}</code></td></tr>
-</table>
+<h2 id="math">Mathematics</h2>
 
-<h2 id="math">Math and vectors</h2>
+<h3 id="mathlib">Math library</h3>
 <p>The library <code>math</code> has the functions of the numbers, the vectors and the matrices. A call is
 written with the name of the library, <code>math.max(a, b)</code>. The functions of the numbers work on
 <code>float</code> and on <code>double</code>, and <code>min</code>, <code>max</code> and <code>abs</code> work on the integers too.
-The right one is picked by the types of the arguments.</p>
+The right one is picked by the types of the arguments. Every function and constant is described in the <a href="#mathref">math reference</a>.</p>
 <table>
   <tr><th>For</th><th>What is in it</th></tr>
   <tr><td>Numbers</td><td><code>sin cos tan asin acos atan2 exp log pow sqrt floor ceil round abs fmod min max</code> and the constant <code>math.pi</code></td></tr>
@@ -457,7 +510,36 @@ function Mirror(vec2 v) : vec2
     return vec2(v.x, -v.y)           -- .x .y .z .w read a part of a vector
 end</code></pre>
 
-<h2 id="matrices">Matrices</h2>
+<h3 id="mathvectors">Vectors</h3>
+
+<p>The types <code>vec2</code>, <code>vec3</code> and <code>vec4</code> are vectors of 2, 3 and 4 floats: positions, velocities, directions, colors. A vector is a value like a number,
+it is copied when it is assigned, passed to a function or returned. It is made with one float for each part, <code>vec3(1.0, 2.0, 3.0)</code>, and the parts are read with <code>.x</code>,
+<code>.y</code>, <code>.z</code> and <code>.w</code> (a <code>vec2</code> has <code>x</code> and <code>y</code>, a <code>vec3</code> also <code>z</code>). A part can be assigned to on its own:
+<code>v.x = 2.0</code> and <code>v.y += 1.0</code>.</p>
+<p>The arithmetic is done part by part. <code>+</code> and <code>-</code> are for two vectors that have the same size. <code>*</code> and <code>/</code> are for a vector and a float, or for
+two vectors that have the same size. The functions of vectors (<code>dot</code>, <code>cross</code>,
+<code>normalize</code>, <code>length</code>, <code>lerp</code>) are in the math library above.</p>
+
+<pre class="c4"><code>function Step(vec2 position, vec2 velocity, float dt) : vec2
+    -- a vector times a float, and the sum of two vectors, are done part by part
+    return position + velocity * dt
+end
+
+function Bounce(vec2 position, vec2 velocity, float floor_y) : vec2
+    vec2 v = velocity
+    if position.y &lt; floor_y then
+        -- one part of a vector can be read and written on its own
+        v.y = -v.y * 0.5
+    end
+    return v
+end
+
+function Direction(vec2 from, vec2 to) : vec2
+    vec2 d = to - from
+    return d / math.length(d)
+end</code></pre>
+
+<h3 id="matrices">Matrices</h3>
 <p>A matrix is made of columns and it is a value like a vector: it is copied when it
 is assigned and it can be passed to functions and returned from them. <code>mat4()</code> is the
 identity, <code>mat4(2.0)</code> has the number on the diagonal, and <code>mat4(c0, c1, c2, c3)</code> is made from
@@ -484,7 +566,7 @@ function Volume(mat3 basis) : float
     return math.abs(math.determinant(basis))
 end</code></pre>
 
-<h3>Making transforms</h3>
+<h3 id="transforms">Making transforms</h3>
 <p><code>math.translate(m, v)</code>, <code>math.scale(m, v)</code> and <code>math.rotate(m, angle, axis)</code> give the
 matrix <code>m</code> with the transform applied, so you start from <code>mat4()</code> (the identity) and add what you
 need. A <code>mat3</code> is a transform of the plane: <code>translate</code> and <code>scale</code> take a
@@ -519,6 +601,177 @@ function Origin(mat4 transform) : vec3
     return parts.translation
 end</code></pre>
 
+<h2 id="strings">Strings</h2>
+
+<p>A string is UTF-8 encoded text, written with single or double quotes, joined with <code>..</code> and compared
+with the normal operators. The operations of the language work on the <em>bytes</em> of the text, not on the characters:
+and the comparisons compare the bytes (the length of a string is in the <a href="#stringref">string reference</a>). Text that has characters that are not ASCII goes through the language unchanged.</p>
+
+<pre class="c4"><code>function Describe(string who, int hp) : string
+    string text = who .. ' has ' .. tostring(hp) .. ' hp'
+    if text:len() &gt; 20 then
+        return who
+    end
+    return text
+end</code></pre>
+<p><code>tostring(value)</code> works for every type, which is handy for logging. What the text is:</p>
+<table>
+  <tr><th>Type</th><th>Text</th></tr>
+  <tr><td><code>int</code> <code>unsigned</code> <code>bool</code></td><td><code>-5</code> <code>7</code> <code>true</code></td></tr>
+  <tr><td><code>float</code> <code>double</code></td><td>the shortest text that gives the number back, a whole number has <code>.0</code>: <code>0.5</code> <code>2.0</code> <code>1e+20</code></td></tr>
+  <tr><td><code>string</code></td><td>the string itself</td></tr>
+  <tr><td>an enum</td><td>the name of the value: <code>Kiwi</code>, or <code>Fruits(9)</code> for a number that is not one of its values</td></tr>
+  <tr><td><code>vec2</code> <code>vec3</code> <code>vec4</code></td><td><code>vec3(1.0, 2.0, 3.5)</code></td></tr>
+  <tr><td><code>mat2</code> <code>mat3</code> <code>mat4</code></td><td><code>matrix3x3</code> (a matrix has no text that is easy to read)</td></tr>
+  <tr><td>an object of the application, <code>nil</code></td><td>the class and the address: <code>Entity 0x55d0c0a0</code>, or <code>nil</code></td></tr>
+  <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>the type, the address and the number of the elements: <code>vector&lt;int&gt;: 0x55d0c0a0 (3 elements)</code></td></tr>
+  <tr><td>a struct</td><td>its name and its fields, a string in quotes: <code>Particle{position=vec2(1.0, 2.0), name='p', count=-3}</code></td></tr>
+</table>
+
+<h2 id="arrays">Arrays</h2>
+<p>An <code>array&lt;Type, Count&gt;</code> is a fixed number of values of the same type, one after the other. The type of the
+elements is a number, a bool, a string, an enum, a vector, a matrix or a struct, and the number of elements is written in the type and
+cannot change. All the elements start at zero, or at the defaults of the struct. The index is an <code>unsigned</code> and the first element is 0.</p>
+<pre class="c4"><code>struct Particle
+    vec2 position
+    float life = 2.0
+end
+
+-- a script variable: it keeps its values from call to call
+array&lt;Particle, 8&gt; particles
+-- the values that are not written are zero
+array&lt;int, 4&gt; scores = { 10, 20, 30 }
+
+function Update(float dt) : float
+    for unsigned i = 0, particles:Count() - 1 do
+        -- one element, one field: only the field is read and written
+        particles[i].life -= dt
+        particles[i].position.x += dt
+    end
+    array&lt;float, 3&gt; weights = array&lt;float, 3&gt;{ 0.5, 1.5, 2.5 }
+    float total = 0.0
+    -- w is a copy of the element
+    for float w in weights do
+        total += w
+    end
+    return total + particles[0].life + float(scores[2])
+end</code></pre>
+<ul>
+  <li>The methods of an array are in the <a href="#arrayref">array reference</a>.</li>
+  <li>An index that is out of range is an error of the script, the call is stopped and the error says which index
+      and how many elements the array has. An index that is a constant out of range is found when the script is compiled.
+      An index must be an <code>unsigned</code>: write <code>a[unsigned(i)]</code> for an <code>int</code>.</li>
+  <li>Assigning an array copies the elements: <code>b = a</code> and <code>array&lt;int, 4&gt; b = a</code> make
+      <code>b</code> a different array. Passing an array to a function is not a copy, the function works on the array that it got and what it changes
+      the caller sees. The arrays must have the same type and the same number of elements.</li>
+  <li>An array that a function makes lives until the outermost call of the script ends. Making a very large number of arrays in a
+      loop is may cause a memory error and stop execution if the VM runs out of memory.</li>
+  <li>An array has at least 1 and at most 65535 elements.</li>
+</ul>
+
+<h2 id="vectors">Vectors</h2>
+<p>A <code>vector&lt;Type&gt;</code> is a contiguous list of values of the same type that grows and shrinks. It holds what an array can hold (numbers, bools, strings, vectors,
+matrices and structs). Indexing, the literals, copying, passing and the loop work as they do for arrays.</p>
+
+<p>The index of a vector is an <code>unsigned</code> and the first element is 0. An index that is out of range is an error of the script</p>
+
+<pre class="c4"><code>struct Shot
+    vec2 position
+    float life = 1.5
+end
+
+-- a script variable: it keeps its shots from call to call
+vector&lt;Shot&gt; shots
+
+function Fire(vec2 where)
+    -- the life of the new shot is 1.5
+    shots:Add({ position = where })
+end
+
+function Update(float dt) : unsigned
+    unsigned i = 0
+    -- (Count() - 1 would wrap around when there is nothing)
+    while i &lt; shots:Count() do
+        shots[i].life -= dt
+        i += 1
+    end
+    -- the dead are taken out from the end, so that the indices
+    -- that are not looked at yet stay
+    unsigned n = shots:Count()
+    while n &gt; 0 do
+        n -= 1
+        if shots[n].life &lt;= 0.0 then
+            shots:Remove(n)
+        end
+    end
+    return shots:Count()
+end
+
+function Numbers() : int
+    vector&lt;int&gt; v = { 3, 1, 2 }
+    v:Add(10)
+    -- 7 3 1 2 10
+    v:Insert(0, 7)
+    -- 10, and v is 7 3 1 2
+    int last = v:Pop()
+    int total = 0
+    for int x in v do
+        total += x
+    end
+    return total + last
+end</code></pre>
+<ul>
+  <li>The methods of a vector are in the <a href="#vectorref">vector reference</a>.</li>
+  <li>An index that is out of range is an error of the script.</li>
+  <li>Changing the number of the elements of a vector in the loop that goes through it is an error of the script (even in a function that the loop calls). Changing the values
+      is fine.</li>
+  <li>Assigning a vector copies the elements (<code>b = a</code>), passing it to a function does not.
+      A vector that a function makes is given up when the outermost call ends. A vector that is a script variable keeps its elements, and its memory is counted by the
+      allocator of the application: when it is used up the script gets an error ("the script used too much memory for the vectors").</li>
+</ul>
+
+<h2 id="dicts">Dicts</h2>
+<p>A <code>dict&lt;Key, Value&gt;</code> finds a value by its key. The key is an <code>int</code>, <code>unsigned</code> or a <code>string</code>, the value is
+either number, bools, strings, vectors, matrices or structs. A dict remembers the order in which the keys were added, so a loop goes through them in the same order every time.</p>
+<pre class="c4"><code>struct Stats
+    float health = 10.0
+    int kills
+end
+
+-- a script variable: it keeps its entries from call to call
+dict&lt;unsigned, Stats&gt; players
+dict&lt;int, float&gt; prices = { [1] = 0.5, [2] = 1.25 }
+
+function Hit(unsigned id, float damage) : bool
+    if not players:Has(id) then
+        -- a new entry
+        players[id] = Stats{}
+    end
+    -- a field of the value
+    players[id].health -= damage
+    return players[id].health &lt;= 0.0
+end
+
+function Total() : float
+    float total = 0.0
+    -- the key and the value, in the order that they were added
+    for int id, float price in prices do
+        total += price
+    end
+    -- 0.0 when there is no key 7
+    return total + prices:ValueOr(7, 0.0)
+end</code></pre>
+<ul>
+  <li>The methods of a dict are in the <a href="#dictref">dict reference</a>.</li>
+  <li><code>d[key] = value</code> adds the key or replaces the value. Reading a key that is not in the dict is an error of the script ("the key 7 is not in the dict"),
+      so it is also an error to change a field of a value that is not there: <code>d[key].field = x</code>, <code>d[key] += 1</code>. Use <code>Has</code> or <code>ValueOr</code> when the key may be missing.</li>
+  <li><code>for K key in d do</code> goes through the keys, <code>for K key, V value in d do</code> through the keys and the values. They are copies. Adding or removing a key in the loop is an error
+      of the script, changing a value is fine.</li>
+  <li>Assigning a dict copies the entries, passing it to a function does not. A dict that a function makes is given up when the outermost call ends. A dict that is a script variable keeps its entries and its
+      memory is counted by the allocator of the application ("the script used too much memory for the dicts").</li>
+  <li>Removing a key takes time that grows with the number of entries.</li>
+</ul>
+
 <h2 id="structs">Structs</h2>
 <p>A struct is a type that you define: a number of values that belong together. It is a value, like a vector: it
   is copied when it is assigned and when it is passed to a function, and a function that changes its parameter
@@ -551,8 +804,10 @@ end</code></pre>
   <li>A struct can be a local variable, a parameter, a result and a script variable. As a script variable it keeps its fields
       from one call to the next. A struct can take at most 32 registers as a value (a field is one, a vector is one, a matrix has one for each column),
       and the compiler tells you when one is too large.</li>
-  <li>A struct cannot be compared with <code>==</code> (on purpose: compare the fields that matter), and it cannot be the parameter or the result of an <code>export function</code> yet.</li>
 </ul>
+
+<h3 id="structinit">Object initialization</h3>
+
 <p>The braces of the objects of the application make a struct too. List the fields that you want to set, in any order. The type is the one that
   the declaration or the parameter has, or it is written before the brace.</p>
 <pre class="c4"><code>struct Shot
@@ -566,188 +821,6 @@ function Fire(vec2 origin) : float
     Shot c = { where = origin, power = a.power + b.power }
     return c.power
 end</code></pre>
-
-<h2 id="arrays">Arrays</h2>
-<p>An <code>array&lt;Type, Count&gt;</code> is a fixed number of values of the same type, one after the other. The type of the
-elements is a number, a bool, a vector, a matrix or a struct (without strings), and the number of elements is written in the type and
-cannot change. All the elements start at zero, or at the defaults of the struct. The index is an <code>unsigned</code> and the first element is 0.</p>
-<pre class="c4"><code>struct Particle
-    vec2 position
-    float life = 2.0
-end
-
-array&lt;Particle, 8&gt; particles                       -- a script variable: it keeps its values from call to call
-array&lt;int, 4&gt; scores = { 10, 20, 30 }              -- the values that are not written are zero
-
-function Update(float dt) : float
-    for unsigned i = 0, particles:Count() - 1 do
-        particles[i].life -= dt                    -- one element, one field: only the field is read and written
-        particles[i].position.x += dt
-    end
-    array&lt;float, 3&gt; weights = array&lt;float, 3&gt;{ 0.5, 1.5, 2.5 }
-    float total = 0.0
-    for float w in weights do                      -- w is a copy of the element
-        total += w
-    end
-    return total + particles[0].life + float(scores[2])
-end</code></pre>
-<ul>
-  <li><code>a:Count()</code> is the number of elements. It is known when the script is compiled.</li>
-  <li>An index that is out of range is an error of the script, the call is stopped and the error says which index
-      and how many elements the array has. An index that is a constant out of range is found when the script is compiled.
-      An index must be an <code>unsigned</code>: write <code>a[unsigned(i)]</code> for an <code>int</code>.</li>
-  <li>Assigning an array copies the elements: <code>b = a</code> and <code>array&lt;int, 4&gt; b = a</code> make
-      <code>b</code> a different array. Passing an array to a function is not a copy, the function works on the array that it got and what it changes
-      the caller sees. The arrays must have the same type and the same number of elements.</li>
-  <li>An array that a function makes lives until the outermost call of the script ends. Making a very large number of arrays in a
-      loop is an error of the script ("the script used too much memory for the arrays").</li>
-  <li>Not supported yet: arrays of arrays, an array as the field of a struct, an array as a parameter or a result of
-      an <code>export function</code>. Arrays, vectors, dicts and structs cannot be compared with <code>==</code> on purpose: what equal means depends on the fields (exact floats, the text of strings, the order of a dict), so compare the values that you care about.</li>
-</ul>
-
-<h2 id="vectors">Vectors</h2>
-<p>A <code>vector&lt;Type&gt;</code> is a list of values of the same type that grows and shrinks. It holds what an array can hold (numbers, bools, strings, vectors,
-matrices and structs). Indexing, the literals, copying, passing and the loop work as they do for arrays.</p>
-<pre class="c4"><code>struct Shot
-    vec2 position
-    float life = 1.5
-end
-
-vector&lt;Shot&gt; shots                        -- a script variable: it keeps its shots from call to call
-
-function Fire(vec2 where)
-    shots:Add({ position = where })       -- the life of the new shot is 1.5
-end
-
-function Update(float dt) : unsigned
-    unsigned i = 0
-    while i < shots:Count() do            -- (Count() - 1 would wrap around when there is nothing)
-        shots[i].life -= dt
-        i += 1
-    end
-    -- the dead are taken out from the end, so that the indices that are not looked at yet stay
-    unsigned n = shots:Count()
-    while n &gt; 0 do
-        n -= 1
-        if shots[n].life &lt;= 0.0 then
-            shots:Remove(n)
-        end
-    end
-    return shots:Count()
-end
-
-function Numbers() : int
-    vector&lt;int&gt; v = { 3, 1, 2 }
-    v:Add(10)
-    v:Insert(0, 7)                        -- 7 3 1 2 10
-    int last = v:Pop()                    -- 10, and v is 7 3 1 2
-    int total = 0
-    for int x in v do
-        total += x
-    end
-    return total + last
-end</code></pre>
-<ul>
-  <li>The methods: <code>Count()</code>, <code>Add(value)</code> (and <code>Add()</code>, which adds an element that has the starting value),
-      <code>Insert(index, value)</code>, <code>Remove(index)</code>, <code>Pop()</code> (takes the last element and gives it) and <code>Clear()</code>.
-      <code>Insert</code> can use the index <code>Count()</code>, the others need an index that exists.</li>
-  <li>A <code>[index]</code> or an index that is out of range is an error of the script, and so is <code>Pop()</code> of a vector that has nothing.</li>
-  <li>Changing the number of the elements of a vector in the loop that goes through it is an error of the script (even in a function that the loop calls). Changing the values
-      is fine. Collect the changes and make them after the loop.</li>
-  <li>Assigning a vector copies the elements (<code>b = a</code>), passing it to a function does not.
-      A vector that a function makes is given up when the outermost call ends. A vector that is a script variable keeps its elements, and its memory is counted by the
-      allocator of the application: when it is used up the script gets an error ("the script used too much memory for the vectors").</li>
-  <li>Not supported yet: vectors of arrays or vectors, a vector as a field of a struct, as a parameter or a result of an <code>export function</code>. Containers cannot be compared with <code>==</code> (see Arrays).</li>
-</ul>
-
-<h2 id="dicts">Dicts</h2>
-<p>A <code>dict&lt;Key, Value&gt;</code> finds a value by its key. The key is an <code>int</code> or an <code>unsigned</code>, the value is what an array can hold
-(numbers, bools, strings, vectors, matrices and structs). A dict remembers the order in which the keys were added, so a loop goes through them in the same order every time.</p>
-<pre class="c4"><code>struct Stats
-    float health = 10.0
-    int kills
-end
-
-dict&lt;unsigned, Stats&gt; players                  -- a script variable: it keeps its entries from call to call
-dict&lt;int, float&gt; prices = { [1] = 0.5, [2] = 1.25 }
-
-function Hit(unsigned id, float damage) : bool
-    if not players:Has(id) then
-        players[id] = Stats{}                  -- a new entry
-    end
-    players[id].health -= damage              -- a field of the value
-    return players[id].health &lt;= 0.0
-end
-
-function Total() : float
-    float total = 0.0
-    for int id, float price in prices do       -- the key and the value, in the order that they were added
-        total += price
-    end
-    return total + prices:ValueOr(7, 0.0)      -- 0.0 when there is no key 7
-end</code></pre>
-<ul>
-  <li>The methods: <code>Count()</code>, <code>Has(key)</code>, <code>ValueOr(key, value)</code> (the second argument is always computed), <code>Remove(key)</code>
-      (gives true if the key was there) and <code>Clear()</code>.</li>
-  <li><code>d[key] = value</code> adds the key or replaces the value. Reading a key that is not in the dict is an error of the script ("the key 7 is not in the dict"),
-      so it is also an error to change a field of a value that is not there: <code>d[key].field = x</code>, <code>d[key] += 1</code>. Use <code>Has</code> or <code>ValueOr</code> when the key may be missing.</li>
-  <li><code>for K key in d do</code> goes through the keys, <code>for K key, V value in d do</code> through the keys and the values. They are copies. Adding or removing a key in the loop is an error
-      of the script, changing a value is fine.</li>
-  <li>Assigning a dict copies the entries, passing it to a function does not. A dict that a function makes is given up when the outermost call ends. A dict that is a script variable keeps its entries and its
-      memory is counted by the allocator of the application ("the script used too much memory for the dicts").</li>
-  <li>Removing a key takes time that grows with the number of entries. Values that are arrays, vectors or dicts, a dict as a field of a struct or in an
-      <code>export function</code> are not supported yet. Containers cannot be compared with <code>==</code> (see Arrays).</li>
-</ul>
-
-<h3 id="containerstrings">Strings in containers</h3>
-<p>Arrays, vectors and dicts can hold strings: <code>vector&lt;string&gt;</code>, <code>dict&lt;string, int&gt;</code> (the keys can be strings), <code>dict&lt;int, string&gt;</code>,
-and structs that have strings. Nothing changes in how they are written. What changes is where the text lives: a container that is a script variable keeps its own copy of every string that
-is put in it, so a string that was made by one call is still there in the next. The copy is counted by the allocator of the application like the strings of the other script variables
-("the script used too much memory for the strings of its variables"). A string that is taken out of a container (replaced, removed, popped or cleared) is still good for the rest of the call.</p>
-<pre class="c4"><code>vector&lt;string&gt; log
-dict&lt;string, int&gt; scores
-
-function Note(string who, int points) : int
-    log:Add(who .. ' scored ' .. tostring(points))    -- the text is made by this call and kept
-    scores[who] = scores:ValueOr(who, 0) + points      -- the key is kept too
-    return scores[who]
-end
-
-function Last() : string
-    return log:Pop()
-end</code></pre>
-
-<h2 id="include">Including code</h2>
-<p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the
-current script, as if they were written there. Use it for helper functions that many scripts need. The scripts
-that include the same script each get their own copy, with their own state. To call a function of a script
-that keeps its own state see <a href="#import">Import and export</a>.</p>
-<pre class="c4 unchecked"><code>include('common')
-
-function Update(float x) : float
-    return Square(x)                -- Square is written in common
-end</code></pre>
-
-<h2 id="import">Import and export</h2>
-<p>A function that is marked <code>export</code> can be called from other scripts. <code>import('Counter') as Counter</code>
-makes the exported functions<sup>*</sup> of the script <code>Counter</code> available with <code>Counter.Add(5)</code>. The script that is
-called runs with its own state, it is not copied into the caller (that is <a href="#include">including</a>).
-The compiler checks the call against the real function, so a function that has changed is an error when the scripts load.</p>
-<pre class="c4 unchecked"><code>-- in the script 'Counter'
-int total = 0
-
-export function Add(int amount) : int
-    total = total + amount
-    return total
-end
-
--- in another script
-import('Counter') as Counter
-
-function Count()
-    int now = Counter.Add(5)
-end</code></pre>
-<p><small>* Matrices are not supported as arguments or return values in imported calls.</small></p>
 
 <h2 id="hosttypes">Host defined types</h2>
 <p>The application that embeds C4 can add its own types to the language: the types of the objects that it manages.
@@ -769,7 +842,7 @@ a colon (<code>e:GetName()</code>) and the fields are read and written with a do
   <tr><td>Owned</td><td>The script</td><td>The script makes the object and it lives until the call ends. See <a href="#shared">Owned objects</a>.</td></tr>
 </table>
 
-<h3>Borrowed objects</h3>
+<h3 id="borrowed">Borrowed objects</h3>
 <p>Let's say our host application has a type 'Entity' that is registered as a type in the type system.
   All entity objects are managed by the host application and the script cannot create any such objects directly.
   Then what can we do with this type?<br><br>
@@ -795,7 +868,7 @@ to inform the scripting environment.</p>
     body:SetRotation(float(game_time))
 end</code></pre>
 
-<h3>Weak references to objects</h3>
+<h3 id="weakrefs">Weak references to objects</h3>
 
 <p>To remember an entity from one call to the next the script must use an <code>EntityRef</code>. The application clears the
 reference when it removes the entity, so a script never uses an object that is gone. You ask the reference for the entity with
@@ -816,7 +889,6 @@ function Follow(Entity e, double game_time, double dt)
     EntityNode src_node = chosen:GetNode(0)
     dst_node:SetTranslation(src_node:GetTranslation())
 end</code></pre>
-
 
 <h3 id="shared">Owned objects</h3>
 <p>Sometimes there is a need to let the script produce instances of some types of objects. This is enabled by 'Owned' ownership policy
@@ -839,18 +911,23 @@ end</code></pre>
     end
 end</code></pre>
 
-<h3 id="enums">Enums of the application</h3>
+<h3 id="enums">Enums</h3>
 <p>The application can bind its C++ enums (<code>enum class</code> or plain) and the scripts use them by name. An enum is a type, a value of it is one of its named values,
 and there is nothing to import: if the application bound <code>Fruits</code>, a script writes <code>Fruits f = Fruits.Banana</code>. An enum that is in a class of the application has the name of
 the class in front: <code>Entity.Flags k = Entity.Flags.Visible</code> (there are no packages, the dot is part of the name of the type).</p>
 <pre class="c4 unchecked"><code>Fruits f = Fruits.Kiwi
 if f == Fruits.Kiwi then
-    f = Basket:NextFruit(f)                    -- the functions of the application take and return enums
+    -- the functions of the application take and return enums
+    f = Basket:NextFruit(f)
 end
-string name = tostring(f)                      -- 'Apple'. A number that is not a value: 'Fruits(9)'
-int number = int(f)                            -- the number that the C++ value has
+-- 'Apple'. A number that is not a value: 'Fruits(9)'
+string name = tostring(f)
+-- the number that the C++ value has
+int number = int(f)
 
-dict&lt;Fruits, int&gt; counts                       -- also the elements of the containers, the keys of a dict and the fields of a struct
+-- also the elements of the containers, the keys of a dict
+-- and the fields of a struct
+dict&lt;Fruits, int&gt; counts
 counts[Fruits.Banana] = 3</code></pre>
 <ul>
   <li>What can be done: assign, pass, return, <code>==</code> and <code>~=</code> (with a value of the same enum), <code>tostring</code> (the name), <code>int(...)</code> and <code>unsigned(...)</code> (the number).
@@ -858,12 +935,10 @@ counts[Fruits.Banana] = 3</code></pre>
   <li>What cannot: <code>&lt;</code> and the arithmetic, and an int cannot be used where an enum is expected (<code>Fruits f = 1</code> is an error). Making an enum from a number is not
       supported yet.</li>
   <li>The name of an enum cannot be used for a variable, a function or a struct. A value that the enum does not have is an error that lists the ones that it has.</li>
-  <li>For the application: <code>registry.BindEnum&lt;Fruits&gt;("Fruits")</code> and <code>registry.BindEnum&lt;Entity::Flags&gt;("Entity.Flags")</code>. The names and the numbers of the values
-      come from magic_enum, so the values must be in its range (-128 ... 128 unless <code>MAGIC_ENUM_RANGE_MIN</code>/<code>MAGIC_ENUM_RANGE_MAX</code> are defined, or the application
-      specializes <code>magic_enum::customize::enum_range</code>). Functions, methods and fields of the application can have the enum in their types.</li>
 </ul>
 
 <h3 id="literals">Object literals</h3>
+<p>This is essentially the same as the <a href="#structinit">object initialization</a> of <a href="#structs">structs</a>: the same braces and the same rules, here they make an owned object of the application.</p>
 <p>An owned object is made and filled in so often that there is a shorter way: list the fields in braces.
   The script above is the same as this one.</p>
 <pre class="c4"><code>function Shoot(Entity e)
@@ -891,6 +966,40 @@ end</code></pre>
       when the script is compiled.</li>
 </ul>
 
+<h2 id="include">Including code</h2>
+<p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the
+current script, as if they were written there. Use it for helper functions that many scripts need. The scripts
+that include the same script each get their own copy, with their own state. To call a function of a script
+that keeps its own state see <a href="#import">Import and export</a>.</p>
+<pre class="c4 unchecked"><code>include('common')
+
+function Update(float x) : float
+    return Square(x)                -- Square is written in common
+end</code></pre>
+
+<h2 id="import">Import and export</h2>
+<p>A function that is marked <code>export</code> can be called from other scripts. <code>import('Counter') as Counter</code>
+makes the exported functions of the script <code>Counter</code> available with <code>Counter.Add(5)</code>. The script that is
+called runs with its own state, it is not copied into the caller (that is <a href="#include">including</a>).
+The compiler checks the call against the real function, so a function that has changed is an error when the scripts load.</p>
+<pre class="c4 unchecked"><code>-- in the script 'Counter'
+int total = 0
+
+export function Add(int amount) : int
+    total = total + amount
+    return total
+end
+
+-- in another script
+import('Counter') as Counter
+
+function Count()
+    int now = Counter.Add(5)
+end</code></pre>
+<ul>
+  <li>Matrices are not supported as arguments or return values in imported calls.</li>
+  <li>Containers (arrays, vectors and dicts) cannot be passed as arguments or returned in imported calls.</li>
+</ul>
 
 <h2 id="errors">When things go wrong</h2>
 <table>
@@ -1015,6 +1124,19 @@ by the types of the arguments: the numbers that are written in the code take the
   <tr id="math-lerp"><td class="sig"><code>math.lerp(a, b, t)</code></td><td>The linear interpolation, <code>a + (b - a) * t</code> where <code>t</code> is a <code>float</code>. It is <code>a</code> when <code>t</code> is 0 and <code>b</code> when <code>t</code> is 1, and <code>t</code> is not limited to 0 &hellip; 1.</td></tr>
 </table>
 
+<h3>Vector operators</h3>
+<p><code>a</code> and <code>b</code> are vectors of the same type, <code>v</code> is a vector and <code>f</code> is a <code>float</code>. The operations work on the parts
+of the vector one by one. The assignment forms <code>+=</code>, <code>-=</code>, <code>*=</code> and <code>/=</code> work too.</p>
+<table>
+  <tr><th>Operator</th><th>What it does</th></tr>
+  <tr id="vec-add"><td class="sig"><code>a + b</code> <code>a - b</code></td><td>The sum and the difference.</td></tr>
+  <tr id="vec-mul"><td class="sig"><code>a * b</code> <code>a / b</code></td><td>The product and the quotient of the parts, not the dot product (that is <code>math.dot</code>).</td></tr>
+  <tr id="vec-scale"><td class="sig"><code>v * f</code> <code>f * v</code> <code>v / f</code></td><td>Every part of the vector multiplied or divided by the float.</td></tr>
+  <tr id="vec-neg"><td class="sig"><code>-v</code></td><td>The vector with every part negated.</td></tr>
+  <tr id="vec-part"><td class="sig"><code>v.x</code> <code>v.y</code> <code>v.z</code> <code>v.w</code></td><td>A part of the vector, a <code>float</code>. It can be read and assigned to: <code>v.x = 1.0</code>,
+      <code>v.y += 2.0</code>. A <code>vec2</code> has <code>x</code> and <code>y</code>, a <code>vec3</code> has <code>z</code> as well and a <code>vec4</code> has <code>w</code> too.</td></tr>
+</table>
+
 <h3>Matrices</h3>
 <p><code>m</code> is a <code>mat2</code>, <code>mat3</code> or <code>mat4</code>.</p>
 <table>
@@ -1022,6 +1144,18 @@ by the types of the arguments: the numbers that are written in the code take the
   <tr id="math-transpose"><td class="sig"><code>math.transpose(m)</code></td><td>The matrix with the rows and the columns swapped.</td></tr>
   <tr id="math-inverse"><td class="sig"><code>math.inverse(m)</code></td><td>The inverse matrix. A matrix that has no inverse gives infinity and NaN in the result, it is not an error.</td></tr>
   <tr id="math-determinant"><td class="sig"><code>math.determinant(m)</code></td><td>The determinant, a <code>float</code>.</td></tr>
+</table>
+
+<h3>Matrix operators</h3>
+<p><code>m</code> and <code>n</code> are matrices of the same type, <code>v</code> is a vector that has as many parts as the matrix has columns (a <code>vec3</code> for a <code>mat3</code>)
+and <code>f</code> is a <code>float</code>. The assignment forms <code>+=</code>, <code>-=</code> and <code>*=</code> work too.</p>
+<table>
+  <tr><th>Operator</th><th>What it does</th></tr>
+  <tr id="mat-add"><td class="sig"><code>m + n</code> <code>m - n</code></td><td>The sum and the difference, element by element.</td></tr>
+  <tr id="mat-mul"><td class="sig"><code>m * n</code></td><td>The matrix product. <code>(m * n) * v</code> is <code>m * (n * v)</code>: <code>n</code> works on the vector first.</td></tr>
+  <tr id="mat-mulv"><td class="sig"><code>m * v</code></td><td>The vector moved by the matrix, a vector of the same type as <code>v</code>. A vector on the left side, <code>v * m</code>, is not supported.</td></tr>
+  <tr id="mat-scale"><td class="sig"><code>m * f</code> <code>f * m</code> <code>m / f</code></td><td>Every element of the matrix multiplied or divided by the float.</td></tr>
+  <tr id="mat-neg"><td class="sig"><code>-m</code></td><td>The matrix with every element negated.</td></tr>
 </table>
 
 <h3>Making transforms</h3>
@@ -1052,6 +1186,81 @@ a <code>mat3</code> is a transform of the plane and takes <code>vec2</code>.</p>
   <tr><td><code>ok</code></td><td><code>bool</code></td><td>False when the matrix is not a transform. The other fields are then the identity.</td></tr>
 </table>
 
+<h2 id="stringref">String reference</h2>
+<p>The methods and the operators of a <code>string</code>. <code>s</code>, <code>a</code> and <code>b</code> are strings.</p>
+<h3>Methods</h3>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr id="string-len"><td class="sig"><code>s:len()</code></td><td>The number of the <em>bytes</em> of the text, an <code>unsigned</code>, not the number of the characters:
+      <code>'a'</code> is 1, <code>'&eacute;'</code> is 2 and <code>'&euro;'</code> is 3.</td></tr>
+</table>
+<h3>Operators</h3>
+<table>
+  <tr><th>Operator</th><th>What it does</th></tr>
+  <tr id="string-concat"><td class="sig"><code>a .. b</code></td><td>The text of <code>a</code> followed by the text of <code>b</code>, a new string. Both must be strings, a number is turned into text with
+      <code>tostring</code> first.</td></tr>
+  <tr id="string-compare"><td class="sig"><code>a == b</code> <code>a ~= b</code> <code>a &lt; b</code> <code>a &lt;= b</code> <code>a &gt; b</code> <code>a &gt;= b</code></td><td>Compare the bytes of the
+      two strings, the result is a <code>bool</code>. A string is less than another when its first different byte is less, or when it is the beginning of the other.</td></tr>
+</table>
+
+<h2 id="arrayref">Array reference</h2>
+<p>The methods and the operators of an <code>array&lt;Type, Count&gt;</code>. <code>a</code> is an array and <code>index</code> is an <code>unsigned</code>.</p>
+<h3>Methods</h3>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr id="array-count"><td class="sig"><code>a:Count()</code></td><td>The number of the elements, an <code>unsigned</code>. It is known when the script is compiled.</td></tr>
+</table>
+<h3>Operators</h3>
+<table>
+  <tr><th>Operator</th><th>What it does</th></tr>
+  <tr id="array-index"><td class="sig"><code>a[index]</code></td><td>The element <code>index</code>, the first is 0. It can be read and assigned to, and a field of an element that is a struct can be
+      too: <code>a[i].life -= dt</code>. An index that is out of range is an error of the script, when the script is compiled if the index is a constant.
+      An <code>int</code> must be converted: <code>a[unsigned(i)]</code>.</td></tr>
+</table>
+
+<h2 id="vectorref">Vector reference</h2>
+<p>The methods and the operators of a <code>vector&lt;Type&gt;</code>. <code>v</code> is a vector, <code>value</code> is a value of the type of its elements and <code>index</code> is an <code>unsigned</code>.
+The methods that add or remove elements cannot be used on a vector in the loop that goes through it: that is an error of the script.</p>
+<h3>Methods</h3>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr id="vector-count"><td class="sig"><code>v:Count()</code></td><td>The number of the elements, an <code>unsigned</code>.</td></tr>
+  <tr id="vector-add"><td class="sig"><code>v:Add(value)</code></td><td>Adds the value at the end.</td></tr>
+  <tr id="vector-add-default"><td class="sig"><code>v:Add()</code></td><td>Adds an element that has the starting value at the end: zero, or the defaults of a struct.</td></tr>
+  <tr id="vector-insert"><td class="sig"><code>v:Insert(index, value)</code></td><td>Puts the value in front of the element <code>index</code>, the elements after it move up. The index can be
+      <code>v:Count()</code>, which adds the value at the end. A larger index is an error of the script.</td></tr>
+  <tr id="vector-remove"><td class="sig"><code>v:Remove(index)</code></td><td>Removes the element <code>index</code>, the elements after it move down. An index that is not in the vector is an error of the script.</td></tr>
+  <tr id="vector-pop"><td class="sig"><code>v:Pop()</code></td><td>Removes the last element and gives it. A vector that has no elements is an error of the script.</td></tr>
+  <tr id="vector-clear"><td class="sig"><code>v:Clear()</code></td><td>Removes all the elements.</td></tr>
+</table>
+<h3>Operators</h3>
+<table>
+  <tr><th>Operator</th><th>What it does</th></tr>
+  <tr id="vector-index"><td class="sig"><code>v[index]</code></td><td>The element <code>index</code>, the first is 0. It can be read and assigned to, and a field of an element that is a struct can be
+      too: <code>v[i].life -= dt</code>. An index that is out of range is an error of the script, the vector does not grow by assigning past its end (use <code>Add</code>).
+      An <code>int</code> must be converted: <code>v[unsigned(i)]</code>.</td></tr>
+</table>
+
+<h2 id="dictref">Dict reference</h2>
+<p>The methods and the operators of a <code>dict&lt;Key, Type&gt;</code>. <code>d</code> is a dict, <code>key</code> is a value of the type of its keys and <code>value</code> is a value of the type of its values.
+The methods that add or remove keys cannot be used on a dict in the loop that goes through it: that is an error of the script.</p>
+<h3>Methods</h3>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr id="dict-count"><td class="sig"><code>d:Count()</code></td><td>The number of the entries, an <code>unsigned</code>.</td></tr>
+  <tr id="dict-has"><td class="sig"><code>d:Has(key)</code></td><td>True when the dict has the key.</td></tr>
+  <tr id="dict-valueor"><td class="sig"><code>d:ValueOr(key, value)</code></td><td>The value of the key, or <code>value</code> when the dict does not have the key.
+      The second argument is always computed.</td></tr>
+  <tr id="dict-remove"><td class="sig"><code>d:Remove(key)</code></td><td>Removes the key and its value. The result is true when the key was there. It takes longer the more entries the dict has.</td></tr>
+  <tr id="dict-clear"><td class="sig"><code>d:Clear()</code></td><td>Removes all the entries.</td></tr>
+</table>
+<h3>Operators</h3>
+<table>
+  <tr><th>Operator</th><th>What it does</th></tr>
+  <tr id="dict-index"><td class="sig"><code>d[key]</code></td><td>The value of the key. Reading a key that the dict does not have is an error of the script (<code>Has</code> and <code>ValueOr</code> are for a key that may not be
+      there). <code>d[key] = value</code> adds the key, or replaces its value. A field of the value (<code>d[key].life = 1.0</code>) and <code>d[key] += 1</code> need the key to be there.
+      The key must have the type of the keys: a number that is written takes it.</td></tr>
+</table>
 
 <footer>C4, a small statically typed scripting language.</footer>
 </main>
