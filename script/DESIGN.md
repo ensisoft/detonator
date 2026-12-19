@@ -1223,6 +1223,15 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   the key; making an entry is the intrinsic `DictSetString` (it keeps a copy of the key in an owning dict). The message of a missing key has the key (at most 40 characters).
 - **Checked with** the sanitizers (address and undefined behaviour, with the leak check) over the whole compiler test suite, and the allocator counters in the tests (everything is given back when the VM is destroyed).
 
+#### Universal `tostring` (2026-12-19)
+
+`tostring(value)` has a text for every type (`TextOf` in the compiler): the numbers and the bools with the `TOSTR_*` instructions (`std::to_chars`, the shortest text that gives the number back, a whole float has
+`.0`; `script/text.h` has the functions, the intrinsics use them too), a string is itself, an enum is the name of the value, a vector is `vec3(1.0, 2.0, 3.0)` (intrinsic `VectorToString`), a matrix is the constant
+`matrix3x3` (there is no readable text of it), an object of the host is `Class 0xADDRESS` or `nil` (`ObjectToString`), an array, a vector and a dict are `type: 0xADDRESS (N elements)` (`ContainerToString`, the
+count is the first member of the three headers), and a struct is made by the compiler from the text of its fields (`Particle{position=vec2(1.0, 2.0), name='p'}`: a string is in quotes, a struct in a struct is
+written the same way), because a struct is a value in registers and has no address. The address changes from run to run, a script must not compare the text of an object or a container.
+`base/format` is not used: its `ToString` of a float goes through the streams (locale, longer text), and the VM already has the formatting without allocations.
+
 #### Enums of the host (2026-12-19)
 
 - **Binding:** `registry.BindEnum<E>("Name")`. The names and the numbers of the values come from `magic_enum` (the vendored one, `third_party/neargye`: `enum_entries`; this version has no

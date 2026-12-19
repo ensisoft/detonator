@@ -29,6 +29,7 @@
 
 #include "base/assert.h"
 #include "script/native.h"
+#include "script/text.h"
 #include "script/dict.h"
 #include "script/intrinsic.h"
 #include "script/verify.h"
@@ -111,34 +112,6 @@ int CompareStrings(const StringRef& a, const StringRef& b)
             return result;
     }
     return a.size < b.size ? -1 : (a.size > b.size ? 1 : 0);
-}
-
-// The text of the numbers. The functions write the text to the
-// buffer (of at least 64 bytes) and return its size.
-size_t FormatInt(char* buffer, int32_t value)
-{ return static_cast<size_t>(std::to_chars(buffer, buffer + 64, value).ptr - buffer); }
-
-size_t FormatUnsigned(char* buffer, uint32_t value)
-{ return static_cast<size_t>(std::to_chars(buffer, buffer + 64, value).ptr - buffer); }
-
-// The shortest text that gives the same number back, like 0.1 and 1e+20. A
-// whole number gets a ".0" so that the text is a float, like in Lua.
-template<typename T>
-size_t FormatReal(char* buffer, T value)
-{
-    char* end = std::to_chars(buffer, buffer + 60, value).ptr;
-    bool looks_like_an_int = true;
-    for (const char* ch = buffer; ch != end; ++ch)
-    {
-        if (*ch == '.' || *ch == 'e' || *ch == 'n' || *ch == 'i')
-            looks_like_an_int = false;
-    }
-    if (looks_like_an_int)
-    {
-        *end++ = '.';
-        *end++ = '0';
-    }
-    return static_cast<size_t>(end - buffer);
 }
 
 } // namespace

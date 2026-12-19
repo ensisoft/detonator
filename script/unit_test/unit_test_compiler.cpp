@@ -1951,7 +1951,6 @@ void unit_test_compile_strings()
     expect("int a = s", "the value of 'a' must be int but it is string");
     expect("bool a = s == 1", "the operator '==' cannot be used with string and int");
     expect("bool a = s < i", "the operator '<' cannot be used with string and int");
-    expect("string a = tostring(vec2(1.0, 2.0))", "cannot make the text of vec2");
     expect("string a = tostring(s, s)", "'tostring' takes 1 argument but 2 are given");
     expect("string a = tostring()", "'tostring' takes 1 argument but 0 are given");
     expect("string a = string(5)", "'string(...)' doesn't exist, use tostring(...) for the text of a number");
@@ -4141,6 +4140,107 @@ void unit_test_compile_enums()
     TEST_REQUIRE(Contains(error_of("function f() Shop.Kind k = fruits.next(Fruit.Kiwi) end"), "must be Shop.Kind but it is Fruit"));
     TEST_REQUIRE(Contains(error_of("function f() dict<float, int> d end"), "the keys are int, unsigned, string or an enum"));
     TEST_REQUIRE(EnumError("function f() Shop.Kind k = Shop.Kind.Big  Fruit g = Fruit.Banana  Fruit h = g end").empty());
+}
+
+void unit_test_compile_tostring_everything()
+{
+    TEST_CASE(test::Type::Feature)
+
+    Script s(R"(
+        struct Inner
+            float x = 1.5
+            bool on = true
+        end
+        struct Particle
+            vec2 position
+            Inner inner
+            string name = 'p'
+            int count = -3
+            mat3 m
+        end
+        vector<int> numbers
+        array<float, 3> weights
+        dict<int, string> texts
+
+        function numbers_text() : string
+            return tostring(-5) .. ' ' .. tostring(7u) .. ' ' .. tostring(0.5) .. ' ' .. tostring(2.0) .. ' ' ..
+                   tostring(1.5 + 1.0) .. ' ' .. tostring(true) .. ' ' .. tostring(false)
+        end
+        function string_text(string s) : string return tostring(s) end
+        function vec_text() : string
+            return tostring(vec2(1.0, 2.5)) .. ' ' .. tostring(vec3(0.0, -1.0, 3.0)) .. ' ' .. tostring(vec4(1.0, 2.0, 3.0, 4.25))
+        end
+        function vec_variable(vec3 v) : string
+            v.y = v.x + 1.0
+            return tostring(v)
+        end
+        function mat_text() : string
+            return tostring(mat2()) .. ' ' .. tostring(mat3(2.0)) .. ' ' .. tostring(mat4())
+        end
+        function nil_text() : string return tostring(nil) end
+        function object_text(Node node) : string return tostring(node) end
+        function container_text() : string
+            vector<int> v = { 1, 2, 3 }
+            array<int, 1> a
+            dict<int, int> d
+            return tostring(v) .. '|' .. tostring(a) .. '|' .. tostring(d)
+        end
+        function global_container_text() : string
+            numbers:Add(1)
+            return tostring(numbers) .. '|' .. tostring(weights) .. '|' .. tostring(texts)
+        end
+        function struct_text() : string
+            Particle p
+            p.position = vec2(1.0, 2.0)
+            p.inner.on = false
+            return tostring(p)
+        end
+        function struct_text_variable(string name) : string
+            Inner i = { x = 2.0 }
+            Particle p = { name = name .. '!' }
+            return tostring(i) .. ' ' .. tostring(p.inner) .. ' ' .. tostring(p)
+        end
+        function element_text() : string
+            vector<Inner> v
+            v:Add()
+            return tostring(v[0]) .. tostring(v[0].x)
+        end
+    )");
+
+    TEST_REQUIRE(Text(s.Call("numbers_text")) == "-5 7 0.5 2.0 2.5 true false");
+    TEST_REQUIRE(Text(s.Call("string_text", {Str("hello")})) == "hello");
+    TEST_REQUIRE(Text(s.Call("vec_text")) == "vec2(1.0, 2.5) vec3(0.0, -1.0, 3.0) vec4(1.0, 2.0, 3.0, 4.25)");
+    TEST_REQUIRE(Text(s.Call("vec_variable", {MakeSlot(2.0f, 0.0f, 5.0f, 0.0f)})) == "vec3(2.0, 3.0, 5.0)");
+    TEST_REQUIRE(Text(s.Call("mat_text")) == "matrix2x2 matrix3x3 matrix4x4");
+    TEST_REQUIRE(Text(s.Call("nil_text")) == "nil");
+    {
+        Node node;
+        const auto text = Text(s.Call("object_text", {O(&node)}));
+        TEST_REQUIRE(text.rfind("Node 0x", 0) == 0);
+        TEST_REQUIRE(text.size() > 8);
+        TEST_REQUIRE(Text(s.Call("object_text", {O(nullptr)})) == "nil");
+    }
+    {
+        const auto text = Text(s.Call("container_text"));
+        TEST_REQUIRE(Contains(text, "vector<int>: 0x"));
+        TEST_REQUIRE(Contains(text, " (3 elements)|array<int, 1>: 0x"));
+        TEST_REQUIRE(Contains(text, " (1 element)|dict<int, int>: 0x"));
+        TEST_REQUIRE(Contains(text, " (0 elements)"));
+        const auto global = Text(s.Call("global_container_text"));
+        TEST_REQUIRE(Contains(global, "vector<int>: 0x"));
+        TEST_REQUIRE(Contains(global, " (1 element)|array<float, 3>: 0x"));
+        TEST_REQUIRE(Contains(global, " (3 elements)|dict<int, string>: 0x"));
+    }
+    TEST_REQUIRE(Text(s.Call("struct_text")) ==
+                 "Particle{position=vec2(1.0, 2.0), inner=Inner{x=1.5, on=false}, name='p', count=-3, m=matrix3x3}");
+    TEST_REQUIRE(Text(s.Call("struct_text_variable", {Str("n")})) ==
+                 "Inner{x=2.0, on=true} Inner{x=1.5, on=true} "
+                 "Particle{position=vec2(0.0, 0.0), inner=Inner{x=1.5, on=true}, name='n!', count=-3, m=matrix3x3}");
+    TEST_REQUIRE(Text(s.Call("element_text")) == "Inner{x=1.5, on=true}1.5");
+
+    const auto error = [](const std::string& source) { return CompileError(source); };
+    TEST_REQUIRE(Contains(error("function f() : string return tostring(f()) end"), "this call doesn't return a value") ||
+                 Contains(error("function g() end\nfunction f() : string return tostring(g()) end"), "this call doesn't return a value"));
 }
 
 void unit_test_compile_vector_errors()
@@ -6424,7 +6524,6 @@ void unit_test_compile_matrix_errors()
     ExpectError("function f(mat4 a) mat3 b = a end", "1:", "the value of 'b' must be mat3 but it is mat4");
     ExpectError("function f(mat4 a) : bool return a < a end", "1:", "cannot be used with mat4 and mat4");
     ExpectError("function f(mat4 a) : float return a.x end", "1:", "the type 'mat4' has no field 'x'");
-    ExpectError("function f(mat4 a) : string return tostring(a) end", "1:", "cannot make the text of mat4");
 
     // the constructors
     ExpectError("function f() : mat4 return mat4(1.0, 2.0) end", "1:", "'mat4' takes no arguments (the identity), a float (the diagonal) or 4 columns of the type vec4 but 2 are given");
@@ -8679,6 +8778,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_vector_containers();
     unit_test_compile_vector_errors();
     unit_test_compile_enums();
+    unit_test_compile_tostring_everything();
     unit_test_compile_container_strings();
     unit_test_compile_dict_string_keys();
     unit_test_compile_dicts();

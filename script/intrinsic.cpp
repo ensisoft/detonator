@@ -25,6 +25,7 @@
 #include "script/intrinsic.h"
 #include "script/native.h"
 #include "script/program.h"
+#include "script/text.h"
 
 namespace script
 {
@@ -444,6 +445,76 @@ void EnumToString(IntrinsicContext& context, Slot* args, Slot* result)
     *result = MakeSlot(copy);
 }
 
+// A text that is made in the arena, from pieces.
+class TextBuilder
+{
+public:
+    void Add(const char* text, size_t size)
+    { mText.append(text, size); }
+    void Add(const StringRef& text)
+    { mText.append(text.data ? text.data : "", text.size); }
+    void Add(const char* text)
+    { mText.append(text); }
+    Slot Finish(IntrinsicContext& context)
+    {
+        const auto copy = context.arena->Copy(mText);
+        if (copy.size != mText.size())
+            RaiseError("the script used too much memory for strings");
+        return MakeSlot(copy);
+    }
+private:
+    std::string mText;
+};
+
+void VectorToString(IntrinsicContext& context, Slot* args, Slot* result)
+{
+    const uint32_t lanes = args[1].u;
+    if (lanes < 2 || lanes > 4)
+        RaiseError("a vector has 2, 3 or 4 components");
+    TextBuilder text;
+    text.Add(lanes == 2 ? "vec2(" : lanes == 3 ? "vec3(" : "vec4(");
+    for (uint32_t i=0; i<lanes; ++i)
+    {
+        char buffer[64];
+        if (i)
+            text.Add(", ");
+        text.Add(buffer, FormatReal(buffer, args[0].v[i]));
+    }
+    text.Add(")");
+    *result = text.Finish(context);
+}
+
+void ObjectToString(IntrinsicContext& context, Slot* args, Slot* result)
+{
+    TextBuilder text;
+    if (!args[0].p)
+        text.Add("nil");
+    else
+    {
+        char buffer[64];
+        text.Add(args[1].s);
+        text.Add(" ");
+        text.Add(buffer, FormatAddress(buffer, args[0].p));
+    }
+    *result = text.Finish(context);
+}
+
+void ContainerToString(IntrinsicContext& context, Slot* args, Slot* result)
+{
+    // (the count is the first member of the header of an array, a vector and a dict)
+    uint32_t count = 0;
+    std::memcpy(&count, args[0].p, sizeof(count));
+    char buffer[64];
+    TextBuilder text;
+    text.Add(args[1].s);
+    text.Add(": ");
+    text.Add(buffer, FormatAddress(buffer, args[0].p));
+    text.Add(" (");
+    text.Add(buffer, FormatUnsigned(buffer, count));
+    text.Add(count == 1 ? " element)" : " elements)");
+    *result = text.Finish(context);
+}
+
 void ArraySetStrings(IntrinsicContext& context, Slot* args, Slot*)
 {
     auto* array = AsArray(args[0]);
@@ -493,6 +564,9 @@ void CallIntrinsic(Intrinsic id, IntrinsicContext& context, Slot* args, Slot* re
         case Intrinsic::VectorStoreString: return VectorStoreString(context, args, result);
         case Intrinsic::DictSetString:    return DictSetString(context, args, result);
         case Intrinsic::EnumToString:     return EnumToString(context, args, result);
+        case Intrinsic::VectorToString:   return VectorToString(context, args, result);
+        case Intrinsic::ObjectToString:   return ObjectToString(context, args, result);
+        case Intrinsic::ContainerToString: return ContainerToString(context, args, result);
         case Intrinsic::Count:            break;
     }
     BUG("An intrinsic that doesn't exist.");

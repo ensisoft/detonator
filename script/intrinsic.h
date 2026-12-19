@@ -77,6 +77,12 @@ namespace script
         // (value, enum) -> the name of the value of the enum (the number of the enum in the registry), or "Name(7)"
         // for a number that is not one of its values.
         EnumToString,
+        // (vector, lanes) -> "vec3(1.0, 2.0, 3.5)"
+        VectorToString,
+        // (object, name of the class) -> "Entity 0x55d0c0a0", or "nil"
+        ObjectToString,
+        // (container, the type as text) -> "vector<int>: 0x55d0c0a0 (3 elements)"
+        ContainerToString,
         Count
     };
 
@@ -106,6 +112,9 @@ namespace script
         {"VectorStoreString", 4},
         {"DictSetString",    2},
         {"EnumToString",     2},
+        {"VectorToString",   2},
+        {"ObjectToString",   2},
+        {"ContainerToString", 2},
     };
     static_assert(sizeof(kIntrinsics) / sizeof(kIntrinsics[0]) == static_cast<size_t>(Intrinsic::Count));
 

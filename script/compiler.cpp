@@ -4809,13 +4809,28 @@ private:
              (to == Type::Unsigned && (from == Type::Float || from == Type::Double) ? ", convert to int first" : ""));
     }
 
-    // tostring(value): the text of a number or a bool. The text is made in
-    // the memory of the call.
+    // tostring(value): the text of any value. The text is made in the memory of the call.
+    //   numbers and bools: the value (1.5, 2.0, true), an enum: the name of its value
+    //   a string: itself
+    //   a vector: vec3(1.0, 2.0, 3.0), a matrix: matrix3x3 (it cannot be read as text)
+    //   an object of the application: its class and the address, or nil: Entity 0x55d0c0a0
+    //   an array, a vector, a dict: the type, the address and the number of the elements
+    //   a struct: its name and its fields: Particle{life=2.0, name='p'}
     Value EvalToString(const ast::Expr& call, int hint)
     {
         ExpectArgCount(call, "tostring", 1);
         const auto mark = mNextReg;
         auto value = Eval(*call.operands[1]);
+        return TextOf(value, call.operands[1]->loc, hint, mark);
+    }
+
+    Value TextOf(Value& value, SourceLoc loc, int hint, uint16_t mark)
+    {
+        const TypeRef text_type {Type::String, nullptr};
+        const auto constant = [&](const std::string& text) {
+            mNextReg = mark;
+            return MakeConst(Type::String, MakeSlot(InternString(text)));
+        };
         Op op = Op::NOP;
         switch (value.type.type)
         {
@@ -4837,17 +4852,85 @@ private:
                         if (static_cast<uint32_t>(item.value) == value.constant.u)
                             text = item.name;
                     }
-                    return MakeConst(Type::String, MakeSlot(InternString(text)));
+                    return constant(text);
                 }
                 const auto src  = Reg(value);
                 const auto dest = FinishDest(hint, mark);
                 EmitIntrinsic(Intrinsic::EnumToString, dest, {IArg::R(src), IArg::I(static_cast<int32_t>(desc->index))});
-                return InReg(TypeRef{Type::String, nullptr}, dest);
+                return InReg(text_type, dest);
             }
+            case Type::Vec2:
+            case Type::Vec3:
+            case Type::Vec4: {
+                const auto src  = Reg(value);
+                const auto dest = FinishDest(hint, mark);
+                const int lanes = value.type.type == Type::Vec2 ? 2 : value.type.type == Type::Vec3 ? 3 : 4;
+                EmitIntrinsic(Intrinsic::VectorToString, dest, {IArg::R(src), IArg::I(lanes)});
+                return InReg(text_type, dest);
+            }
+            case Type::Mat2: return constant("matrix2x2");
+            case Type::Mat3: return constant("matrix3x3");
+            case Type::Mat4: return constant("matrix4x4");
+            case Type::Object: {
+                if (IsNil(value.type))
+                    return constant("nil");
+                const std::string name = IsSelf(value.type) ? mSelf->type_name : Describe(value.type);
+                return TextOfPointer(Intrinsic::ObjectToString, value, name, hint, mark);
+            }
+            case Type::Array:
+            case Type::Vector:
+            case Type::Dict:
+                return TextOfPointer(Intrinsic::ContainerToString, value, Describe(value.type), hint, mark);
+            case Type::Struct:
+                return StructText(value, loc, hint, mark);
             default:
-                Fail(call.operands[1]->loc, "cannot make the text of " + Describe(value.type));
+                Fail(loc, "cannot make the text of " + Describe(value.type));
         }
         return Convert(op, value, Type::String, hint, mark);
+    }
+
+    // The text of a value that is a pointer: the intrinsic gets it and the text of the type.
+    Value TextOfPointer(Intrinsic id, Value& value, const std::string& name, int hint, uint16_t mark)
+    {
+        const auto src = Reg(value);
+        auto name_value = MakeConst(Type::String, MakeSlot(InternString(name)));
+        const auto name_reg = Reg(name_value);
+        const auto dest = FinishDest(hint, mark);
+        EmitIntrinsic(id, dest, {IArg::R(src), IArg::R(name_reg)});
+        return InReg(TypeRef{Type::String, nullptr}, dest);
+    }
+
+    // Name{field=value, ...}, made from the text of the fields. The text of a string is in quotes.
+    Value StructText(Value& value, SourceLoc loc, int hint, uint16_t mark)
+    {
+        const auto& info = *static_cast<const StructInfo*>(value.type.cls);
+        const auto base = value.reg;
+        const auto acc = Alloc();
+        const auto append = [&](const std::string& text) {
+            auto piece = MakeConst(Type::String, MakeSlot(InternString(text)));
+            const auto reg = Reg(piece);
+            mAsm.Emit(Op::CONCAT, acc, acc, reg);
+            mNextReg = static_cast<uint16_t>(acc + 1);
+        };
+        LoadConst(acc, MakeConst(Type::String, MakeSlot(InternString(info.name + "{"))));
+        for (size_t i=0; i<info.fields.size(); ++i)
+        {
+            const auto& field = info.fields[i];
+            const bool quote = field.type.type == Type::String;
+            append((i ? ", " : "") + field.name + (quote ? "='" : "="));
+            Value field_value = InReg(field.type, static_cast<uint16_t>(base + field.slot));
+            auto text = TextOf(field_value, loc, -1, mNextReg);
+            const auto reg = Reg(text);
+            mAsm.Emit(Op::CONCAT, acc, acc, reg);
+            mNextReg = static_cast<uint16_t>(acc + 1);
+            if (quote)
+                append("'");
+        }
+        append("}");
+        const auto dest = FinishDest(hint, mark);
+        if (dest != acc)
+            mAsm.Emit(Op::MOV, dest, acc);
+        return InReg(TypeRef{Type::String, nullptr}, dest);
     }
 
     Value Convert(Op op, Value& value, Type to, int hint, uint16_t mark)
