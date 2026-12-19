@@ -29,6 +29,7 @@
 #include "base/assert.h"
 #include "script/assembler.h"
 #include "script/compiler.h"
+#include "script/compiler_methods.h"
 #include "script/intrinsic.h"
 #include "script/native.h"
 #include "script/parser.h"
@@ -43,6 +44,8 @@
 // compare-and-branch instructions.
 namespace script
 {
+using namespace detail;
+
 namespace {
 
 // Portable checked 64 bit integer arithmetic. (__builtin_*_overflow is a GCC/Clang extension.)
@@ -73,54 +76,12 @@ struct CompileError {
     Error error;
 };
 
-// The static type of a value. Objects also have the class they are
-// an instance of.
-struct TypeRef {
-    Type type = Type::Void;
-    const void* cls = nullptr;
-
-    bool operator==(const TypeRef& other) const
-    { return type == other.type && cls == other.cls; }
-    bool operator!=(const TypeRef& other) const
-    { return !(*this == other); }
-};
-
 // A struct that the script defines. In registers a struct is one slot for each of its fields, in the order of the
 // declaration, and a field that is a struct or a matrix takes as many slots as that is.
 struct StructInfo;
 
-// array<Element, Count>. The arrays with the same element and the same number are the same type, one ArrayInfo for both.
-struct ArrayInfo;
-
-// vector<Element>: the same element is the same type, one VectorInfo for all the uses.
-struct VectorInfo;
-
-// dict<Key, Value>
-struct DictInfo;
-
 // The number of registers that a value of the type takes.
 unsigned Slots(const TypeRef& type);
-
-// The result of compiling an expression. It's either a constant that is not
-// in any register yet, or it's in a register. The register can be the
-// register of a local variable, such values must not be modified.
-struct Value {
-    TypeRef type;
-    bool is_const = false;
-    Slot constant{};
-    uint16_t reg = 0;
-
-    // A number that is written in the script has no type of its own until the
-    // context wants one: an integer is an int or an unsigned, a float is a
-    // float or a double. The arithmetic of such constants is exact. The type
-    // is what the constant is when the context doesn't ask for anything and the
-    // constant slot is the value as that type. An integer that is too large for
-    // an int is an unsigned.
-    bool untyped = false;
-    bool untyped_float = false;
-    int64_t ival = 0;
-    double dval = 0.0;
-};
 
 // The most registers that a struct can take when it is used as a value (a variable, a parameter, a result).
 constexpr unsigned kMaxStructSlots = 32;
@@ -169,28 +130,6 @@ unsigned Slots(const TypeRef& type)
     // (an array is the address of the elements, in one register)
     return SlotCount(type.type);
 }
-
-struct ArrayInfo {
-    TypeRef element;
-    unsigned count  = 0;
-    // the size of an element in memory
-    unsigned stride = 0;
-};
-
-struct VectorInfo {
-    TypeRef element;
-    // the size of an element in memory
-    unsigned stride = 0;
-};
-
-struct DictInfo {
-    TypeRef key;
-    TypeRef value;
-    // an entry is the key and then the value, as they are in memory
-    unsigned stride = 0;
-    unsigned value_offset = 0;
-    unsigned key_kind = 0;
-};
 
 // The largest array: the instructions have 16 bit fields for the count and the size of the elements.
 constexpr unsigned kMaxArrayCount  = 0xffff;
@@ -1011,14 +950,6 @@ private:
         return index;
     }
 
-    // An argument of an intrinsic: a register or a number.
-    struct IArg {
-        bool imm = false;
-        int32_t value = 0;
-        static IArg R(uint16_t reg) { return IArg{false, reg}; }
-        static IArg I(int32_t number) { return IArg{true, number}; }
-    };
-
     // Call an intrinsic (see intrinsic.h). The arguments are put in registers that are not in use, one after the
     // other, and the result is in the register dest (-1: the intrinsic has no result). The registers that are
     // in use are not changed.
@@ -1154,13 +1085,6 @@ private:
         BUG("A value of this type is not in an array.");
     }
 
-    // The container that an element is in. A string that is stored in the element belongs to the container: it
-    // keeps a copy of it when it is a script variable.
-    struct Owner {
-        int reg = -1;
-        bool array = false;
-    };
-
     void EmitStoreMem(const TypeRef& type, uint16_t addr, unsigned offset, uint16_t src, const Owner& owner)
     {
         if (offset > 0xffff)
@@ -1192,26 +1116,6 @@ private:
         }
         BUG("A value of this type is not in an array.");
     }
-
-    // A place in the memory of an array: the register that has the address, and the distance from it.
-    struct MemPath {
-        uint16_t reg = 0;
-        unsigned offset = 0;
-        TypeRef type;
-        // The address of an element of a vector is worked out as late as possible, after the value
-        // that is stored is computed (it can change the vector and move its buffer).
-        bool pending = false;
-        // a dict: the key is in the register, not the index
-        bool dict = false;
-        // the keys of the dict are strings
-        bool string_key = false;
-        // the whole value of an element, not a field of it
-        bool whole = true;
-        uint16_t vec = 0;
-        uint16_t index = 0;
-        // the container
-        Owner owner;
-    };
 
     // The address of the value of the key, the entry is made if it is not there. A string key is stored by an
     // intrinsic (a dict that is a script variable keeps a copy of the text).
@@ -1493,77 +1397,6 @@ private:
         return InReg(type, dict);
     }
 
-    // object:Method(...) of a dict
-    Value EvalDictMethod(const ast::Expr& call, Value& self, int hint, uint16_t mark)
-    {
-        const auto& info = *static_cast<const DictInfo*>(self.type.cls);
-        const TypeRef unsigned_type {Type::Unsigned, nullptr};
-        const TypeRef bool_type {Type::Bool, nullptr};
-        const auto dict = Reg(self);
-        mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(dict + 1));
-        mLoc = call.loc;
-        const auto eval_key = [&](size_t n) {
-            auto key = Eval(*call.operands[n]);
-            Adapt(key, info.key, call.operands[n]->loc);
-            ExpectType(call.operands[n]->loc, key.type, info.key, "the key of the dict");
-            const auto reg = Reg(key);
-            mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(reg + 1));
-            return reg;
-        };
-
-        const auto& name = call.text;
-        if (name == "Count")
-        {
-            ExpectArgCount(call, "Count", 0);
-            const auto dest = FinishDest(hint, mark);
-            mAsm.Emit(Op::VEC_COUNT, dest, dict);
-            return InReg(unsigned_type, dest);
-        }
-        if (name == "Clear")
-        {
-            ExpectArgCount(call, "Clear", 0);
-            EmitIntrinsic(Intrinsic::DictClear, -1, {IArg::R(dict)});
-            mNextReg = mark;
-            return Value{};
-        }
-        if (name == "Has" || name == "Remove")
-        {
-            ExpectArgCount(call, name, 1);
-            const auto key = eval_key(1);
-            mLoc = call.loc;
-            const auto dest = FinishDest(hint, mark);
-            EmitIntrinsic(name == "Has" ? Intrinsic::DictHas : Intrinsic::DictRemove, dest, {IArg::R(dict), IArg::R(key)});
-            return InReg(bool_type, dest);
-        }
-        if (name == "ValueOr")
-        {
-            // the value of the key, or the second argument when the key is not in the dict. The second argument is always computed.
-            ExpectArgCount(call, "ValueOr", 2);
-            const auto key = eval_key(1);
-            const auto width = Slots(info.value);
-            const auto result = mNextReg;
-            const auto got = EvalTo(*call.operands[2], result, &info.value);
-            ExpectType(call.operands[2]->loc, got, info.value, "the value to use when the key is not there");
-            mNextReg = static_cast<uint16_t>(result + width);
-            NoteReg(mNextReg);
-            mLoc = call.loc;
-            const auto has = Alloc();
-            EmitIntrinsic(Intrinsic::DictHas, has, {IArg::R(dict), IArg::R(key)});
-            auto end = mAsm.NewLabel();
-            mAsm.Branch(Op::JF, has, end);
-            const auto addr = Alloc();
-            mAsm.Emit(Op::DICT_GET, addr, dict, key);
-            EmitLoadMem(info.value, result, addr, 0);
-            mAsm.Bind(end);
-            const auto dest = FinishDestN(hint, mark, width);
-            EmitMoveN(dest, result, width);
-            return InReg(info.value, dest);
-        }
-        if (name == "Get")
-            Fail(call.loc, "a dict has no method 'Get', read a value with d[key]");
-        Fail(call.loc, "a dict has no method '" + name + "', it has Count(), Has(key), ValueOr(key, value), Remove(key) and Clear()");
-    }
-
     // { a, b, c } where the type is a vector
     Value EvalVectorLiteral(const ast::Expr& expr, const TypeRef& type, int hint)
     {
@@ -1607,103 +1440,81 @@ private:
         return InReg(type, vec);
     }
 
-    // object:Method(...) of a vector
-    Value EvalVectorMethod(const ast::Expr& call, Value& self, int hint, uint16_t mark)
+    // object:Method(...) of an array, a vector or a dict. The table of the type (compiler_array.cpp, compiler_vector.cpp
+    // and compiler_dict.cpp) says which methods there are and what their arguments are. This checks and evaluates
+    // the arguments, the code of the method gets them in registers.
+    Value EvalContainerMethod(const ast::Expr& call, Value& self, int hint, uint16_t mark)
     {
-        const auto& info = *static_cast<const VectorInfo*>(self.type.cls);
-        const TypeRef unsigned_type {Type::Unsigned, nullptr};
-        const auto vec = Reg(self);
-        mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(vec + 1));
+        const MethodTable& table = self.type.type == Type::Array  ? ArrayMethods() :
+                                   self.type.type == Type::Vector ? VectorMethods() : DictMethods();
+        const auto self_reg = Reg(self);
+        mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(self_reg + 1));
         mLoc = call.loc;
 
-        // an argument that is an index
-        const auto eval_index = [&](size_t n, const char* what) {
-            auto index = Eval(*call.operands[n]);
-            Adapt(index, unsigned_type, call.operands[n]->loc);
-            ExpectType(call.operands[n]->loc, index.type, unsigned_type, what);
-            return Reg(index);
-        };
-        // the value is stored in a new element, after it is computed: it can change the vector
-        const auto eval_value = [&](size_t n, const char* what) {
-            const auto reg = mNextReg;
-            const auto got = EvalTo(*call.operands[n], reg, &info.element);
-            ExpectType(call.operands[n]->loc, got, info.element, what);
-            mNextReg = static_cast<uint16_t>(reg + Slots(info.element));
-            NoteReg(mNextReg);
-            return reg;
-        };
+        const MethodDesc* method = nullptr;
+        for (size_t i=0; i<table.count; ++i)
+        {
+            if (call.text == table.methods[i].name)
+                method = &table.methods[i];
+        }
+        if (!method)
+        {
+            if (table.hint)
+            {
+                if (const auto* message = table.hint(call.text))
+                    Fail(call.loc, message);
+            }
+            std::string names;
+            for (size_t i=0; i<table.count; ++i)
+            {
+                if (i)
+                    names += i + 1 == table.count ? " and " : ", ";
+                names += table.methods[i].usage;
+            }
+            Fail(call.loc, std::string(table.noun) + " has no method '" + call.text + "', it has " + names);
+        }
 
-        const auto& name = call.text;
-        if (name == "Count")
+        const size_t given = call.operands.size() - 1;
+        if (given < method->min_args)
+            ExpectArgCount(call, call.text, method->min_args);
+        if (given > method->max_args)
+            ExpectArgCount(call, call.text, method->max_args);
+
+        MethodCall method_call;
+        method_call.self_type = self.type;
+        method_call.self      = self_reg;
+        method_call.num_args  = static_cast<unsigned>(given);
+        method_call.hint      = hint;
+        method_call.mark      = mark;
+        method_call.loc       = call.loc;
+        for (size_t i=0; i<given; ++i)
         {
-            ExpectArgCount(call, "Count", 0);
-            const auto dest = FinishDest(hint, mark);
-            mAsm.Emit(Op::VEC_COUNT, dest, vec);
-            return InReg(unsigned_type, dest);
-        }
-        if (name == "Clear")
-        {
-            ExpectArgCount(call, "Clear", 0);
-            EmitIntrinsic(Intrinsic::VectorClear, -1, {IArg::R(vec)});
-            mNextReg = mark;
-            return Value{};
-        }
-        if (name == "Add")
-        {
-            if (call.operands.size() > 2)
-                ExpectArgCount(call, "Add", 1);
-            if (call.operands.size() == 1)
+            const auto& param = method->params[i];
+            const auto& expr = *call.operands[i + 1];
+            if (param.kind == ParamKind::Element)
             {
-                // a new element that has the starting value
-                const auto addr = Alloc();
-                if (HasDefaults(info.element))
-                    EmitIntrinsic(Intrinsic::VectorAddDefault, addr,
-                                  {IArg::R(vec), IArg::I(DefaultBlob(*static_cast<const StructInfo*>(info.element.cls)))});
-                else EmitIntrinsic(Intrinsic::VectorAdd, addr, {IArg::R(vec)});
+                // The value is in registers of its own, above the ones that are in use. It is stored after it is
+                // computed (it can change the container).
+                const auto wanted = ElementOf(self.type);
+                const auto reg = mNextReg;
+                const auto got = EvalTo(expr, reg, &wanted);
+                ExpectType(expr.loc, got, wanted, param.what);
+                mNextReg = static_cast<uint16_t>(reg + Slots(wanted));
+                NoteReg(mNextReg);
+                method_call.args[i] = reg;
+                continue;
             }
-            else
-            {
-                const auto reg = eval_value(1, "the value that is added");
-                mLoc = call.loc;
-                const auto addr = Alloc();
-                EmitIntrinsic(Intrinsic::VectorAdd, addr, {IArg::R(vec)});
-                EmitStoreMem(info.element, addr, 0, reg, Owner{vec, false});
-            }
-            mNextReg = mark;
-            return Value{};
+            const TypeRef wanted = param.kind == ParamKind::Key ? static_cast<const DictInfo*>(self.type.cls)->key
+                                                                : TypeRef{Type::Unsigned, nullptr};
+            auto value = Eval(expr);
+            Adapt(value, wanted, expr.loc);
+            ExpectType(expr.loc, value.type, wanted, param.what);
+            const auto reg = Reg(value);
+            mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(reg + 1));
+            method_call.args[i] = reg;
         }
-        if (name == "Insert")
-        {
-            ExpectArgCount(call, "Insert", 2);
-            const auto index = eval_index(1, "the index of the new element");
-            const auto reg = eval_value(2, "the value that is inserted");
-            mLoc = call.loc;
-            const auto addr = Alloc();
-            EmitIntrinsic(Intrinsic::VectorInsert, addr, {IArg::R(vec), IArg::R(index)});
-            EmitStoreMem(info.element, addr, 0, reg, Owner{vec, false});
-            mNextReg = mark;
-            return Value{};
-        }
-        if (name == "Remove")
-        {
-            ExpectArgCount(call, "Remove", 1);
-            const auto index = eval_index(1, "the index of the element");
-            mLoc = call.loc;
-            EmitIntrinsic(Intrinsic::VectorRemove, -1, {IArg::R(vec), IArg::R(index)});
-            mNextReg = mark;
-            return Value{};
-        }
-        if (name == "Pop")
-        {
-            // take the last element: the value is the result
-            ExpectArgCount(call, "Pop", 0);
-            MemPath path;
-            path.type = info.element;
-            path.reg  = Alloc();
-            EmitIntrinsic(Intrinsic::VectorPop, path.reg, {IArg::R(vec)});
-            return LoadElement(path, hint, mark);
-        }
-        Fail(call.loc, "a vector has no method '" + name + "', it has Count(), Add(value), Insert(index, value), Remove(index), Pop() and Clear()");
+        mLoc = call.loc;
+        return method->emit(mContext, method_call);
     }
 
     // --- declarations ---
@@ -5099,19 +4910,8 @@ private:
         mNextReg = base;
         NoteReg(base + 1u);
         auto self_value = Eval(*call.operands[0], base);
-        if (self_value.type.type == Type::Array)
-        {
-            // the number of the elements is known when the script is compiled
-            if (call.text != "Count")
-                Fail(call.loc, "an array has no method '" + call.text + "', it has Count()");
-            ExpectArgCount(call, "Count", 0);
-            mNextReg = base;
-            return MakeConst(Type::Unsigned, MakeSlot(static_cast<uint32_t>(static_cast<const ArrayInfo*>(self_value.type.cls)->count)));
-        }
-        if (self_value.type.type == Type::Vector)
-            return EvalVectorMethod(call, self_value, hint, base);
-        if (self_value.type.type == Type::Dict)
-            return EvalDictMethod(call, self_value, hint, base);
+        if (IsContainer(self_value.type))
+            return EvalContainerMethod(call, self_value, hint, base);
         if (IsMatrix(self_value.type.type))
             return EvalMatrixMethod(call, self_value, hint, base);
         MoveTo(self_value, base);
@@ -5218,6 +5018,54 @@ private:
     const void* mSelfClass = nullptr;
     char mSelfTagStorage = 0;
     Program& mProgram;
+    // What the code of the methods of the containers can use of the compiler (see compiler_methods.h).
+    class Context final : public EmitContext
+    {
+    public:
+        explicit Context(Compiler& compiler) : mCompiler(compiler) {}
+        Assembler& Asm() override
+        { return mCompiler.mAsm; }
+        uint16_t Alloc() override
+        { return mCompiler.Alloc(); }
+        void NoteReg(unsigned count) override
+        { mCompiler.NoteReg(count); }
+        uint16_t NextReg() const override
+        { return mCompiler.mNextReg; }
+        void SetNextReg(uint16_t reg) override
+        { mCompiler.mNextReg = reg; }
+        uint16_t FinishDest(int hint, uint16_t mark) override
+        { return mCompiler.FinishDest(hint, mark); }
+        uint16_t FinishDestN(int hint, uint16_t mark, unsigned width) override
+        { return mCompiler.FinishDestN(hint, mark, width); }
+        unsigned Slots(const TypeRef& type) const override
+        { return script::Slots(type); }
+        bool HasDefaults(const TypeRef& type) const override
+        { return mCompiler.HasDefaults(type); }
+        uint32_t DefaultBlobOf(const TypeRef& element) override
+        {
+            ASSERT(element.type == Type::Struct);
+            return mCompiler.DefaultBlob(*static_cast<const StructInfo*>(element.cls));
+        }
+        void EmitIntrinsic(Intrinsic id, int dest, std::initializer_list<IArg> args) override
+        { mCompiler.EmitIntrinsic(id, dest, args); }
+        void EmitLoadMem(const TypeRef& type, uint16_t dest, uint16_t addr, unsigned offset) override
+        { mCompiler.EmitLoadMem(type, dest, addr, offset); }
+        void EmitStoreMem(const TypeRef& type, uint16_t addr, unsigned offset, uint16_t src, const Owner& owner) override
+        { mCompiler.EmitStoreMem(type, addr, offset, src, owner); }
+        void EmitMoveN(uint16_t dest, uint16_t src, unsigned count) override
+        { mCompiler.EmitMoveN(dest, src, count); }
+        Value LoadElement(const MemPath& path, int hint, uint16_t mark) override
+        { return mCompiler.LoadElement(path, hint, mark); }
+        void SetLocation(SourceLoc loc) override
+        { mCompiler.mLoc = loc; }
+        [[noreturn]]
+        void Fail(SourceLoc loc, const std::string& message) override
+        { mCompiler.Fail(loc, message); }
+    private:
+        Compiler& mCompiler;
+    };
+    Context mContext {*this};
+
     Assembler mAsm;
     // the script that is being compiled when it's not the main script
     std::string mFile;

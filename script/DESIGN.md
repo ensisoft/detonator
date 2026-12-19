@@ -455,6 +455,66 @@ the callbacks of the engine.
 
 ## Open decisions
 
+### Lambdas and higher order functions for the containers (tentative plan, 2026-12-19)
+
+**Status: a plan, nothing is implemented, and the decision to do it is not final.** It reopens the old decision that closures, lambdas and function references are out of scope. The reason is the containers:
+sorting and searching a `vector` needs a comparator or a predicate, and a loop written by hand for every sort is poor. The plan keeps what is needed for that and leaves the expensive parts of closures out.
+
+**The idea: non-escaping lambdas.** A comparator or a predicate is passed to one algorithm, used and dropped, it is never stored. So:
+
+```
+v:Sort(function(Particle a, Particle b) : bool return a.life < b.life end)
+int i = v:FindIf(function(Particle p) : bool return p.id == target end)          -- the index, -1 if there is none
+unsigned at = v:PartitionPoint(function(Particle p) : bool return p.key < wanted end)   -- binary search
+v:RemoveIf(function(Particle p) : bool return p.life <= 0.0 end)
+```
+
+- **Where a lambda can be written:** only as the argument of a method of a container that takes one. It cannot be stored in a variable, returned or passed to a function of the script, so there are no
+  function typed values (no `function<bool(int)>` in the language) and no closure objects at run time.
+- **A named function** can be given where a lambda can (`v:Sort(ByLife)`), it is a lambda that captures nothing.
+- **Captures** are the variables of the enclosing function that the lambda reads, taken **by value** (a copy when the call is made). The lambda cannot assign to a captured variable, that is a compile error
+  with a message that says so: a comparator or a predicate has no use for it. A container is a pointer inside, so a captured vector or dict is the same container.
+- **Compilation:** the lambda becomes a hidden function that has the captured values as leading parameters. For every lambda the compiler also makes a hidden **adapter** that gets the addresses of the elements,
+  loads them with the typed loads and calls the lambda. The intrinsic that runs the algorithm is type erased, it only knows addresses and the adapter.
+- **The algorithms are C++ intrinsics** (`intrinsic.cpp`), not bytecode: a sort that moves the bytes of the elements keeps the ownership of the strings in them (a bytecode sort would copy a string at every
+  swap). A stable merge sort (the order of equal elements is kept, so the result is the same on every platform), `FindIf`, `PartitionPoint` (the first element for which the predicate is false, the elements
+  must be partitioned: this is the binary search), `RemoveIf`, and maybe `Any`, `All` and `CountIf`.
+- **The VM calls a function of the script from an intrinsic (re-entrancy).** This is the real work. Before an intrinsic is called the VM keeps the top of the stack and the frame in members, and the intrinsic asks for
+  a nested `Run` above them. The arena and the graveyard are not touched, the stack and frame limits are the same, a script error is the exception that it is now and goes out through the intrinsic (which
+  must be exception safe: temporary buffers in `std::vector`) to the `TryCall` of the host.
+- **A callback that changes the container** (a captured vector that the lambda adds to) would move the buffer under the algorithm. The intrinsic compares the version stamp of the container after every callback
+  and raises a script error: "the vector was changed while it is sorted".
+- **What it costs:** the parser (a lambda expression), the compiler (the analysis of the captures, the hidden functions and adapters, the error for the assignment to a captured variable: the largest part),
+  the nested call in the VM, the intrinsics, the guide and the tests (also with the sanitizers: the callbacks are the first place where the VM is entered from C++ code that holds containers).
+
+**Not in the plan** (and what would be needed, if it is ever wanted):
+- Function typed variables and parameters, so that the script can write its own higher order function (`Apply(v, f)`): named function references, a function index with a signature check, and an indirect call.
+- Closures that live longer than the call that made them (stored in a variable, returned): an environment on the heap, and a rule for the arena (a captured string or container must not outlive the call). Capture by
+  reference and a lambda that changes what it captured need registers that can be shared, which the register machine does not have.
+- Generic functions for the types of the elements: the lambda is typed to the element, and the methods of the containers are known to the compiler.
+
+**Alternative that was considered:** no lambdas, only named functions and an extra argument for the context (`v:FindIf(Matches, target)`). Simpler, but clumsy and it does not scale to more than one captured value.
+
+Open questions: the exact list of the methods (`Sort`, `FindIf`, `PartitionPoint`, `RemoveIf`, `Any`, `All`, `CountIf`), whether `Sort` takes a "less" function or a three way compare, `FindIf` returning
+`-1` (an `int`) and not an `unsigned`, and the same methods for the `dict` (`RemoveIf` on the entries, a loop for the rest).
+
+
+### Removing a key from a dict is O(n) (known, 2026-12-19, for later if needed)
+
+`DictRemove` moves the entries after the removed one down, so that the entries stay dense and in the order of adding, and then makes the hash table again (`DictRemoveAt` in `dict.h`, every key is hashed again).
+It costs time proportional to the number of entries, also when the last entry is removed. Lookup, insert and update are O(1). It is not a problem for the small dicts that scripts have, it becomes one
+for a big dict that has a lot of removals (removing all of the n keys of a dict is O(n²), about 10^8 hashes for 10 000 entries, and the hash of a string key is the length of the key).
+
+The fix, if it is ever needed, is what the compact dicts do:
+- **Tombstones.** A removal marks the entry as dead and puts a "deleted" marker in its slot of the table: O(1). The loop and `DICT_ENTRY` skip the dead entries, the order of the live ones is the same.
+- **Count.** The dict needs a live count next to the number of the entries (`Count()` and the version check use the live one, the loop goes through all of the entries).
+- **Compaction.** When the dead entries are more than half, or when the buffer has to grow anyway, the entries are written again without them and the table is made again, once. That is O(n) but it is paid by many removals.
+- **Strings.** An owning dict retires the strings of a removed entry at the removal (as now), so the dead entries hold nothing.
+- A cheaper first step, if only the last entry is a problem: removing the last entry needs no moving, and clearing its own slot of the table (the probe chain has to stay whole, so it needs the marker too).
+
+Not done because nothing needs it yet and the simple version is easy to see to be right.
+
+
 ### The graveyard of the persistent strings has no limit unless the host sets one (found 2026-12-18)
 
 A string that a script stores in a script variable (`STOREG_S`) is copied to a block that the VM owns
