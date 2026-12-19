@@ -161,6 +161,15 @@ namespace script
             uint32_t stride = 0;
         };
         std::vector<GlobalVector> global_vectors;
+        // The dicts that are script variables: the header is in the block (kDictHeaderSize bytes). The size of the
+        // entry and the kind of the key are the ones of the instruction that makes a dict.
+        struct GlobalDict {
+            uint32_t offset = 0;
+            uint32_t stride = 0;
+            uint32_t value_offset = 0;
+            uint32_t key_kind = 0;
+        };
+        std::vector<GlobalDict> global_dicts;
         // The structs that the script declares, and the ones of the scripts that it includes.
         std::vector<StructType> structs;
         std::vector<Slot> constants;

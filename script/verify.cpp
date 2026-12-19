@@ -56,6 +56,14 @@ public:
             if (vec.offset % 16 != 0 || end > mProgram.global_bytes)
                 return Fail("a vector of the script variables is outside of their storage");
         }
+        for (const auto& dict : mProgram.global_dicts)
+        {
+            const uint64_t end = static_cast<uint64_t>(dict.offset) + kDictHeaderSize;
+            if (dict.offset % 16 != 0 || end > mProgram.global_bytes)
+                return Fail("a dict of the script variables is outside of their storage");
+            if (dict.stride == 0 || dict.stride > kDictMaxStride || dict.value_offset >= dict.stride || dict.key_kind > kDictKeyUnsigned)
+                return Fail("a dict of the script variables has an entry that is not valid");
+        }
         for (mFunc=0; mFunc<mProgram.functions.size(); ++mFunc)
         {
             if (!VerifyFunction(mProgram.functions[mFunc]))
@@ -96,6 +104,13 @@ private:
                 return false;
             if (instr.GetOp() == Op::ARR_GADDR && !VerifyGlobalArray(instr.GetImm32()))
                 return false;
+            if (instr.GetOp() == Op::DICT_NEW)
+            {
+                const uint32_t stride = instr.b & kDictMaxStride;
+                const uint32_t kind   = instr.b >> kDictStrideBits;
+                if (stride == 0 || instr.c >= stride || kind > kDictKeyUnsigned)
+                    return Fail("the entry of the dict is not valid");
+            }
         }
         if (!IsTerminator(fn.code.back().GetOp()))
             return Fail("function can run off its end (last instruction must be RET, RET0 or JMP)");
@@ -191,7 +206,12 @@ private:
             if (static_cast<int64_t>(vec.offset) == offset)
                 return true;
         }
-        return Fail("the offset %d is not the place of an array or a vector of the script variables", offset);
+        for (const auto& dict : mProgram.global_dicts)
+        {
+            if (static_cast<int64_t>(dict.offset) == offset)
+                return true;
+        }
+        return Fail("the offset %d is not the place of an array, a vector or a dict of the script variables", offset);
     }
 
     bool VerifyJump(const Function& fn, int64_t offset)

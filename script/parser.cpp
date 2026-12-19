@@ -550,6 +550,15 @@ private:
         stmt->loc  = Advance().loc;
         stmt->type = ParseTypeSpec();
         stmt->name = Expect(Tok::Identifier, "(the name of the loop variable)").text;
+        if (Match(Tok::Comma))
+        {
+            // for K key, V value in dict do ... end
+            stmt->has_second = true;
+            stmt->type2 = ParseTypeSpec();
+            stmt->name2 = Expect(Tok::Identifier, "(the name of the second loop variable)").text;
+            if (!Check(Tok::In))
+                Fail(Cur(), "expected 'in' after the two loop variables but found " + Describe(Cur()));
+        }
         if (Match(Tok::In))
         {
             // for Entity e in list do ... end
@@ -859,7 +868,16 @@ private:
             auto field = std::make_unique<Expr>();
             field->kind = ExprKind::FieldInit;
             field->loc  = Cur().loc;
-            if (Check(Tok::Identifier) && Peek(1).kind == Tok::Assign)
+            ExprPtr key;
+            if (Check(Tok::LBracket))
+            {
+                // [key] = value, for a dict
+                Advance();
+                key = ParseExpr();
+                Expect(Tok::RBracket, "to close the key");
+                Expect(Tok::Assign, "after the key");
+            }
+            else if (Check(Tok::Identifier) && Peek(1).kind == Tok::Assign)
             {
                 // name = value
                 field->text = Advance().text;
@@ -871,6 +889,8 @@ private:
             }
             // (otherwise it is a value without a name, for the elements of an array)
             field->operands.push_back(ParseExpr());
+            if (key)
+                field->operands.push_back(std::move(key));
             SetDepth(*field);
             object.operands.push_back(std::move(field));
             if (!Match(Tok::Comma))

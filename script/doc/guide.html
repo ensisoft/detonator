@@ -98,6 +98,7 @@
   <a href="#structs">Structs</a>
   <a href="#arrays">Arrays</a>
   <a href="#vectors">Vectors</a>
+  <a href="#dicts">Dicts</a>
   <a href="#include">Including code</a>
   <a href="#import">Import and export</a>
   <a href="#hosttypes">Host defined types</a>
@@ -646,6 +647,45 @@ end</code></pre>
   <li>Not supported yet: vectors of strings, arrays or vectors, a vector as a field of a struct, as a parameter or a result of an <code>export function</code>, and <code>==</code>.</li>
 </ul>
 
+<h2 id="dicts">Dicts</h2>
+<p>A <code>dict&lt;Key, Value&gt;</code> finds a value by its key. The key is an <code>int</code> or an <code>unsigned</code>, the value is what an array can hold
+(numbers, bools, vectors, matrices and structs without strings). A dict remembers the order in which the keys were added, so a loop goes through them in the same order every time.</p>
+<pre class="c4"><code>struct Stats
+    float health = 10.0
+    int kills
+end
+
+dict&lt;unsigned, Stats&gt; players                  -- a script variable: it keeps its entries from call to call
+dict&lt;int, float&gt; prices = { [1] = 0.5, [2] = 1.25 }
+
+function Hit(unsigned id, float damage) : bool
+    if not players:Has(id) then
+        players[id] = Stats{}                  -- a new entry
+    end
+    players[id].health -= damage              -- a field of the value
+    return players[id].health &lt;= 0.0
+end
+
+function Total() : float
+    float total = 0.0
+    for int id, float price in prices do       -- the key and the value, in the order that they were added
+        total += price
+    end
+    return total + prices:ValueOr(7, 0.0)      -- 0.0 when there is no key 7
+end</code></pre>
+<ul>
+  <li>The methods: <code>Count()</code>, <code>Has(key)</code>, <code>ValueOr(key, value)</code> (the second argument is always computed), <code>Remove(key)</code>
+      (gives true if the key was there) and <code>Clear()</code>.</li>
+  <li><code>d[key] = value</code> adds the key or replaces the value. Reading a key that is not in the dict is an error of the script ("the key 7 is not in the dict"),
+      so it is also an error to change a field of a value that is not there: <code>d[key].field = x</code>, <code>d[key] += 1</code>. Use <code>Has</code> or <code>ValueOr</code> when the key may be missing.</li>
+  <li><code>for K key in d do</code> goes through the keys, <code>for K key, V value in d do</code> through the keys and the values. They are copies. Adding or removing a key in the loop is an error
+      of the script, changing a value is fine.</li>
+  <li>Assigning a dict copies the entries, passing it to a function does not. A dict that a function makes is given up when the outermost call ends. A dict that is a script variable keeps its entries and its
+      memory is counted by the allocator of the application ("the script used too much memory for the dicts").</li>
+  <li>Removing a key takes time that grows with the number of entries. Keys that are strings, values that are strings, arrays, vectors or dicts, a dict as a field of a struct or in an
+      <code>export function</code>, and <code>==</code> are not supported yet.</li>
+</ul>
+
 <h2 id="include">Including code</h2>
 <p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the
 current script, as if they were written there. Use it for helper functions that many scripts need. The scripts
@@ -831,6 +871,7 @@ scripts that called each other.</p>
   <tr><td>Method</td><td><code>object:Method(arguments)</code></td></tr>
   <tr><td>Array</td><td><code>array&lt;float, 4&gt; a = { 1.0, 2.0 }</code>, <code>a[i]</code> (unsigned, from 0), <code>a:Count()</code>, <code>for float x in a do ... end</code></td></tr>
   <tr><td>Vector</td><td><code>vector&lt;int&gt; v = { 1, 2 }</code>, <code>v:Add(x)</code>, <code>v:Insert(i, x)</code>, <code>v:Remove(i)</code>, <code>v:Pop()</code>, <code>v:Clear()</code>, <code>v:Count()</code>, <code>v[i]</code></td></tr>
+  <tr><td>Dict</td><td><code>dict&lt;int, float&gt; d = { [1] = 0.5 }</code>, <code>d[k] = v</code>, <code>d[k]</code>, <code>d:Has(k)</code>, <code>d:ValueOr(k, v)</code>, <code>d:Remove(k)</code>, <code>for int k, float v in d do ... end</code></td></tr>
   <tr><td>Struct</td><td><code>struct Name  type field  type field = default  end</code>, made with <code>Name{ field = value }</code> or <code>{ field = value }</code></td></tr>
   <tr><td>Make an object</td><td><code>EntityArgs{ name = 'x', position = p }</code>, or just <code>{ name = 'x' }</code> where the type is known</td></tr>
   <tr><td>Field</td><td><code>object.name</code></td></tr>
@@ -845,7 +886,7 @@ parameter.</p>
 <table>
   <tr><th>Keyword</th><th>What it is for</th></tr>
   <tr><td><code>and</code> <code>or</code> <code>not</code></td><td>The logic operators.</td></tr>
-  <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>The containers: <code>array&lt;int, 4&gt;</code>, <code>vector&lt;int&gt;</code>. The <code>dict</code> does not work yet.</td></tr>
+  <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>The containers: <code>array&lt;int, 4&gt;</code>, <code>vector&lt;int&gt;</code>, <code>dict&lt;int, float&gt;</code>.</td></tr>
   <tr><td><code>as</code></td><td>Gives the name for an imported script: <code>import('Counter') as Count</code>.</td></tr>
   <tr><td><code>break</code></td><td>Leaves the loop that it is in.</td></tr>
   <tr><td><code>continue</code></td><td>Goes on with the next round of the loop that it is in.</td></tr>

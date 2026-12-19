@@ -335,6 +335,34 @@ void unit_test_parse_containers()
     TEST_REQUIRE(!error("function f(int dict) end").empty());
 }
 
+void unit_test_parse_dicts()
+{
+    TEST_CASE(test::Type::Feature)
+
+    TEST_REQUIRE(ParseDump("dict<int, vector<float>> d") == "(module\n  (var dict<int, vector<float>> d)\n)\n");
+    TEST_REQUIRE(ParseDump("dict<unsigned, dict<int, int>> d") == "(module\n  (var dict<unsigned, dict<int, int>> d)\n)\n");
+    TEST_REQUIRE(Body("dict<int, float> a = { [1] = 2.0, [x + 1] = 3.0 }") ==
+"(module\n"
+"  (function f () void\n"
+"    (var dict<int, float> a (object ([(int 1)] (float 2)) ([(+ x (int 1))] (float 3))))\n"
+"  )\n"
+")\n");
+    TEST_REQUIRE(Body("x = dict<int, int>{ [3] = 4, }") ==
+"(module\n  (function f () void\n    (= x (object dict<int, int> ([(int 3)] (int 4))))\n  )\n)\n");
+    // the loop with the key and the value
+    TEST_REQUIRE(Body("for int k, float v in a do end") ==
+"(module\n  (function f () void\n    (for-in int k float v a\n    )\n  )\n)\n");
+    TEST_REQUIRE(Body("for int k in a do end") ==
+"(module\n  (function f () void\n    (for-in int k a\n    )\n  )\n)\n");
+
+    const auto error = [](const std::string& source) { return ParseError("function f()\n" + source + "\nend"); };
+    TEST_REQUIRE(Contains(error("for int a, int b do end"), "expected 'in' after the two loop variables"));
+    TEST_REQUIRE(Contains(error("for int a, in d do end"), "expected a type but found 'in'"));
+    TEST_REQUIRE(Contains(error("x = { [1] 2 }"), "expected '=' after the key"));
+    TEST_REQUIRE(Contains(error("x = { [1 = 2 }"), "expected ']' to close the key"));
+    TEST_REQUIRE(Contains(error("for int a, int b = 1, 2 do end"), "expected 'in' after the two loop variables"));
+}
+
 void unit_test_parse_structs()
 {
     TEST_CASE(test::Type::Feature)
@@ -615,7 +643,7 @@ void unit_test_parse_errors()
     // loops
     ExpectError("function f()\n  for i = 0, 1 do end\nend", "2:9:", "expected a name");
     ExpectError("function f()\n  for int i = 0 do end\nend", "2:17:", "expected ',' after the start value of the loop");
-    ExpectError("function f()\n  for int i, 1 do end\nend", "2:12:", "expected '=' after the loop variable");
+    ExpectError("function f()\n  for int i, 1 do end\nend", "2:14:", "expected a type but found an integer");
 
     // the top level
     // a loop over an object
@@ -857,6 +885,7 @@ int test_main(int argc, char* argv[])
     unit_test_parse_object_literal_errors();
     unit_test_parse_structs();
     unit_test_parse_containers();
+    unit_test_parse_dicts();
     unit_test_parse_statements();
     unit_test_parse_errors();
     unit_test_parse_limits();

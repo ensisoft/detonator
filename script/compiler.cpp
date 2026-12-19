@@ -94,6 +94,9 @@ struct ArrayInfo;
 // vector<Element>: the same element is the same type, one VectorInfo for all the uses.
 struct VectorInfo;
 
+// dict<Key, Value>
+struct DictInfo;
+
 // The number of registers that a value of the type takes.
 unsigned Slots(const TypeRef& type);
 
@@ -177,6 +180,15 @@ struct VectorInfo {
     TypeRef element;
     // the size of an element in memory
     unsigned stride = 0;
+};
+
+struct DictInfo {
+    TypeRef key;
+    TypeRef value;
+    // an entry is the key and then the value, as they are in memory
+    unsigned stride = 0;
+    unsigned value_offset = 0;
+    unsigned key_kind = 0;
 };
 
 // The largest array: the instructions have 16 bit fields for the count and the size of the elements.
@@ -437,15 +449,22 @@ private:
         }
         if (type.type == Type::Vector)
             return "vector<" + Describe(static_cast<const VectorInfo*>(type.cls)->element) + ">";
+        if (type.type == Type::Dict)
+        {
+            const auto& info = *static_cast<const DictInfo*>(type.cls);
+            return "dict<" + Describe(info.key) + ", " + Describe(info.value) + ">";
+        }
         return TypeName(type.type);
     }
 
     static bool IsContainer(const TypeRef& type)
-    { return type.type == Type::Array || type.type == Type::Vector; }
+    { return type.type == Type::Array || type.type == Type::Vector || type.type == Type::Dict; }
 
-    // The type of the elements of an array or a vector, the same for both.
+    // The type of the elements of an array or a vector, or of the values of a dict.
     TypeRef ElementOf(const TypeRef& type) const
     {
+        if (type.type == Type::Dict)
+            return static_cast<const DictInfo*>(type.cls)->value;
         if (type.type == Type::Vector)
             return static_cast<const VectorInfo*>(type.cls)->element;
         return static_cast<const ArrayInfo*>(type.cls)->element;
@@ -470,6 +489,8 @@ private:
                 Fail(spec.element->loc, noun + " of arrays is not supported yet");
             case Type::Vector:
                 Fail(spec.element->loc, noun + " of vectors is not supported yet");
+            case Type::Dict:
+                Fail(spec.element->loc, noun + " of dicts is not supported yet");
             default:
                 Fail(spec.element->loc, noun + " cannot hold " + Describe(element));
         }
@@ -820,6 +841,8 @@ private:
                 Fail(field.type.loc, "the field '" + field.name + "' cannot be an array, a struct has values (use a variable of its own)");
             if (f.type.type == Type::Vector)
                 Fail(field.type.loc, "the field '" + field.name + "' cannot be a vector, a struct has values (use a variable of its own)");
+            if (f.type.type == Type::Dict)
+                Fail(field.type.loc, "the field '" + field.name + "' cannot be a dict, a struct has values (use a variable of its own)");
             if (field.default_value && f.type.type == Type::Struct)
                 Fail(field.loc, "the field '" + field.name + "' is a struct, it has the defaults of the struct and cannot have a value of its own");
             f.slot = info.slots;
@@ -1017,6 +1040,12 @@ private:
             return;
         }
         NoteReg(reg + 1u);
+        if (type.type == Type::Dict)
+        {
+            const auto& info = *static_cast<const DictInfo*>(type.cls);
+            mAsm.Emit(Op::DICT_NEW, reg, info.stride | (info.key_kind << kDictStrideBits), info.value_offset);
+            return;
+        }
         mAsm.Emit(Op::VEC_NEW, reg, static_cast<const VectorInfo*>(type.cls)->stride, 0);
     }
 
@@ -1084,16 +1113,24 @@ private:
         // The address of an element of a vector is worked out as late as possible, after the value
         // that is stored is computed (it can change the vector and move its buffer).
         bool pending = false;
+        // a dict: the key is in the register, not the index
+        bool dict = false;
+        // the whole value of an element, not a field of it
+        bool whole = true;
         uint16_t vec = 0;
         uint16_t index = 0;
     };
 
-    void ResolvePath(MemPath& path)
+    // The address of the element. A store of a whole value to a dict makes the entry if it is not there, otherwise
+    // the key must be there.
+    void ResolvePath(MemPath& path, bool store = false)
     {
         if (!path.pending)
             return;
         path.reg = Alloc();
-        mAsm.Emit(Op::VEC_IDX, path.reg, path.vec, path.index);
+        if (path.dict)
+            mAsm.Emit(store && path.whole ? Op::DICT_SET : Op::DICT_GET, path.reg, path.vec, path.index);
+        else mAsm.Emit(Op::VEC_IDX, path.reg, path.vec, path.index);
         path.pending = false;
     }
 
@@ -1133,6 +1170,7 @@ private:
         {
             auto path = ElementPath(*expr.operands[0]);
             mLoc = expr.loc;
+            path.whole = false;
             if (path.type.type == Type::Struct)
             {
                 const auto* info = static_cast<const StructInfo*>(path.type.cls);
@@ -1155,14 +1193,27 @@ private:
         ASSERT(expr.kind == ast::ExprKind::Index);
         auto array = Eval(*expr.operands[0]);
         if (!IsContainer(array.type))
-            Fail(expr.loc, "only an array or a vector can be indexed, not " + Describe(array.type));
+            Fail(expr.loc, "only an array, a vector or a dict can be indexed, not " + Describe(array.type));
         const bool is_vector = array.type.type == Type::Vector;
+        const bool is_dict   = array.type.type == Type::Dict;
         const auto array_reg = Reg(array);
+        // the index is a number, the key of a dict is what the dict has for keys
+        const TypeRef index_type = is_dict ? static_cast<const DictInfo*>(array.type.cls)->key : TypeRef{Type::Unsigned, nullptr};
         auto index = Eval(*expr.operands[1]);
-        Adapt(index, TypeRef{Type::Unsigned, nullptr}, expr.operands[1]->loc);
-        ExpectType(expr.operands[1]->loc, index.type, TypeRef{Type::Unsigned, nullptr},
-                   is_vector ? "the index of the vector" : "the index of the array");
+        Adapt(index, index_type, expr.operands[1]->loc);
+        ExpectType(expr.operands[1]->loc, index.type, index_type,
+                   is_dict ? "the key of the dict" : is_vector ? "the index of the vector" : "the index of the array");
         mLoc = expr.loc;
+        if (is_dict)
+        {
+            MemPath path;
+            path.type    = ElementOf(array.type);
+            path.pending = true;
+            path.dict    = true;
+            path.vec     = array_reg;
+            path.index   = Reg(index);
+            return path;
+        }
         if (is_vector)
         {
             MemPath path;
@@ -1226,13 +1277,15 @@ private:
         mNextReg = static_cast<uint16_t>(reg + Slots(path.type));
         NoteReg(mNextReg);
         mLoc = stmt.loc;
-        ResolvePath(path);
+        ResolvePath(path, true);
         EmitStoreMem(path.type, path.reg, path.offset, reg);
     }
 
     // The array or the vector in the register is replaced by the contents of the other: the copy of the values.
     void EmitCopyContainer(const TypeRef& type, uint16_t dest, uint16_t src)
-    { mAsm.Emit(type.type == Type::Vector ? Op::VEC_COPY : Op::ARR_COPY, dest, src); }
+    {
+        mAsm.Emit(type.type == Type::Dict ? Op::DICT_COPY : type.type == Type::Vector ? Op::VEC_COPY : Op::ARR_COPY, dest, src);
+    }
 
     // { a, b, c } where the type is an array
     Value EvalArrayLiteral(const ast::Expr& expr, const TypeRef& type, int hint)
@@ -1255,6 +1308,8 @@ private:
             const auto& init = *expr.operands[i];
             if (!init.text.empty())
                 Fail(init.loc, "the values of an array have no names, but '" + init.text + "' is written");
+            if (init.operands.size() == 2)
+                Fail(init.loc, "[key] = value is for a dict, the values of an array have only the values");
             const auto reg = mNextReg;
             const auto got = EvalTo(*init.operands[0], reg, &info.element);
             ExpectType(init.operands[0]->loc, got, info.element, "the value of the element " + std::to_string(i));
@@ -1275,6 +1330,131 @@ private:
         return InReg(type, array);
     }
 
+    Value EvalContainerLiteral(const ast::Expr& expr, const TypeRef& type, int hint)
+    {
+        if (type.type == Type::Dict)
+            return EvalDictLiteral(expr, type, hint);
+        if (type.type == Type::Vector)
+            return EvalVectorLiteral(expr, type, hint);
+        return EvalArrayLiteral(expr, type, hint);
+    }
+
+    // { [key] = value, ... } where the type is a dict. A key that is written again has the last value.
+    Value EvalDictLiteral(const ast::Expr& expr, const TypeRef& type, int hint)
+    {
+        const auto& info = *static_cast<const DictInfo*>(type.cls);
+        mLoc = expr.loc;
+        const auto mark = mNextReg;
+        const bool direct = hint >= 0 && hint >= mark;
+        const auto dict = direct ? static_cast<uint16_t>(hint) : Alloc();
+        NoteReg(dict + 1u);
+        EmitNewContainer(dict, type, false);
+        if (mNextReg <= dict)
+            mNextReg = static_cast<uint16_t>(dict + 1);
+        const auto top = mNextReg;
+        for (size_t i=0; i<expr.operands.size(); ++i)
+        {
+            const auto& init = *expr.operands[i];
+            if (init.operands.size() != 2)
+                Fail(init.loc, "the values of a dict have a key, write [key] = value");
+            auto key = Eval(*init.operands[1]);
+            Adapt(key, info.key, init.operands[1]->loc);
+            ExpectType(init.operands[1]->loc, key.type, info.key, "the key of the dict");
+            const auto key_reg = Reg(key);
+            mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(key_reg + 1));
+            const auto reg = mNextReg;
+            const auto got = EvalTo(*init.operands[0], reg, &info.value);
+            ExpectType(init.operands[0]->loc, got, info.value, "the value of the key " + std::to_string(i));
+            mNextReg = static_cast<uint16_t>(reg + Slots(info.value));
+            mLoc = init.loc;
+            const auto addr = Alloc();
+            mAsm.Emit(Op::DICT_SET, addr, dict, key_reg);
+            EmitStoreMem(info.value, addr, 0, reg);
+            mNextReg = top;
+        }
+        mLoc = expr.loc;
+        if (hint >= 0)
+        {
+            if (!direct)
+                mAsm.Emit(Op::MOV, static_cast<uint16_t>(hint), dict);
+            mNextReg = mark;
+            return InReg(type, static_cast<uint16_t>(hint));
+        }
+        mNextReg = static_cast<uint16_t>(mark + 1);
+        return InReg(type, dict);
+    }
+
+    // object:Method(...) of a dict
+    Value EvalDictMethod(const ast::Expr& call, Value& self, int hint, uint16_t mark)
+    {
+        const auto& info = *static_cast<const DictInfo*>(self.type.cls);
+        const TypeRef unsigned_type {Type::Unsigned, nullptr};
+        const TypeRef bool_type {Type::Bool, nullptr};
+        const auto dict = Reg(self);
+        mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(dict + 1));
+        mLoc = call.loc;
+        const auto eval_key = [&](size_t n) {
+            auto key = Eval(*call.operands[n]);
+            Adapt(key, info.key, call.operands[n]->loc);
+            ExpectType(call.operands[n]->loc, key.type, info.key, "the key of the dict");
+            const auto reg = Reg(key);
+            mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(reg + 1));
+            return reg;
+        };
+
+        const auto& name = call.text;
+        if (name == "Count")
+        {
+            ExpectArgCount(call, "Count", 0);
+            const auto dest = FinishDest(hint, mark);
+            mAsm.Emit(Op::VEC_COUNT, dest, dict);
+            return InReg(unsigned_type, dest);
+        }
+        if (name == "Clear")
+        {
+            ExpectArgCount(call, "Clear", 0);
+            mAsm.Emit(Op::DICT_CLEAR, dict);
+            mNextReg = mark;
+            return Value{};
+        }
+        if (name == "Has" || name == "Remove")
+        {
+            ExpectArgCount(call, name, 1);
+            const auto key = eval_key(1);
+            mLoc = call.loc;
+            const auto dest = FinishDest(hint, mark);
+            mAsm.Emit(name == "Has" ? Op::DICT_HAS : Op::DICT_REMOVE, dest, dict, key);
+            return InReg(bool_type, dest);
+        }
+        if (name == "ValueOr")
+        {
+            // the value of the key, or the second argument when the key is not in the dict. The second argument is always computed.
+            ExpectArgCount(call, "ValueOr", 2);
+            const auto key = eval_key(1);
+            const auto width = Slots(info.value);
+            const auto result = mNextReg;
+            const auto got = EvalTo(*call.operands[2], result, &info.value);
+            ExpectType(call.operands[2]->loc, got, info.value, "the value to use when the key is not there");
+            mNextReg = static_cast<uint16_t>(result + width);
+            NoteReg(mNextReg);
+            mLoc = call.loc;
+            const auto has = Alloc();
+            mAsm.Emit(Op::DICT_HAS, has, dict, key);
+            auto end = mAsm.NewLabel();
+            mAsm.Branch(Op::JF, has, end);
+            const auto addr = Alloc();
+            mAsm.Emit(Op::DICT_GET, addr, dict, key);
+            EmitLoadMem(info.value, result, addr, 0);
+            mAsm.Bind(end);
+            const auto dest = FinishDestN(hint, mark, width);
+            EmitMoveN(dest, result, width);
+            return InReg(info.value, dest);
+        }
+        if (name == "Get")
+            Fail(call.loc, "a dict has no method 'Get', read a value with d[key]");
+        Fail(call.loc, "a dict has no method '" + name + "', it has Count(), Has(key), ValueOr(key, value), Remove(key) and Clear()");
+    }
+
     // { a, b, c } where the type is a vector
     Value EvalVectorLiteral(const ast::Expr& expr, const TypeRef& type, int hint)
     {
@@ -1293,6 +1473,8 @@ private:
             const auto& init = *expr.operands[i];
             if (!init.text.empty())
                 Fail(init.loc, "the values of a vector have no names, but '" + init.text + "' is written");
+            if (init.operands.size() == 2)
+                Fail(init.loc, "[key] = value is for a dict, the values of a vector have only the values");
             const auto reg = mNextReg;
             const auto got = EvalTo(*init.operands[0], reg, &info.element);
             ExpectType(init.operands[0]->loc, got, info.element, "the value of the element " + std::to_string(i));
@@ -1480,6 +1662,38 @@ private:
         return TypeRef{Type::Vector, mVectors.back().get()};
     }
 
+    // dict<key, value>
+    TypeRef ResolveDictType(const ast::TypeSpec& spec)
+    {
+        const auto key = ResolveType(*spec.key);
+        if (key.type == Type::String)
+            Fail(spec.key->loc, "a dict with the keys that are strings is not supported yet, the keys are int or unsigned");
+        if (key.type != Type::Int && key.type != Type::Unsigned)
+            Fail(spec.key->loc, "a dict cannot have the keys of the type " + Describe(key) + ", the keys are int or unsigned");
+        const auto value = ResolveElementType(spec, "a dict");
+        for (const auto& info : mDicts)
+        {
+            if (info->key == key && info->value == value)
+                return TypeRef{Type::Dict, info.get()};
+        }
+        // the entry is the key (4 bytes) and the value after it, the value is where its alignment wants it
+        const auto layout = LayoutOf(value);
+        const unsigned alignment = std::max(4u, layout.alignment);
+        const unsigned value_offset = (4 + layout.alignment - 1) / layout.alignment * layout.alignment;
+        const unsigned stride = (value_offset + layout.size + alignment - 1) / alignment * alignment;
+        if (stride > kDictMaxStride)
+            Fail(spec.element->loc, "the values are too large, an entry of the dict takes " + std::to_string(stride) +
+                 " bytes and the most is " + std::to_string(kDictMaxStride));
+        auto info = std::make_unique<DictInfo>();
+        info->key          = key;
+        info->value        = value;
+        info->stride       = stride;
+        info->value_offset = value_offset;
+        info->key_kind     = key.type == Type::Unsigned ? kDictKeyUnsigned : kDictKeyInt;
+        mDicts.push_back(std::move(info));
+        return TypeRef{Type::Dict, mDicts.back().get()};
+    }
+
     TypeRef ResolveType(const ast::TypeSpec& spec)
     {
         TypeRef ret;
@@ -1488,7 +1702,7 @@ private:
         if (spec.container == ast::Container::Vector)
             return ResolveVectorType(spec);
         if (spec.container == ast::Container::Dict)
-            Fail(spec.loc, "the dict is not supported yet, only the array");
+            return ResolveDictType(spec);
         if (spec.builtin)
         {
             switch (spec.type)
@@ -1598,6 +1812,17 @@ private:
             mGlobals.push_back(std::move(var));
             return;
         }
+        if (var.type.type == Type::Dict)
+        {
+            const auto& info = *static_cast<const DictInfo*>(var.type.cls);
+            if (static_cast<uint64_t>(mProgram.global_bytes) + kDictHeaderSize > 0x10000000)
+                Fail(stmt.loc, "the script variables take too much memory");
+            var.index = mProgram.global_bytes;
+            mProgram.global_dicts.push_back(Program::GlobalDict {mProgram.global_bytes, info.stride, info.value_offset, info.key_kind});
+            mProgram.global_bytes += kDictHeaderSize;
+            mGlobals.push_back(std::move(var));
+            return;
+        }
         if (var.type.type == Type::Vector)
         {
             // the header is in the byte storage of the VM, the elements are in memory that the VM gives
@@ -1668,6 +1893,8 @@ private:
                     Fail(fn.params[i].loc, "an exported function cannot take an array yet");
                 if (info.params[i].type == Type::Vector)
                     Fail(fn.params[i].loc, "an exported function cannot take a vector yet");
+                if (info.params[i].type == Type::Dict)
+                    Fail(fn.params[i].loc, "an exported function cannot take a dict yet");
             }
             if (IsMatrix(info.ret.type))
                 Fail(fn.ret.loc, "an exported function cannot return a matrix yet");
@@ -1677,6 +1904,8 @@ private:
                 Fail(fn.ret.loc, "an exported function cannot return an array yet");
             if (info.ret.type == Type::Vector)
                 Fail(fn.ret.loc, "an exported function cannot return a vector yet");
+            if (info.ret.type == Type::Dict)
+                Fail(fn.ret.loc, "an exported function cannot return a dict yet");
             if (IsSelf(info.ret))
                 Fail(fn.ret.loc, "an exported function cannot use Self, use " + mSelf->type_name);
             if (const auto* cls = ClassOfType(info.ret); cls && cls->kind == Kind::Owned)
@@ -2779,6 +3008,59 @@ private:
         mAsm.Bind(end);
     }
 
+    // for K key, V value in dict ... end (or only the key): in the order that the keys were added. A change of the
+    // number of entries in the loop is an error of the script, a change of a value is fine.
+    void CompileForInDict(const ast::Stmt& stmt, const TypeRef& type, uint16_t list, const TypeRef& list_type)
+    {
+        const auto& info = *static_cast<const DictInfo*>(list_type.cls);
+        ExpectType(stmt.type.loc, info.key, type, "the keys of the loop");
+        TypeRef value_type;
+        if (stmt.has_second)
+        {
+            value_type = ResolveType(stmt.type2);
+            ExpectType(stmt.type2.loc, info.value, value_type, "the values of the loop");
+        }
+        const auto version = mNextReg;
+        const auto count   = static_cast<uint16_t>(version + 1);
+        const auto index   = static_cast<uint16_t>(version + 2);
+        const auto key_var = static_cast<uint16_t>(version + 3);
+        const auto value_var = static_cast<uint16_t>(key_var + 1);
+        mNextReg = static_cast<uint16_t>(value_var + (stmt.has_second ? Slots(value_type) : 0u));
+        NoteReg(mNextReg);
+        AddLocal(stmt.loc, stmt.name, type, key_var, true);
+        if (stmt.has_second)
+            AddLocal(stmt.loc, stmt.name2, value_type, value_var, true);
+        mLocalsTop = mNextReg;
+        const auto addr = mNextReg;
+        NoteReg(addr + 1u);
+
+        mLoc = stmt.value->loc;
+        mAsm.Emit(Op::VEC_VERSION, version, list);
+        mAsm.Emit(Op::VEC_COUNT, count, list);
+        mAsm.EmitImm(Op::LOADI, index, 0);
+        auto top = mAsm.NewLabel();
+        auto end = mAsm.NewLabel();
+        mAsm.Bind(top);
+        mAsm.Emit(Op::VEC_CHECK, list, version);
+        mAsm.Branch(Op::JLE_U, count, index, end);
+        mAsm.Emit(Op::DICT_ENTRY, addr, list, index);
+        EmitLoadMem(info.key, key_var, addr, 0);
+        if (stmt.has_second)
+            EmitLoadMem(info.value, value_var, addr, info.value_offset);
+
+        auto next = mAsm.NewLabel();
+        mLoops.push_back(Loop{end, next});
+        CompileBlock(stmt.blocks[0]);
+        mLoops.pop_back();
+        mAsm.Bind(next);
+
+        mLoc = stmt.loc;
+        mNextReg = mLocalsTop;
+        mAsm.Emit(Op::ADDI_I, index, index, 1);
+        mAsm.Jump(top);
+        mAsm.Bind(end);
+    }
+
     void CompileForIn(const ast::Stmt& stmt)
     {
         const auto type = ResolveType(stmt.type);
@@ -2800,10 +3082,20 @@ private:
         }
         if (list_type.type == Type::Vector)
         {
+            if (stmt.has_second)
+                Fail(stmt.loc, "a loop with two variables goes through a dict, a vector has one");
             CompileForInVector(stmt, type, list, list_type);
             PopScope(scope);
             return;
         }
+        if (list_type.type == Type::Dict)
+        {
+            CompileForInDict(stmt, type, list, list_type);
+            PopScope(scope);
+            return;
+        }
+        if (stmt.has_second)
+            Fail(stmt.loc, "a loop with two variables goes through a dict");
         if (list_type.type != Type::Object || IsNil(list_type))
             Fail(stmt.value->loc, "a loop goes through an object that has Count() and Get(index), not " + Describe(list_type));
         const auto* cls = ClassOfType(list_type);
@@ -4028,13 +4320,15 @@ private:
                 Fail(expr.loc, "this '{ ... }' cannot make " + Describe(type));
             if (wanted && IsContainer(*wanted) && *wanted != type)
                 Fail(expr.loc, "this '{ ... }' makes " + Describe(type) + " but " + Describe(*wanted) + " is needed here");
-            return type.type == Type::Vector ? EvalVectorLiteral(expr, type, hint) : EvalArrayLiteral(expr, type, hint);
+            return EvalContainerLiteral(expr, type, hint);
         }
         if (wanted && IsContainer(*wanted) && expr.text.empty())
-            return wanted->type == Type::Vector ? EvalVectorLiteral(expr, *wanted, hint) : EvalArrayLiteral(expr, *wanted, hint);
+            return EvalContainerLiteral(expr, *wanted, hint);
         // the values that have no name are for an array
         for (const auto& init : expr.operands)
         {
+            if (init->operands.size() == 2)
+                Fail(init->loc, "[key] = value is for a dict, the fields of a struct and an object are written name = value");
             if (init->text.empty())
                 Fail(init->loc, "a value without a name is for an array, the fields of a struct and an object are written name = value");
         }
@@ -4706,6 +5000,8 @@ private:
         }
         if (self_value.type.type == Type::Vector)
             return EvalVectorMethod(call, self_value, hint, base);
+        if (self_value.type.type == Type::Dict)
+            return EvalDictMethod(call, self_value, hint, base);
         if (IsMatrix(self_value.type.type))
             return EvalMatrixMethod(call, self_value, hint, base);
         MoveTo(self_value, base);
@@ -4840,6 +5136,7 @@ private:
     std::vector<std::unique_ptr<StructInfo>> mStructs;
     std::vector<std::unique_ptr<ArrayInfo>> mArrays;
     std::vector<std::unique_ptr<VectorInfo>> mVectors;
+    std::vector<std::unique_ptr<DictInfo>> mDicts;
     // the blocks of bytes with the starting value of the elements of the arrays, for each struct
     std::map<const StructInfo*, uint32_t> mBlobs;
     bool mDefaultsChecked = false;

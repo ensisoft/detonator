@@ -151,6 +151,15 @@ namespace script
         X(VEC_VERSION, Reg,  Reg,     None)    /* R(a) = the version of the vector R(b) */ \
         X(VEC_CHECK, Reg,    Reg,     None)    /* an error if the version of the vector R(a) is not R(b): it was changed in a loop */ \
         X(VEC_COPY, Reg,     Reg,     None)    /* the elements of the vector R(a) = the elements of the vector R(b) */ \
+        /* dicts: a register holds the address of the header. The count, the version and the check of the loops are the ones of the vector. */ \
+        X(DICT_NEW, Reg,     Imm16,   Imm16)   /* R(a) = a new empty dict in the arena: b = the size of an entry | the kind of the key << 14, c = where the value is in the entry */ \
+        X(DICT_GET, Reg,     Reg,     Reg)     /* R(a) = the address of the value of the key R(c) of the dict R(b), an error if there is none */ \
+        X(DICT_SET, Reg,     Reg,     Reg)     /* the same, a new entry with a zero value is made if there is none */ \
+        X(DICT_HAS, Reg,     Reg,     Reg)     /* R(a) = does the dict R(b) have the key R(c) */ \
+        X(DICT_REMOVE, Reg,  Reg,     Reg)     /* remove the key R(c) from the dict R(b), R(a) = was it there */ \
+        X(DICT_CLEAR, Reg,   None,    None)    /* the dict R(a) has no entries */ \
+        X(DICT_COPY, Reg,    Reg,     None)    /* the entries of the dict R(a) = the entries of the dict R(b) */ \
+        X(DICT_ENTRY, Reg,   Reg,     Reg)     /* R(a) = the address of the entry R(c) of the dict R(b) (the key is there, and the value after it) */ \
         /* loads and stores in the memory form. The address is in a register and c is the offset from it in bytes. */ \
         X(LD8,      Reg,     Reg,     Imm16)   /* R(a) = bool at R(b) + c */ \
         X(LD32,     Reg,     Reg,     Imm16)   /* R(a) = int, unsigned or float */ \

@@ -411,7 +411,7 @@ void unit_test_arrays_in_memory()
         as.EmitImm(Op::ARR_GADDR, 0, 16);
         as.Emit(Op::RET0);
         as.EndFunction();
-        ExpectRejected(program, "is not the place of an array or a vector of the script variables");
+        ExpectRejected(program, "is not the place of an array, a vector or a dict of the script variables");
     }
     {
         Program program;
@@ -608,6 +608,220 @@ void unit_test_vectors_in_memory()
         as.Emit(Op::RET0);
         as.EndFunction();
         ExpectRejected(program, "block of bytes 2 does not exist");
+    }
+}
+
+void unit_test_dicts_in_memory()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // an entry is the key (4 bytes) and the value (4 bytes) after it
+    {
+        Program program;
+        Assembler as(program);
+        // set(5) = 50, set(7) = 70, set(5) = 55, has, remove, count
+        as.BeginFunction("f", 0, 16);
+        as.Emit(Op::DICT_NEW, 0, 8, 4);
+        for (const auto& [key, value] : {std::pair{5, 50}, std::pair{7, 70}, std::pair{5, 55}})
+        {
+            as.EmitImm(Op::LOADI, 1, key);
+            as.Emit(Op::DICT_SET, 2, 0, 1);
+            as.EmitImm(Op::LOADI, 3, value);
+            as.Emit(Op::ST32, 2, 3, 0);
+        }
+        // the count is 2, 5 is 55
+        as.Emit(Op::VEC_COUNT, 4, 0);
+        as.EmitImm(Op::LOADI, 1, 5);
+        as.Emit(Op::DICT_GET, 2, 0, 1);
+        as.Emit(Op::LD32, 5, 2, 0);
+        // has 7: true, has 9: false
+        as.EmitImm(Op::LOADI, 1, 7);
+        as.Emit(Op::DICT_HAS, 6, 0, 1);
+        as.EmitImm(Op::LOADI, 1, 9);
+        as.Emit(Op::DICT_HAS, 7, 0, 1);
+        // remove 5: true, and again: false. 7 is the only one left, it is at the entry 0
+        as.EmitImm(Op::LOADI, 1, 5);
+        as.Emit(Op::DICT_REMOVE, 8, 0, 1);
+        as.Emit(Op::DICT_REMOVE, 9, 0, 1);
+        as.EmitImm(Op::LOADI, 1, 0);
+        as.Emit(Op::DICT_ENTRY, 2, 0, 1);
+        as.Emit(Op::LD32, 10, 2, 0);
+        as.EmitImm(Op::LOADI, 1, 7);
+        as.Emit(Op::DICT_GET, 2, 0, 1);
+        as.Emit(Op::LD32, 11, 2, 0);
+        as.Emit(Op::VEC_COUNT, 12, 0);
+        // count 2, value 55, has 7 true, has 9 false, removed true, removed false, key of entry 0 is 7, value 70, count 1
+        // result: 2 * 1000000 + 55 * 10000 + 70 * 100 + 7 + 1, only if the bools are right
+        as.Emit(Op::BAND, 6, 6, 8);
+        as.Emit(Op::NOT, 7, 7);
+        as.Emit(Op::BAND, 6, 6, 7);
+        as.Emit(Op::NOT, 9, 9);
+        as.Emit(Op::BAND, 6, 6, 9);
+        as.EmitImm(Op::LOADI, 13, 1000000);
+        as.Emit(Op::MUL_I, 13, 4, 13);
+        as.EmitImm(Op::LOADI, 14, 10000);
+        as.Emit(Op::MUL_I, 14, 5, 14);
+        as.Emit(Op::ADD_I, 13, 13, 14);
+        as.EmitImm(Op::LOADI, 14, 100);
+        as.Emit(Op::MUL_I, 14, 11, 14);
+        as.Emit(Op::ADD_I, 13, 13, 14);
+        as.Emit(Op::ADD_I, 13, 13, 10);
+        as.Emit(Op::ADD_I, 13, 13, 12);
+        as.Emit(Op::MUL_I, 13, 13, 6);
+        as.Emit(Op::RET, 13);
+        as.EndFunction();
+
+        as.BeginFunction("missing", 1, 6);
+        as.Emit(Op::DICT_NEW, 1, 8, 4);
+        as.Emit(Op::DICT_GET, 2, 1, 0);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        as.BeginFunction("missing_unsigned", 1, 6);
+        as.Emit(Op::DICT_NEW, 1, 8 | (kDictKeyUnsigned << kDictStrideBits), 4);
+        as.Emit(Op::DICT_GET, 2, 1, 0);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        as.BeginFunction("loop_check", 0, 8);
+        as.Emit(Op::DICT_NEW, 0, 8, 4);
+        as.Emit(Op::VEC_VERSION, 1, 0);
+        as.EmitImm(Op::LOADI, 2, 1);
+        as.Emit(Op::DICT_SET, 3, 0, 2);
+        as.Emit(Op::VEC_CHECK, 0, 1);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        // a value that changes does not change the version
+        as.BeginFunction("version", 0, 8);
+        as.Emit(Op::DICT_NEW, 0, 8, 4);
+        as.EmitImm(Op::LOADI, 2, 1);
+        as.Emit(Op::DICT_SET, 3, 0, 2);
+        as.Emit(Op::VEC_VERSION, 1, 0);
+        as.Emit(Op::DICT_SET, 3, 0, 2);
+        as.Emit(Op::VEC_CHECK, 0, 1);
+        as.EmitImm(Op::LOADI, 4, 1);
+        as.Emit(Op::RET, 4);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        TEST_REQUIRE(vm.Call(0).i == 2 * 1000000 + 55 * 10000 + 70 * 100 + 7 + 1);
+        Slot result {};
+        const Slot arg = I(-3);
+        TEST_REQUIRE(!vm.TryCall(1, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the key -3 is not in the dict"));
+        const Slot big = U(4000000000u);
+        TEST_REQUIRE(!vm.TryCall(2, &big, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the key 4000000000 is not in the dict"));
+        TEST_REQUIRE(!vm.TryCall(3, nullptr, 0, &result, &error));
+        TEST_REQUIRE(Contains(error, "the vector was changed while the loop goes through it"));
+        TEST_REQUIRE(vm.TryCall(4, nullptr, 0, &result, &error));
+    }
+
+    // many entries: the table grows, the order is the order of adding, the buffer spills and is given back
+    {
+        using Tag = Allocator::Tag;
+        const auto before = Allocator::GetStats(Tag::Persistent).in_use;
+        Program program;
+        Assembler as(program);
+        // add 2000 keys (i * 7), the value is i; remove every key that is a multiple of 3 * 7; then sum the keys
+        // that are left through the entries
+        as.BeginFunction("fill", 0, 16);
+        as.Emit(Op::DICT_NEW, 0, 8, 4);
+        as.EmitImm(Op::LOADI, 1, 0);
+        as.EmitImm(Op::LOADI, 2, 2000);
+        as.EmitImm(Op::LOADI, 3, 7);
+        auto top = as.NewLabel();
+        auto end = as.NewLabel();
+        as.Bind(top);
+        as.Branch(Op::JLE_I, 2, 1, end);
+        as.Emit(Op::MUL_I, 4, 1, 3);
+        as.Emit(Op::DICT_SET, 5, 0, 4);
+        as.Emit(Op::ST32, 5, 1, 0);
+        as.Emit(Op::ADDI_I, 1, 1, 1);
+        as.Jump(top);
+        as.Bind(end);
+        // the key of the entry 1999 and the count, and the value of the key 7 * 1000
+        as.EmitImm(Op::LOADI, 6, 1999);
+        as.Emit(Op::DICT_ENTRY, 5, 0, 6);
+        as.Emit(Op::LD32, 7, 5, 0);
+        as.EmitImm(Op::LOADI, 6, 7000);
+        as.Emit(Op::DICT_GET, 5, 0, 6);
+        as.Emit(Op::LD32, 8, 5, 0);
+        as.EmitImm(Op::LOADI, 9, 100000);
+        as.Emit(Op::MUL_I, 9, 8, 9);
+        as.Emit(Op::ADD_I, 9, 9, 7);
+        as.Emit(Op::RET, 9);
+        as.EndFunction();
+        as.BeginFunction("nothing", 0, 2);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+
+        VM vm(256, 8);
+        std::string error;
+        TEST_REQUIRE(vm.Load(&program, &error));
+        TEST_REQUIRE(vm.Call(0).i == 1000 * 100000 + 1999 * 7);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
+        vm.Call(1);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+    }
+
+    // a dict that is a script variable
+    {
+        using Tag = Allocator::Tag;
+        const auto before = Allocator::GetStats(Tag::Persistent).in_use;
+        Program program;
+        Assembler as(program);
+        program.global_bytes = 64;
+        program.global_dicts.push_back(Program::GlobalDict {0, 8, 4, kDictKeyInt});
+        as.BeginFunction("put", 2, 6);
+        as.EmitImm(Op::ARR_GADDR, 2, 0);
+        as.Emit(Op::DICT_SET, 3, 2, 0);
+        as.Emit(Op::ST32, 3, 1, 0);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        as.BeginFunction("get", 1, 6);
+        as.EmitImm(Op::ARR_GADDR, 1, 0);
+        as.Emit(Op::DICT_GET, 2, 1, 0);
+        as.Emit(Op::LD32, 3, 2, 0);
+        as.Emit(Op::RET, 3);
+        as.EndFunction();
+        {
+            VM vm(256, 8);
+            std::string error;
+            TEST_REQUIRE(vm.Load(&program, &error));
+            for (int i=0; i<50; ++i)
+                vm.Call(0, {I(i), I(i * 3)});
+            TEST_REQUIRE(vm.Call(1, {I(10)}).i == 30);
+            TEST_REQUIRE(vm.Call(1, {I(49)}).i == 147);
+            TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
+            TEST_REQUIRE(vm.TryInitialize(&error));
+            Slot result {};
+            const Slot arg = I(10);
+            TEST_REQUIRE(!vm.TryCall(1, &arg, 1, &result, &error));
+            TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+        }
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+    }
+
+    // the verifier
+    {
+        Program program;
+        Assembler as(program);
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::DICT_NEW, 0, 8, 8);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "the entry of the dict is not valid");
+    }
+    {
+        Program program;
+        Assembler as(program);
+        program.global_bytes = 32;
+        program.global_dicts.push_back(Program::GlobalDict {0, 8, 4, kDictKeyInt});
+        as.BeginFunction("f", 0, 4);
+        as.Emit(Op::RET0);
+        as.EndFunction();
+        ExpectRejected(program, "a dict of the script variables is outside of their storage");
     }
 }
 
@@ -2209,6 +2423,7 @@ int test_main(int argc, char* argv[])
     unit_test_bitwise_ops();
     unit_test_arrays_in_memory();
     unit_test_vectors_in_memory();
+    unit_test_dicts_in_memory();
     unit_test_float_ops();
     unit_test_control_flow();
     unit_test_calls();

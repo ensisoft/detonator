@@ -2977,6 +2977,440 @@ void unit_test_compile_vectors_use_the_allocator()
     TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
 }
 
+void unit_test_compile_dicts()
+{
+    TEST_CASE(test::Type::Feature)
+
+    Script s(R"(
+        struct Stats
+            float health = 10.0
+            int kills
+            vec2 where
+        end
+        dict<int, float> prices
+        dict<unsigned, Stats> stats
+        dict<int, int> table = { [1] = 10, [2] = 20, [3] = 30 }
+
+        function empty() : unsigned
+            dict<int, int> d
+            return d:Count()
+        end
+        function set_and_get() : int
+            dict<int, int> d
+            d[5] = 50
+            d[7] = 70
+            d[5] = 55
+            return d[5] * 1000 + d[7] * 10 + int(d:Count())
+        end
+        function literal() : int
+            dict<int, int> d = { [3] = 30, [1] = 10 }
+            return d[1] + d[3] + int(d:Count()) * 1000
+        end
+        function typed_literal() : float
+            dict<int, float> d = dict<int, float>{ [1] = 1.5, [2] = 2.5 }
+            return d[1] + d[2]
+        end
+        function literal_twice() : int
+            dict<int, int> d = { [1] = 10, [1] = 20 }
+            return d[1] * 10 + int(d:Count())
+        end
+        function empty_literal() : unsigned
+            dict<int, int> d = {}
+            return d:Count()
+        end
+        function compound() : int
+            dict<int, int> d = { [4] = 1 }
+            d[4] += 5
+            d[4] *= 2
+            return d[4]
+        end
+        function negative_keys() : int
+            dict<int, int> d
+            d[-1] = 1
+            d[-2] = 2
+            return d[-1] * 10 + d[-2]
+        end
+        function has() : int
+            dict<int, int> d = { [1] = 10 }
+            int r = 0
+            if d:Has(1) then r += 1 end
+            if d:Has(2) then r += 10 end
+            return r
+        end
+        function value_or(int key) : int
+            dict<int, int> d = { [1] = 10 }
+            return d:ValueOr(key, -1)
+        end
+        function value_or_struct() : float
+            dict<unsigned, Stats> d
+            Stats fallback = { health = 3.0 }
+            Stats got = d:ValueOr(9, fallback)
+            return got.health
+        end
+        function remove() : int
+            dict<int, int> d = { [1] = 10, [2] = 20, [3] = 30 }
+            bool first = d:Remove(2)
+            bool second = d:Remove(2)
+            int r = d[1] + d[3] + int(d:Count()) * 100
+            if first and not second then
+                r += 10000
+            end
+            return r
+        end
+        function clear() : int
+            dict<int, int> d = { [1] = 10 }
+            d:Clear()
+            d[2] = 5
+            return int(d:Count()) * 10 + d[2]
+        end
+        function keys_in_order() : int
+            dict<int, int> d
+            d[30] = 1
+            d[10] = 2
+            d[20] = 3
+            d:Remove(10)
+            d[10] = 4
+            int r = 0
+            for int k in d do
+                r = r * 100 + k
+            end
+            return r
+        end
+        function pairs() : int
+            dict<int, int> d = { [1] = 10, [2] = 20, [3] = 30 }
+            int total = 0
+            for int k, int v in d do
+                total += k * v
+            end
+            return total
+        end
+        function modify_values_in_loop() : int
+            dict<int, int> d = { [1] = 10, [2] = 20 }
+            for int k, int v in d do
+                d[k] = v + 1
+            end
+            return d[1] + d[2]
+        end
+        function grow(int n) : int
+            dict<int, int> d
+            for int i = 0, n do
+                d[i * 7] = i
+            end
+            int total = 0
+            for int k, int v in d do
+                total += v
+            end
+            return total * 10 + (d[7 * 999] - 999)
+        end
+        function remove_many(int n) : int
+            dict<int, int> d
+            for int i = 1, n do
+                d[i] = i
+            end
+            for int i = 1, n do
+                if i % 2 == 0 then
+                    d:Remove(i)
+                end
+            end
+            int total = 0
+            for int k, int v in d do
+                total += k - v + 1
+            end
+            return total + int(d:Count()) * 1000 + d[1] + d[n - 1]
+        end
+        function copy_is_a_copy() : int
+            dict<int, int> a = { [1] = 10 }
+            dict<int, int> b = a
+            b[1] = 99
+            b[2] = 5
+            return a[1] * 100 + int(a:Count()) * 10 + int(b:Count())
+        end
+        function assign_copies() : int
+            dict<int, int> a = { [1] = 10, [2] = 20 }
+            dict<int, int> b = { [9] = 9 }
+            b = a
+            a[1] = 50
+            int r = b[1] * 10 + int(b:Count())
+            if b:Has(9) then r = -1 end
+            return r
+        end
+        function change(dict<int, int> d)
+            d[1] = 99
+            d[100] = 1
+        end
+        function by_reference() : int
+            dict<int, int> d = { [1] = 10 }
+            change(d)
+            return d[1] * 10 + int(d:Count())
+        end
+        function make() : dict<int, int>
+            dict<int, int> d = { [5] = 6 }
+            return d
+        end
+        function returned() : int
+            dict<int, int> d = make()
+            d[7] = 8
+            return d[5] * 10 + d[7]
+        end
+        function struct_values() : float
+            dict<unsigned, Stats> d
+            Stats s = { kills = 2 }
+            d[1] = s
+            d[1].health += 5.0
+            d[1].where.x = 4.0
+            d[2] = { health = 1.0 }
+            Stats got = d[1]
+            return got.health * 100.0 + float(got.kills) * 10.0 + got.where.x + d[2].health * 1000.0
+        end
+        function struct_loop() : float
+            dict<unsigned, Stats> d
+            d[1] = { health = 2.0 }
+            d[2] = { health = 3.0 }
+            float total = 0.0
+            for unsigned k, Stats v in d do
+                total += v.health * float(k)
+            end
+            return total
+        end
+        function unsigned_keys() : unsigned
+            dict<unsigned, unsigned> d
+            d[4000000000] = 1
+            d[3] = 2
+            return d[4000000000] * 10 + d[3]
+        end
+
+        function add_in_loop()
+            dict<int, int> d = { [1] = 10 }
+            for int k, int v in d do
+                d[k + 100] = v
+            end
+        end
+        function remove_in_loop()
+            dict<int, int> d = { [1] = 10, [2] = 20 }
+            for int k in d do
+                d:Remove(k)
+            end
+        end
+        function missing_key() : int
+            dict<int, int> d = { [1] = 10 }
+            return d[2]
+        end
+        function missing_key_unsigned() : unsigned
+            dict<unsigned, unsigned> d
+            return d[4000000000]
+        end
+        function missing_field_write()
+            dict<unsigned, Stats> d
+            d[1].health = 5.0
+        end
+        function missing_compound()
+            dict<int, int> d
+            d[1] += 1
+        end
+
+        function globals_set(int k, float v)
+            prices[k] = v
+        end
+        function globals_get(int k) : float
+            return prices[k]
+        end
+        function globals_count() : unsigned
+            return prices:Count()
+        end
+        function globals_copy_in() : int
+            dict<int, float> a = { [1] = 1.0, [2] = 2.0 }
+            prices = a
+            a[1] = 100.0
+            return int(prices[1]) * 10 + int(prices:Count())
+        end
+        function globals_pass() : int
+            fill_it(prices)
+            return int(prices:Count())
+        end
+        function fill_it(dict<int, float> d)
+            d[1000] = 1.0
+        end
+        function global_stats() : float
+            stats[1] = { kills = 3 }
+            stats[1].health += 1.0
+            return stats[1].health + float(stats[1].kills)
+        end
+        function global_literal() : int
+            return table[1] + table[2] + table[3]
+        end
+        function global_loop() : int
+            int total = 0
+            for int k, float v in prices do
+                total += k
+            end
+            return total
+        end
+        function global_grow(int n)
+            for int i = 1, n do
+                prices[i] = float(i)
+            end
+        end
+    )");
+
+    const auto u = [](uint32_t v) { return MakeSlot(v); };
+    TEST_REQUIRE(s.Call("empty").u == 0u);
+    TEST_REQUIRE(s.Call("set_and_get").i == 55 * 1000 + 700 + 2);
+    TEST_REQUIRE(s.Call("literal").i == 2040);
+    TEST_REQUIRE(s.Call("typed_literal").f == 4.0f);
+    TEST_REQUIRE(s.Call("literal_twice").i == 201);
+    TEST_REQUIRE(s.Call("empty_literal").u == 0u);
+    TEST_REQUIRE(s.Call("compound").i == 12);
+    TEST_REQUIRE(s.Call("negative_keys").i == 12);
+    TEST_REQUIRE(s.Call("has").i == 1);
+    TEST_REQUIRE(s.Call("value_or", {MakeSlot(1)}).i == 10);
+    TEST_REQUIRE(s.Call("value_or", {MakeSlot(2)}).i == -1);
+    TEST_REQUIRE(s.Call("value_or_struct").f == 3.0f);
+    TEST_REQUIRE(s.Call("remove").i == 10000 + 10 + 30 + 200);
+    TEST_REQUIRE(s.Call("clear").i == 15);
+    TEST_REQUIRE(s.Call("keys_in_order").i == 30 * 10000 + 20 * 100 + 10);
+    TEST_REQUIRE(s.Call("pairs").i == 10 + 40 + 90);
+    TEST_REQUIRE(s.Call("modify_values_in_loop").i == 32);
+    TEST_REQUIRE(s.Call("grow", {MakeSlot(2000)}).i == (2000 * 2001 / 2) * 10);
+    // the entries 1, 3, 5 ... are left, the key and the value are the same so each adds 1
+    TEST_REQUIRE(s.Call("remove_many", {MakeSlot(100)}).i == 50 + 50 * 1000 + 1 + 99);
+    TEST_REQUIRE(s.Call("copy_is_a_copy").i == 1000 + 10 + 2);
+    TEST_REQUIRE(s.Call("assign_copies").i == 10 * 10 + 2);
+    TEST_REQUIRE(s.Call("by_reference").i == 992);
+    TEST_REQUIRE(s.Call("returned").i == 68);
+    TEST_REQUIRE(Near(s.Call("struct_values").f, 1500.0f + 20.0f + 4.0f + 1000.0f));
+    TEST_REQUIRE(Near(s.Call("struct_loop").f, 2.0f + 6.0f));
+    TEST_REQUIRE(s.Call("unsigned_keys").u == 12u);
+
+    const auto fails = [&](const char* name, const char* text) {
+        const auto fn = s.Find(name);
+        Slot result {};
+        std::string error;
+        const bool ok = s.vm.TryCall(fn, nullptr, 0, &result, &error);
+        if (ok || error.find(text) == std::string::npos)
+            std::fprintf(stderr, "%s: expected '%s' got ok=%d '%s'\n", name, text, ok, error.c_str());
+        TEST_REQUIRE(!ok);
+        TEST_REQUIRE(Contains(error, text));
+    };
+    fails("add_in_loop", "the vector was changed while the loop goes through it");
+    fails("remove_in_loop", "the vector was changed while the loop goes through it");
+    fails("missing_key", "the key 2 is not in the dict");
+    fails("missing_key_unsigned", "the key 4000000000 is not in the dict");
+    fails("missing_field_write", "the key 1 is not in the dict");
+    fails("missing_compound", "the key 1 is not in the dict");
+
+    // the dicts that are script variables
+    TEST_REQUIRE(s.Call("globals_count").u == 0u);
+    s.Call("globals_set", {MakeSlot(5), MakeSlot(2.5f)});
+    TEST_REQUIRE(s.Call("globals_get", {MakeSlot(5)}).f == 2.5f);
+    TEST_REQUIRE(s.Call("globals_copy_in").i == 12);
+    TEST_REQUIRE(s.Call("globals_pass").i == 3);
+    TEST_REQUIRE(Near(s.Call("global_stats").f, 14.0f));
+    TEST_REQUIRE(s.Call("global_literal").i == 60);
+    TEST_REQUIRE(s.Call("global_loop").i == 1 + 2 + 1000);
+    s.Call("global_grow", {MakeSlot(3000)});
+    TEST_REQUIRE(s.Call("globals_count").u == 3000u);
+    TEST_REQUIRE(s.Call("globals_get", {MakeSlot(2999)}).f == 2999.0f);
+    {
+        const auto fn = s.Find("globals_get");
+        const Slot arg = MakeSlot(-5);
+        Slot result {};
+        std::string error;
+        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the key -5 is not in the dict"));
+    }
+    (void)u;
+}
+
+void unit_test_compile_dicts_use_the_allocator()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using Tag = Allocator::Tag;
+    const auto before = Allocator::GetStats(Tag::Persistent).in_use;
+    {
+        Script s(R"(
+            dict<int, int> big
+            function fill(int n) : int
+                dict<int, int> d
+                for int i = 1, n do
+                    d[i] = i
+                end
+                return int(d:Count())
+            end
+            function fill_big(int n)
+                for int i = 1, n do
+                    big[i] = i
+                end
+            end
+            function nothing()
+            end
+        )");
+        TEST_REQUIRE(s.Call("fill", {MakeSlot(5000)}).i == 5000);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
+        s.Call("nothing");
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+        TEST_REQUIRE(s.Call("fill", {MakeSlot(50)}).i == 50);
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+
+        Allocator::SetLimit(Tag::Persistent, before + 32 * 1024);
+        const Slot arg = MakeSlot(1000000);
+        Slot result {};
+        std::string error;
+        TEST_REQUIRE(!s.vm.TryCall(s.Find("fill"), &arg, 1, &result, &error));
+        TEST_REQUIRE(Contains(error, "the script used too much memory for the dicts"));
+        s.Call("nothing");
+        TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+        TEST_REQUIRE(!s.vm.TryCall(s.Find("fill_big"), &arg, 1, &result, &error));
+        Allocator::SetLimit(Tag::Persistent, 0);
+        s.Call("fill_big", {MakeSlot(10)});
+    }
+    TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
+}
+
+void unit_test_compile_dict_errors()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const auto error = [](const std::string& source) { return CompileError(source); };
+    TEST_REQUIRE(Contains(error("function f() dict<string, int> d end"), "a dict with the keys that are strings is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() dict<float, int> d end"), "a dict cannot have the keys of the type float"));
+    TEST_REQUIRE(Contains(error("function f() dict<bool, int> d end"), "a dict cannot have the keys of the type bool"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, string> d end"), "a dict of strings is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, vector<int>> d end"), "a dict of vectors is not supported yet"));
+    TEST_REQUIRE(Contains(error("function f() vector<dict<int, int>> d end"), "a vector of dicts is not supported yet"));
+    TEST_REQUIRE(Contains(error("struct S dict<int, int> a end"), "cannot be a dict"));
+    TEST_REQUIRE(Contains(error("export function f(dict<int, int> a) end"), "an exported function cannot take a dict yet"));
+    TEST_REQUIRE(Contains(error("export function f() : dict<int, int> dict<int, int> a return a end"), "an exported function cannot return a dict yet"));
+    // the types are part of the type
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> a = dict<int, float>{ [1] = 1.0 } end"), "makes dict<int, float> but dict<int, int> is needed"));
+    TEST_REQUIRE(Contains(error("function g(dict<int, int> a) end\nfunction f() dict<unsigned, int> a g(a) end"), "must be dict<int, int> but it is dict<unsigned, int>"));
+    // the keys
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d unsigned k = 1 d[k] = 1 end"), "the key of the dict must be int but it is unsigned"));
+    TEST_REQUIRE(Contains(error("function f() dict<unsigned, int> d d[-1] = 1 end"), "cannot be an unsigned"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d['a'] = 1 end"), "the key of the dict must be int but it is string"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d:Has(1.5) end"), "the key of the dict must be int but it is float"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d = { 1, 2 } end"), "the values of a dict have a key, write [key] = value"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d = { a = 2 } end"), "the values of a dict have a key"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d = { [1] = 'x' } end"), "the value of the key 0 must be int but it is string"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> d = { [1] = 2 } end"), "[key] = value is for a dict"));
+    TEST_REQUIRE(Contains(error("function f() array<int, 2> d = { [1] = 2 } end"), "[key] = value is for a dict"));
+    TEST_REQUIRE(Contains(error("struct P float x end\nfunction f() P p = { [1] = 2 } end"), "[key] = value is for a dict"));
+    // the methods
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d:Add(1) end"), "a dict has no method 'Add'"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d:Get(1) end"), "read a value with d[key]"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d:Has() end"), "'Has' takes 1 argument but 0 are given"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d:ValueOr(1) end"), "'ValueOr' takes 2 arguments but 1 is given"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d:ValueOr(1, 'x') end"), "the value to use when the key is not there must be int but it is string"));
+    // the loops
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d for float k in d do end end"), "the keys of the loop must be float but it is int"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d for int k, float v in d do end end"), "the values of the loop must be float but it is int"));
+    TEST_REQUIRE(Contains(error("function f() vector<int> d for int k, int v in d do end end"), "a loop with two variables goes through a dict"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d for int k, int k in d do end end"), "'k' is already declared"));
+    TEST_REQUIRE(Contains(error("function f() dict<int, int> d d[1] = 1 for int k, int v in d do v = 3 end end"), "cannot assign to the loop variable 'v'"));
+    TEST_REQUIRE(Contains(error("function f() : int dict<int, int> a return a == a end"), "the operator '=='"));
+    TEST_REQUIRE(CompileError("dict<int, int> a\nfunction f() a[1] = 3 a:Clear() end").empty());
+}
+
 void unit_test_compile_vector_errors()
 {
     TEST_CASE(test::Type::Feature)
@@ -2988,8 +3422,7 @@ void unit_test_compile_vector_errors()
     TEST_REQUIRE(Contains(error("function f() array<vector<int>, 2> v end"), "an array of vectors is not supported yet"));
     TEST_REQUIRE(Contains(error("struct S string name end\nfunction f() vector<S> v end"), "the struct has a string"));
     TEST_REQUIRE(Contains(error("struct S vector<int> a end"), "cannot be a vector"));
-    TEST_REQUIRE(Contains(error("function f() dict<int, int> v end"), "the dict is not supported yet"));
-    // the type of the elements is part of the type
+        // the type of the elements is part of the type
     TEST_REQUIRE(Contains(error("function f() vector<int> a = vector<float>{ 1.0 } end"), "makes vector<float> but vector<int> is needed"));
     TEST_REQUIRE(Contains(error("function g(vector<int> a) end\nfunction f() vector<float> a g(a) end"), "must be vector<int> but it is vector<float>"));
     TEST_REQUIRE(Contains(error("function f() vector<int> a array<int, 2> b = a end"), "must be array<int, 2> but it is vector<int>"));
@@ -3022,8 +3455,7 @@ void unit_test_compile_array_errors()
     TEST_REQUIRE(Contains(error("function f() array<Node, 2> a end"), "an array cannot hold"));
     TEST_REQUIRE(Contains(error("struct S string name end\nfunction f() array<S, 2> a end"), "the struct has a string"));
     TEST_REQUIRE(Contains(error("struct S array<int, 2> a end"), "cannot be an array"));
-    TEST_REQUIRE(Contains(error("function f() dict<int, int> v end"), "the dict is not supported yet"));
-    // the type of the elements and the number are part of the type
+        // the type of the elements and the number are part of the type
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a = array<int, 3>{ 1, 2, 3 } end"), "makes array<int, 3> but array<int, 2> is needed"));
     TEST_REQUIRE(Contains(error("function g(array<int, 2> a) end\nfunction f() array<int, 3> a g(a) end"), "must be array<int, 2> but it is array<int, 3>"));
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a = { 1, 2, 3 } end"), "there are 3 values for an array of 2 elements"));
@@ -3033,7 +3465,7 @@ void unit_test_compile_array_errors()
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a int i = 0 a[i] = 1 end"), "the index of the array must be unsigned but it is int (convert it with unsigned(...))"));
     TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[2] end"), "the index 2 is out of range, the array has 2 elements"));
     TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[-1] end"), "cannot be an unsigned"));
-    TEST_REQUIRE(Contains(error("function f() : int int a return a[0] end"), "only an array or a vector can be indexed, not int"));
+    TEST_REQUIRE(Contains(error("function f() : int int a return a[0] end"), "only an array, a vector or a dict can be indexed, not int"));
     TEST_REQUIRE(Contains(error("function f() : int array<int, 2> a return a[0].x end"), "the type 'int' has no field 'x'"));
     TEST_REQUIRE(Contains(error("struct P float x end\nfunction f() : float array<P, 2> a return a[0].y end"), "the struct 'P' has no field 'y'"));
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a a[0] = 'text' end"), "the value assigned to the element must be int but it is string"));
@@ -7518,12 +7950,15 @@ int test_main(int argc, char* argv[])
     unit_test_compile_array_errors();
     unit_test_compile_vector_containers();
     unit_test_compile_vector_errors();
+    unit_test_compile_dicts();
+    unit_test_compile_dict_errors();
     unit_test_compile_struct_variables();
     unit_test_compile_struct_layout();
     unit_test_compile_struct_include();
     unit_test_compile_struct_errors();
     unit_test_compile_string_variables_use_the_allocator();
     unit_test_compile_vectors_use_the_allocator();
+    unit_test_compile_dicts_use_the_allocator();
     unit_test_compile_bitwise();
     unit_test_compile_literals();
     unit_test_compile_doubles();

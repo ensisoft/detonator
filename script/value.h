@@ -47,7 +47,10 @@ namespace script
         Array,
         // vector<Element>: a register with the address of the header of a growable array (VectorHeader). The type of
         // the elements is known to the compiler only.
-        Vector
+        Vector,
+        // dict<Key, Value>: a register with the address of the header (DictHeader). The types are known to the
+        // compiler only.
+        Dict
     };
 
     // The name of the type in the language.
@@ -72,6 +75,7 @@ namespace script
             case Type::Struct:   return "struct";
             case Type::Array:    return "array";
             case Type::Vector:   return "vector";
+            case Type::Dict:     return "dict";
         }
         return "?";
     }
@@ -135,7 +139,8 @@ namespace script
         uint32_t version;
         char* data;
         uint32_t flags;
-        uint32_t reserved;
+        // the size of the buffer in bytes, to give it back
+        uint32_t bytes;
     };
     constexpr uint32_t kVectorHeaderSize = 32;
     static_assert(sizeof(VectorHeader) == kVectorHeaderSize);
@@ -145,6 +150,28 @@ namespace script
     constexpr uint32_t kVectorSpilled    = 2;
     // the arena has the finalizer of the vector
     constexpr uint32_t kVectorFinalizer  = 4;
+    // A dictionary: the header of a vector (the entries, a key and a value each, in the order that they were
+    // added) and a hash table of the numbers of the entries in the same buffer, after the entries. The keys are numbers
+    // of 4 bytes. The key is at the start of the entry and the value is at value_offset.
+    struct DictHeader {
+        VectorHeader base;
+        // in the buffer, after the room for the entries
+        uint32_t* index;
+        // a power of two, at least twice the capacity
+        uint32_t index_size;
+        uint32_t value_offset;
+        uint32_t key_kind;
+        uint32_t reserved[3];
+    };
+    constexpr uint32_t kDictHeaderSize = 64;
+    static_assert(sizeof(DictHeader) == kDictHeaderSize);
+    constexpr uint32_t kDictKeyInt      = 0;
+    constexpr uint32_t kDictKeyUnsigned = 1;
+    // The instruction that makes a dict has the size of the entry and the kind of the key in one field.
+    constexpr uint32_t kDictStrideBits = 14;
+    constexpr uint32_t kDictMaxStride  = (1u << kDictStrideBits) - 1;
+    constexpr uint32_t kDictNotFound   = 0xffffffffu;
+
     // the buffers that are bigger than this are not in the arena (a call that grows a vector would
     // keep the old buffers until it ends, and the arena keeps only its first chunk when it is reset)
     constexpr size_t kVectorSpillThreshold = 4096;
@@ -173,6 +200,7 @@ namespace script
             case Type::Struct:
             case Type::Array:
             case Type::Vector:
+            case Type::Dict:
                 break;
         }
         return {0, 1};

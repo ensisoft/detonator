@@ -878,7 +878,7 @@ Implemented 2026-12-18 (`script/allocator.h`, `allocator.cpp`). All the memory t
 
 ### User defined types and containers
 
-**Design, 2026-12-18. The structs, the arrays and the vectors are implemented (see "Structs: what is implemented", "Arrays: what is implemented" and "Vectors: what is implemented" below), the dict is not** (the object literals and the allocator, which they build on, are).
+**Design, 2026-12-18. The structs, the arrays, the vectors and the dicts are implemented (see "Structs: what is implemented", "Arrays: what is implemented", "Vectors: what is implemented" and "Dicts: what is implemented" below)** (the object literals and the allocator, which they build on, are).
 It is the language's answer to what Lua does with tables: the types are known when the script is compiled, so there are no
 dynamic tables, but the same convenience of grouping values and passing them to the API (`{ name = 'x', position = p }`)
 and of keeping many of them (vectors, dictionaries).
@@ -1123,6 +1123,21 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   passing is the address. The literal builds the vector straight in the destination.
 - **Not done:** strings, arrays and vectors as the elements (the copy of a buffer that has strings or other buffers needs the descriptor driven copy, shared with the dict), a vector as a field of a
   struct, in the signature of an exported function, `==`, `Reserve`/`Resize`, the sort, the tree-sitter grammar.
+
+#### Dicts: what is implemented (2026-12-18)
+
+- **Syntax:** `dict<K, V>`, `{ [key] = value, ... }` and `dict<K, V>{ ... }` (a key that is written twice has the last value), `d[key]` for a read and a write, `d:Count() Has(k) ValueOr(k, v) Remove(k) Clear()`,
+  `for K k in d do` and `for K k, V v in d do` (the parser has a second loop variable, `Stmt::has_second`). Keys: `int` and `unsigned`. Values: what an array can hold.
+- **Layout:** `DictHeader` (64 bytes) starts with the header of the vector (the count, the version, the buffer, the flags: the finalizer, the spill and the limits are the same code, `ContainerAllocate`/`ContainerAdopt`
+  in `vector.h`), and the buffer is the entries (key at 0, value at `value_offset`, natural alignment) in the order of adding, then the hash table (`dict.h`: open addressing, linear probing, the table has at least twice
+  the places of the entries, FNV-like multiplicative hash of the 4 byte key). The loop goes through the entries in order. `VEC_COUNT`, `VEC_VERSION` and `VEC_CHECK` work on a dict too.
+- **Instructions:** `DICT_NEW` (the size of the entry and the kind of the key are in one field, so an entry is at most 16 KiB) `DICT_GET DICT_SET DICT_HAS DICT_REMOVE DICT_CLEAR DICT_COPY DICT_ENTRY`.
+- **Reading and writing:** `d[k]` is `DICT_GET`, an error when the key is missing (the kind of the key tells whether the number is printed as an int or an unsigned). A store of a whole value is `DICT_SET`: it finds the entry or makes one.
+  A store to a field of a value, and `d[k] += 1` (the read), need the key to be there. The address of the value is worked out after the value to store (the same `MemPath::pending` as the vector), because the value can change the dict.
+- **Removing** moves the entries after it down and makes the table again: O(n). A change of the value of a key is not a change of the version, adding and removing are.
+- **Script variables:** the header is in the byte block (`Program::global_dicts`), the buffer is always in the allocator and is released with the vector buffers.
+- **Not done:** keys that are strings (the hash and the compare of `StringRef`, and the persistent copy of the key; with the strings in the values this needs the descriptor driven copy), values that are strings or containers,
+  `==`, a dict as a field of a struct or in an exported function, `Keys()`/`Values()`, a removal that is not O(n) (tombstones), and the tree-sitter grammar.
 
 #### Settled in the discussion of 2026-12-18
 

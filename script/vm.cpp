@@ -29,7 +29,7 @@
 
 #include "base/assert.h"
 #include "script/native.h"
-#include "script/vector.h"
+#include "script/dict.h"
 #include "script/verify.h"
 #include "script/vm.h"
 
@@ -376,6 +376,17 @@ void VM::ResetGlobalArrays()
         header.flags  = kVectorPersistent;
         std::memcpy(bytes + vec.offset, &header, sizeof(header));
         mGlobalVectors.push_back(vec.offset);
+    }
+    for (const auto& dict : mProgram->global_dicts)
+    {
+        DictHeader header {};
+        header.base.stride  = dict.stride;
+        header.base.flags   = kVectorPersistent;
+        header.value_offset = dict.value_offset;
+        header.key_kind     = dict.key_kind;
+        std::memcpy(bytes + dict.offset, &header, sizeof(header));
+        // (the buffer is released like the one of a vector, the header starts like it)
+        mGlobalVectors.push_back(dict.offset);
     }
 }
 
@@ -927,6 +938,96 @@ Slot VM::Run(const Function* fn)
         NEXT();
     }
     #undef VECTOR
+
+    // dicts: the same header as the vector and then more
+    #define DICT(reg) (static_cast<DictHeader*>((reg).p))
+    #define DICT_KEY_FAIL(dict, key)                                                                           \
+        {                                                                                                      \
+            char message[96];                                                                                  \
+            if ((dict)->key_kind == kDictKeyUnsigned)                                                          \
+                std::snprintf(message, sizeof(message), "the key %u is not in the dict", static_cast<unsigned>(key)); \
+            else                                                                                               \
+                std::snprintf(message, sizeof(message), "the key %d is not in the dict", static_cast<int>(key));      \
+            FAIL(message);                                                                                     \
+        }
+    CASE(DICT_NEW) {
+        auto* dict = reinterpret_cast<DictHeader*>(arena->AllocateAligned(kDictHeaderSize, 16));
+        if (SCRIPT_UNLIKELY(!dict))
+            FAIL("the script used too much memory for the dicts");
+        std::memset(static_cast<void*>(dict), 0, kDictHeaderSize);
+        dict->base.stride = pc->b & kDictMaxStride;
+        dict->key_kind    = pc->b >> kDictStrideBits;
+        dict->value_offset = pc->c;
+        RA = MakeSlot(static_cast<void*>(dict));
+        NEXT();
+    }
+    CASE(DICT_GET) {
+        auto* dict = DICT(RB);
+        const uint32_t key = RC.u;
+        const uint32_t entry = DictFind(dict, key);
+        if (SCRIPT_UNLIKELY(entry == kDictNotFound))
+            DICT_KEY_FAIL(dict, key)
+        RA = MakeSlot(static_cast<void*>(DictEntry(dict, entry) + dict->value_offset));
+        NEXT();
+    }
+    CASE(DICT_SET) {
+        auto* dict = DICT(RB);
+        const uint32_t key = RC.u;
+        uint32_t entry = DictFind(dict, key);
+        if (entry == kDictNotFound)
+        {
+            entry = DictAdd(dict, key, arena);
+            if (SCRIPT_UNLIKELY(entry == kDictNotFound))
+                FAIL("the script used too much memory for the dicts");
+        }
+        RA = MakeSlot(static_cast<void*>(DictEntry(dict, entry) + dict->value_offset));
+        NEXT();
+    }
+    CASE(DICT_HAS) { RA = MakeSlot(DictFind(DICT(RB), RC.u) != kDictNotFound); NEXT(); }
+    CASE(DICT_REMOVE) {
+        auto* dict = DICT(RB);
+        const uint32_t entry = DictFind(dict, RC.u);
+        if (entry != kDictNotFound)
+            DictRemoveAt(dict, entry);
+        RA = MakeSlot(entry != kDictNotFound);
+        NEXT();
+    }
+    CASE(DICT_CLEAR) {
+        auto* dict = DICT(RA);
+        dict->base.count = 0;
+        dict->base.version++;
+        if (dict->base.capacity)
+            DictRebuild(dict);
+        NEXT();
+    }
+    CASE(DICT_COPY) {
+        auto* dst = DICT(RA);
+        const auto* src = DICT(RB);
+        if (SCRIPT_UNLIKELY(dst->base.stride != src->base.stride || dst->value_offset != src->value_offset || dst->key_kind != src->key_kind))
+            FAIL("the dicts are not of the same type");
+        if (dst != src)
+        {
+            if (SCRIPT_UNLIKELY(!DictReserve(dst, src->base.count, arena)))
+                FAIL("the script used too much memory for the dicts");
+            if (src->base.count)
+                std::memcpy(dst->base.data, src->base.data, static_cast<size_t>(src->base.count) * src->base.stride);
+            dst->base.count = src->base.count;
+            if (dst->base.capacity)
+                DictRebuild(dst);
+        }
+        dst->base.version++;
+        NEXT();
+    }
+    CASE(DICT_ENTRY) {
+        auto* dict = DICT(RB);
+        const uint32_t index = RC.u;
+        if (SCRIPT_UNLIKELY(index >= dict->base.count))
+            FAIL("the dict was changed while the loop goes through it");
+        RA = MakeSlot(static_cast<void*>(DictEntry(dict, index)));
+        NEXT();
+    }
+    #undef DICT_KEY_FAIL
+    #undef DICT
 
     // loads and stores in the memory form
     #define ADDR_B (static_cast<char*>(RB.p) + pc->c)

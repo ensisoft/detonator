@@ -168,6 +168,10 @@ namespace script::ast
         SourceLoc loc;
         TypeSpec type;
         std::string name;
+        // The second loop variable of a loop that goes through a dict: for K key, V value in dict
+        bool has_second = false;
+        TypeSpec type2;
+        std::string name2;
         ExprPtr target;
         ExprPtr value;
         ExprPtr limit;

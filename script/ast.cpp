@@ -90,7 +90,12 @@ std::string DumpExpr(const Expr& expr)
             return out + ")";
         }
         case ExprKind::FieldInit:
+        {
+            // name = value, or a value alone, or [key] = value
+            if (expr.operands.size() == 2)
+                return "([" + DumpExpr(*expr.operands[1]) + "] " + DumpExpr(*expr.operands[0]) + ")";
             return "(" + (expr.text.empty() ? std::string("_") : expr.text) + " " + DumpExpr(*expr.operands[0]) + ")";
+        }
         case ExprKind::Call:
         case ExprKind::MethodCall: {
             std::string out = expr.kind == ExprKind::Call ? "(call " : "(mcall ";
@@ -178,7 +183,8 @@ public:
                 Line(")");
                 break;
             case StmtKind::ForIn:
-                Open("(for-in " + TypeText(stmt.type) + " " + stmt.name + " " + DumpExpr(*stmt.value));
+                Open("(for-in " + TypeText(stmt.type) + " " + stmt.name +
+                     (stmt.has_second ? " " + TypeText(stmt.type2) + " " + stmt.name2 : std::string()) + " " + DumpExpr(*stmt.value));
                 Block(stmt.blocks[0]);
                 Close();
                 Line(")");
