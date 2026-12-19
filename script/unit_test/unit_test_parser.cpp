@@ -335,6 +335,32 @@ void unit_test_parse_containers()
     TEST_REQUIRE(!error("function f(int dict) end").empty());
 }
 
+void unit_test_parse_dotted_types()
+{
+    TEST_CASE(test::Type::Feature)
+
+    // the type of a class that has types in it: Entity.Flags
+    TEST_REQUIRE(ParseDump("Entity.Flags f\nfunction g(Entity.Flags a, Scene.Kind.Deep b) : Entity.Flags end") ==
+"(module\n"
+"  (var Entity.Flags f)\n"
+"  (function g ((Entity.Flags a) (Scene.Kind.Deep b)) Entity.Flags\n"
+"  )\n"
+")\n");
+    TEST_REQUIRE(Body("Entity.Flags f = Entity.Flags.Visible\nvector<Entity.Flags> v\nx = Entity.Flags.Visible == f") ==
+"(module\n"
+"  (function f () void\n"
+"    (var Entity.Flags f (. (. Entity Flags) Visible))\n"
+"    (var vector<Entity.Flags> v)\n"
+"    (= x (== (. (. Entity Flags) Visible) f))\n"
+"  )\n"
+")\n");
+    // it is still a declaration or an expression as before
+    TEST_REQUIRE(Body("a.b = 1\nx = a.b") == "(module\n  (function f () void\n    (= (. a b) (int 1))\n    (= x (. a b))\n  )\n)\n");
+    TEST_REQUIRE(Body("for Entity.Flags k, int v in d do end") ==
+"(module\n  (function f () void\n    (for-in Entity.Flags k int v d\n    )\n  )\n)\n");
+    TEST_REQUIRE(!ParseError("function f()\nEntity. x\nend").empty());
+}
+
 void unit_test_parse_dicts()
 {
     TEST_CASE(test::Type::Feature)
@@ -886,6 +912,7 @@ int test_main(int argc, char* argv[])
     unit_test_parse_structs();
     unit_test_parse_containers();
     unit_test_parse_dicts();
+    unit_test_parse_dotted_types();
     unit_test_parse_statements();
     unit_test_parse_errors();
     unit_test_parse_limits();

@@ -238,7 +238,11 @@ private:
         // followed by the name of the thing that's being declared.
         if (Check(Tok::TypeName) || IsContainerStart())
             return true;
-        return Check(Tok::Identifier) && Peek(1).kind == Tok::Identifier;
+        // (the name of a type that is in a class has dots: Entity.Flags f)
+        size_t n = 0;
+        while (Peek(n).kind == Tok::Identifier && Peek(n + 1).kind == Tok::Dot)
+            n += 2;
+        return Peek(n).kind == Tok::Identifier && Peek(n + 1).kind == Tok::Identifier;
     }
 
     TypeSpec ParseTypeSpec()
@@ -286,6 +290,12 @@ private:
         {
             spec.builtin = false;
             spec.name    = Advance().text;
+            // Entity.Flags: the type of a class that has types in it
+            while (Check(Tok::Dot) && Peek(1).kind == Tok::Identifier)
+            {
+                Advance();
+                spec.name += "." + Advance().text;
+            }
         }
         else Fail(Cur(), "expected a type but found " + Describe(Cur()));
         return spec;

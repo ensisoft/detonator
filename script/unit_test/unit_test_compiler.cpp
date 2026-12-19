@@ -3927,6 +3927,222 @@ void unit_test_compile_dict_string_keys()
     TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
 }
 
+// C++ enums that the host binds: one in a namespace and one in a class (with a narrow type).
+enum class Fruit { Banana, Kiwi, Apple = 5 };
+struct Shop {
+    enum class Kind : uint8_t { Small = 1, Big = 100 };
+};
+namespace enum_natives {
+Fruit NextFruit(Fruit f)
+{
+    switch (f)
+    {
+        case Fruit::Banana: return Fruit::Kiwi;
+        case Fruit::Kiwi:   return Fruit::Apple;
+        default:            return Fruit::Banana;
+    }
+}
+Fruit MakeFruit(int n)                   { return static_cast<Fruit>(n); }
+bool IsApple(Fruit f)                    { return f == Fruit::Apple; }
+Shop::Kind KindOf(int big)               { return big ? Shop::Kind::Big : Shop::Kind::Small; }
+int KindSize(Shop::Kind kind)            { return static_cast<int>(kind) * 2; }
+} // namespace enum_natives
+
+void BindEnumTest(Registry& registry)
+{
+    registry.BindEnum<Fruit>("Fruit");
+    registry.BindEnum<Shop::Kind>("Shop.Kind");
+    registry.BindClass<Shop>("Shop");
+    registry.BindFunction<&enum_natives::NextFruit>("fruits", "next");
+    registry.BindFunction<&enum_natives::MakeFruit>("fruits", "make");
+    registry.BindFunction<&enum_natives::IsApple>("fruits", "is_apple");
+    registry.BindFunction<&enum_natives::KindOf>("fruits", "kind_of");
+    registry.BindFunction<&enum_natives::KindSize>("fruits", "kind_size");
+}
+
+std::string EnumError(const std::string& source)
+{
+    Registry registry;
+    BindMathLibrary(registry);
+    BindEnumTest(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    Error error;
+    if (Compile(source, options, &program, &error))
+        return "";
+    return error.Format();
+}
+
+void unit_test_compile_enums()
+{
+    TEST_CASE(test::Type::Feature)
+
+    Registry registry;
+    BindMathLibrary(registry);
+    BindEnumTest(registry);
+    Program program;
+    VM vm(64 * 1024, 256);
+    const std::string source = R"(
+        struct Pair
+            Fruit a = Fruit.Kiwi
+            Shop.Kind kind = Shop.Kind.Big
+            int n
+        end
+        vector<Fruit> fruits_list
+        dict<Fruit, int> counts
+        array<Fruit, 2> pair_array
+        Fruit global_fruit = Fruit.Apple
+
+        function constants() : int
+            Fruit f = Fruit.Kiwi
+            if f == Fruit.Kiwi then return 1 end
+            return 0
+        end
+        function not_equal() : bool
+            Fruit f = Fruit.Banana
+            return f ~= Fruit.Kiwi and Fruit.Apple ~= Fruit.Banana
+        end
+        function default_is_zero() : bool
+            Fruit f
+            return f == Fruit.Banana
+        end
+        function to_int() : int
+            return int(Fruit.Apple) * 100 + int(Fruit.Kiwi) * 10 + int(Shop.Kind.Big)
+        end
+        function to_unsigned() : unsigned
+            return unsigned(Shop.Kind.Small)
+        end
+        function names() : string
+            Fruit f = Fruit.Kiwi
+            return tostring(Fruit.Apple) .. ',' .. tostring(f) .. ',' .. tostring(fruits.next(f)) .. ',' .. tostring(Shop.Kind.Big)
+        end
+        function unknown_value() : string
+            return tostring(fruits.make(9))
+        end
+        function natives() : int
+            Fruit f = fruits.next(Fruit.Banana)
+            Fruit g = fruits.next(f)
+            int r = int(f) * 100 + int(g) * 10
+            if fruits.is_apple(g) then r += 1 end
+            return r
+        end
+        function kinds(int big) : int
+            Shop.Kind k = fruits.kind_of(big)
+            return fruits.kind_size(k)
+        end
+        function pass(Fruit f, Shop.Kind k) : Shop.Kind
+            if f == Fruit.Apple then return Shop.Kind.Big end
+            return k
+        end
+        function use_pass() : int
+            return int(pass(Fruit.Apple, Shop.Kind.Small)) * 1000 + int(pass(Fruit.Kiwi, Shop.Kind.Small))
+        end
+        function struct_defaults() : int
+            Pair p
+            return int(p.a) * 1000 + int(p.kind) * 10 + p.n
+        end
+        function struct_literal() : int
+            Pair p = { a = Fruit.Apple }
+            return int(p.a) * 1000 + int(p.kind)
+        end
+        function vector_of() : int
+            vector<Fruit> v
+            v:Add(Fruit.Kiwi)
+            v:Add(Fruit.Apple)
+            v:Add()
+            int total = 0
+            for Fruit f in v do
+                total = total * 10 + int(f)
+            end
+            return total
+        end
+        function array_of() : int
+            array<Fruit, 2> a
+            a[1] = Fruit.Apple
+            return int(a[0]) * 10 + int(a[1])
+        end
+        function dict_keys() : int
+            dict<Fruit, int> d
+            d[Fruit.Apple] = 3
+            d[Fruit.Banana] = 1
+            d[Fruit.Apple] += 4
+            int r = d[Fruit.Apple] * 10 + d[Fruit.Banana]
+            for Fruit k, int v in d do
+                r = r * 10 + int(k)
+            end
+            return r
+        end
+        function enum_values_of_dict() : int
+            dict<int, Fruit> d = { [1] = Fruit.Kiwi }
+            return int(d[1]) + int(d:ValueOr(2, Fruit.Apple))
+        end
+        function globals() : int
+            global_fruit = fruits.next(global_fruit)
+            fruits_list:Add(global_fruit)
+            counts[global_fruit] = 7
+            pair_array[0] = Fruit.Apple
+            return int(global_fruit) * 100 + int(fruits_list[0]) * 10 + counts[Fruit.Banana] + int(pair_array[0])
+        end
+    )";
+    CompileOptions options;
+    options.registry = &registry;
+    Error error;
+    if (!Compile(source, options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return vm.Call(index, args);
+    };
+    TEST_REQUIRE(call("constants").i == 1);
+    TEST_REQUIRE(call("not_equal").i == 1);
+    TEST_REQUIRE(call("default_is_zero").i == 1);
+    TEST_REQUIRE(call("to_int").i == 500 + 10 + 100);
+    TEST_REQUIRE(call("to_unsigned").u == 1u);
+    TEST_REQUIRE(Text(call("names")) == "Apple,Kiwi,Apple,Big");
+    TEST_REQUIRE(Text(call("unknown_value")) == "Fruit(9)");
+    TEST_REQUIRE(call("natives").i == 1 * 100 + 5 * 10 + 1);
+    TEST_REQUIRE(call("kinds", {MakeSlot(1)}).i == 200);
+    TEST_REQUIRE(call("kinds", {MakeSlot(0)}).i == 2);
+    TEST_REQUIRE(call("use_pass").i == 100 * 1000 + 100 * 0 + 1);
+    TEST_REQUIRE(call("struct_defaults").i == 1000 + 1000);
+    TEST_REQUIRE(call("struct_literal").i == 5000 + 100);
+    TEST_REQUIRE(call("vector_of").i == 150);
+    TEST_REQUIRE(call("array_of").i == 5);
+    TEST_REQUIRE(call("dict_keys").i == (7 * 10 + 1) * 100 + 50);
+    TEST_REQUIRE(call("enum_values_of_dict").i == 1 + 5);
+    TEST_REQUIRE(call("globals").i == 0 * 100 + 0 * 10 + 7 + 5 + 0);
+    // (the variable kept its value: Apple went to Banana, and the next call goes on from there)
+    TEST_REQUIRE(call("globals").i == 1 * 100 + 0 * 10 + 7 + 5);
+
+    // the errors
+    const auto error_of = [](const std::string& body) { return EnumError(body); };
+    TEST_REQUIRE(Contains(error_of("function f() Fruit f = Fruit.Mango end"), "the enum 'Fruit' has no value 'Mango' (the values are: Banana, Kiwi, Apple)"));
+    TEST_REQUIRE(Contains(error_of("function f() Fruit f = 1 end"), "the value of 'f' must be Fruit but it is int"));
+    TEST_REQUIRE(Contains(error_of("function f() int x = Fruit.Kiwi end"), "the value of 'x' must be int but it is Fruit (convert it with int(...))") ||
+                 Contains(error_of("function f() int x = Fruit.Kiwi end"), "must be int but it is Fruit"));
+    TEST_REQUIRE(Contains(error_of("function f() : bool return Fruit.Banana < Fruit.Kiwi end"), "the operator '<' cannot be used with Fruit and Fruit"));
+    TEST_REQUIRE(Contains(error_of("function f() : bool return Fruit.Banana == Shop.Kind.Big end"), "the operator '==' cannot be used with Fruit and Shop.Kind"));
+    TEST_REQUIRE(Contains(error_of("function f() : bool return Fruit.Banana == 0 end"), "the operator '==' cannot be used with Fruit and int"));
+    TEST_REQUIRE(Contains(error_of("function f() : int return Fruit.Banana + 1 end"), "cannot be used with Fruit and int"));
+    TEST_REQUIRE(Contains(error_of("function f() int x = Fruit end"), "'Fruit' is an enum, use one of its values like Fruit.Banana"));
+    TEST_REQUIRE(Contains(error_of("int Fruit"), "'Fruit' is the name of an enum"));
+    TEST_REQUIRE(Contains(error_of("function f() int Fruit = 1 end"), "'Fruit' is the name of an enum"));
+    TEST_REQUIRE(Contains(error_of("function Fruit() end"), "'Fruit' is the name of an enum"));
+    TEST_REQUIRE(Contains(error_of("function f() Shop.Nothing x end"), "unknown type 'Shop.Nothing'"));
+    TEST_REQUIRE(Contains(error_of("function f() Fruit f = fruits.next(1) end"), "Fruit"));
+    TEST_REQUIRE(Contains(error_of("function f() Shop.Kind k = fruits.next(Fruit.Kiwi) end"), "must be Shop.Kind but it is Fruit"));
+    TEST_REQUIRE(Contains(error_of("function f() dict<float, int> d end"), "the keys are int, unsigned, string or an enum"));
+    TEST_REQUIRE(EnumError("function f() Shop.Kind k = Shop.Kind.Big  Fruit g = Fruit.Banana  Fruit h = g end").empty());
+}
+
 void unit_test_compile_vector_errors()
 {
     TEST_CASE(test::Type::Feature)
@@ -8462,6 +8678,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_array_errors();
     unit_test_compile_vector_containers();
     unit_test_compile_vector_errors();
+    unit_test_compile_enums();
     unit_test_compile_container_strings();
     unit_test_compile_dict_string_keys();
     unit_test_compile_dicts();

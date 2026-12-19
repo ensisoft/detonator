@@ -50,7 +50,10 @@ namespace script
         Vector,
         // dict<Key, Value>: a register with the address of the header (DictHeader). The types are known to the
         // compiler only.
-        Dict
+        Dict,
+        // An enum that the host bound (Registry::BindEnum). A value is one slot, the number of the C++ enum
+        // value, TypeRef::cls tells which enum.
+        Enum
     };
 
     // The name of the type in the language.
@@ -76,6 +79,7 @@ namespace script
             case Type::Array:    return "array";
             case Type::Vector:   return "vector";
             case Type::Dict:     return "dict";
+            case Type::Enum:     return "enum";
         }
         return "?";
     }
@@ -199,6 +203,7 @@ namespace script
             case Type::Bool:     return {1, 1};
             case Type::Int:      return {4, 4};
             case Type::Unsigned: return {4, 4};
+            case Type::Enum:     return {4, 4};
             case Type::Float:    return {4, 4};
             case Type::Double:   return {8, 8};
             case Type::Vec2:     return {8, 4};

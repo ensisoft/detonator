@@ -1223,6 +1223,24 @@ with a field. A growable sequence of things is a `vector<T>` and a lookup table 
   the key; making an entry is the intrinsic `DictSetString` (it keeps a copy of the key in an owning dict). The message of a missing key has the key (at most 40 characters).
 - **Checked with** the sanitizers (address and undefined behaviour, with the leak check) over the whole compiler test suite, and the allocator counters in the tests (everything is given back when the VM is destroyed).
 
+#### Enums of the host (2026-12-19)
+
+- **Binding:** `registry.BindEnum<E>("Name")`. The names and the numbers of the values come from `magic_enum` (the vendored one, `third_party/neargye`: `enum_entries`; this version has no
+  `enum_type_name`, so the name is always given). The name is the whole name in the scripts: `"Fruits"` for an enum in a namespace (the namespace is not part of it, there are no packages),
+  `"Entity.Flags"` for an enum of a class (the class is bound with `BindClass` too, nothing checks that). The values must be found by magic_enum (range -128 ... 128 by default) and fit 32 bits,
+  an enum that has none is an `ASSERT` at the binding (a mistake of the host).
+- **The type:** `Type::Enum`, `TypeRef::cls` is the tag (`ClassTag<E>()`, like a class), `EnumDesc` in the registry has the name, the values (name and number) and an index. A value is one slot with the
+  number (the bits of the underlying integer type, an int or an unsigned of 32 bits), so the equality is `EQ_I` and the loads, the stores and the dict keys are the ones of the int (`LD32`/`ST32`).
+  The memory form is 4 bytes, the same as an int.
+- **Natives:** `TypeOf`/`ClassOf`/`LoadValue`/`StoreValue` of the binder know the enums: a parameter, a result or a field of the host can be an enum (the integer underlying type is range checked when
+  it is narrower than 32 bits, like the integers). A signature has the enum tag in its classes, so it is compared when scripts are linked.
+- **In the scripts:** a dotted type name (`Entity.Flags f`, the parser takes `A.B.C` as a type when it is followed by a name), the value `Fruits.Banana` / `Entity.Flags.Visible` (a constant: `TryEnumValue` makes
+  the dotted name from the field chain and looks up the enum), `==` and `~=` with the same enum, `tostring` (a constant for a constant value, otherwise the intrinsic `EnumToString`, `Name(7)` for a number
+  that is not a value), `int(e)` and `unsigned(e)`. The name of an enum is checked like the name of a class (no variable, function or struct has it).
+- **A new enum value is 0** (as in C++), also when no value has that number. **Not done:** making an enum from a number (`Fruits(3)`, would need a check that it is one of the values), the ordering `<`,
+  flag enums (`|` and `&` on the bits, and `tostring` of a combination: magic_enum has `enum_flags_name`), an enum as an entity property of the editor, and the enums that the engine has (nothing in
+  `c4_glue.cpp` binds one yet).
+
 #### Settled in the discussion of 2026-12-18
 
 Everything that was open is decided (the details are in the sections above):

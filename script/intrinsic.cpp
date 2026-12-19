@@ -422,6 +422,28 @@ void DictSetString(IntrinsicContext& context, Slot* args, Slot* result)
     *result = MakeSlot(static_cast<void*>(DictEntry(dict, entry) + dict->value_offset));
 }
 
+void EnumToString(IntrinsicContext& context, Slot* args, Slot* result)
+{
+    const auto* desc = context.program->registry ? context.program->registry->EnumAt(args[1].u) : nullptr;
+    if (!desc)
+        RaiseError("the enum is not known");
+    const uint32_t bits = args[0].u;
+    for (const auto& value : desc->values)
+    {
+        if (static_cast<uint32_t>(value.value) == bits)
+        {
+            // (the name is in the registry, it lives as long as the program)
+            *result = MakeSlot(StringRef {value.name.data(), static_cast<uint32_t>(value.name.size())});
+            return;
+        }
+    }
+    const auto text = desc->name + "(" + std::to_string(args[0].i) + ")";
+    const auto copy = context.arena->Copy(text);
+    if (copy.size != text.size())
+        RaiseError("the script used too much memory for strings");
+    *result = MakeSlot(copy);
+}
+
 void ArraySetStrings(IntrinsicContext& context, Slot* args, Slot*)
 {
     auto* array = AsArray(args[0]);
@@ -470,6 +492,7 @@ void CallIntrinsic(Intrinsic id, IntrinsicContext& context, Slot* args, Slot* re
         case Intrinsic::ArrayStoreString: return ArrayStoreString(context, args, result);
         case Intrinsic::VectorStoreString: return VectorStoreString(context, args, result);
         case Intrinsic::DictSetString:    return DictSetString(context, args, result);
+        case Intrinsic::EnumToString:     return EnumToString(context, args, result);
         case Intrinsic::Count:            break;
     }
     BUG("An intrinsic that doesn't exist.");

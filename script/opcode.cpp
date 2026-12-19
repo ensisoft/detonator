@@ -168,6 +168,57 @@ void Registry::AddClass(ClassDesc desc)
     mClasses.push_back(std::move(desc));
 }
 
+void Registry::AddEnum(EnumDesc desc)
+{
+    ASSERT(desc.tag);
+    if (const auto* known = GetEnum(desc.tag))
+    {
+        // binding an enum again as the same is fine
+        ASSERT(known->name == desc.name);
+        return;
+    }
+    // a name is one thing
+    ASSERT(!FindEnum(desc.name));
+    ASSERT(!FindClass(desc.name));
+    desc.index = static_cast<uint32_t>(mEnums.size());
+    mEnums.push_back(std::move(desc));
+}
+
+const EnumDesc* Registry::FindEnum(const std::string& name) const
+{
+    for (const auto& info : mEnums)
+    {
+        if (info.name == name)
+            return &info;
+    }
+    return nullptr;
+}
+
+const EnumDesc* Registry::GetEnum(const void* tag) const
+{
+    for (const auto& info : mEnums)
+    {
+        if (info.tag == tag)
+            return &info;
+    }
+    return nullptr;
+}
+
+const EnumDesc* Registry::EnumAt(uint32_t index) const
+{
+    return index < mEnums.size() ? &mEnums[index] : nullptr;
+}
+
+const EnumValueDesc* Registry::FindEnumValue(const EnumDesc& desc, const std::string& name)
+{
+    for (const auto& value : desc.values)
+    {
+        if (value.name == name)
+            return &value;
+    }
+    return nullptr;
+}
+
 uint32_t Registry::AddGlobal(HostGlobalDesc desc)
 {
     uint32_t existing = 0;

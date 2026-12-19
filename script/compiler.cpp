@@ -163,10 +163,10 @@ Signature MakeSignature(const std::vector<TypeRef>& params, const TypeRef& ret)
     for (const auto& param : params)
     {
         sig.params.push_back(param.type);
-        sig.param_classes.push_back(param.type == Type::Object ? param.cls : nullptr);
+        sig.param_classes.push_back(param.type == Type::Object || param.type == Type::Enum ? param.cls : nullptr);
     }
     sig.ret       = ret.type;
-    sig.ret_class = ret.type == Type::Object ? ret.cls : nullptr;
+    sig.ret_class = ret.type == Type::Object || ret.type == Type::Enum ? ret.cls : nullptr;
     return sig;
 }
 
@@ -387,6 +387,11 @@ private:
             const auto& info = *static_cast<const ArrayInfo*>(type.cls);
             return "array<" + Describe(info.element) + ", " + std::to_string(info.count) + ">";
         }
+        if (type.type == Type::Enum)
+        {
+            const auto* desc = mRegistry->GetEnum(type.cls);
+            return desc ? desc->name : "enum";
+        }
         if (type.type == Type::Vector)
             return "vector<" + Describe(static_cast<const VectorInfo*>(type.cls)->element) + ">";
         if (type.type == Type::Dict)
@@ -418,7 +423,7 @@ private:
         {
             case Type::Bool: case Type::Int: case Type::Unsigned: case Type::Float: case Type::Double:
             case Type::Vec2: case Type::Vec3: case Type::Vec4: case Type::Mat2: case Type::Mat3: case Type::Mat4:
-            case Type::String: case Type::Struct:
+            case Type::String: case Type::Struct: case Type::Enum:
                 break;
             case Type::Array:
                 Fail(spec.element->loc, noun + " of arrays is not supported yet");
@@ -920,6 +925,7 @@ private:
                     case Type::Bool:     *at = slot.i != 0 ? 1 : 0; break;
                     case Type::Int:
                     case Type::Unsigned:
+                    case Type::Enum:
                     case Type::Float:    std::memcpy(at, &slot.u, 4); break;
                     case Type::Double:   std::memcpy(at, &slot.d, 8); break;
                     case Type::Vec2:     std::memcpy(at, slot.v, 8);  break;
@@ -1066,6 +1072,7 @@ private:
             case Type::Bool:     mAsm.Emit(Op::LD8,  dest, addr, offset); return;
             case Type::Int:
             case Type::Unsigned:
+            case Type::Enum:
             case Type::Float:    mAsm.Emit(Op::LD32, dest, addr, offset); return;
             case Type::Double:   mAsm.Emit(Op::LD64, dest, addr, offset); return;
             case Type::String:   mAsm.Emit(Op::LD_S, dest, addr, offset); return;
@@ -1094,6 +1101,7 @@ private:
             case Type::Bool:     mAsm.Emit(Op::ST8,  addr, src, offset); return;
             case Type::Int:
             case Type::Unsigned:
+            case Type::Enum:
             case Type::Float:    mAsm.Emit(Op::ST32, addr, src, offset); return;
             case Type::Double:   mAsm.Emit(Op::ST64, addr, src, offset); return;
             case Type::Vec2:     mAsm.Emit(Op::STV2, addr, src, offset); return;
@@ -1588,8 +1596,8 @@ private:
     TypeRef ResolveDictType(const ast::TypeSpec& spec)
     {
         const auto key = ResolveType(*spec.key);
-        if (key.type != Type::Int && key.type != Type::Unsigned && key.type != Type::String)
-            Fail(spec.key->loc, "a dict cannot have the keys of the type " + Describe(key) + ", the keys are int, unsigned or string");
+        if (key.type != Type::Int && key.type != Type::Unsigned && key.type != Type::String && key.type != Type::Enum)
+            Fail(spec.key->loc, "a dict cannot have the keys of the type " + Describe(key) + ", the keys are int, unsigned, string or an enum");
         const auto value = ResolveElementType(spec, "a dict");
         for (const auto& info : mDicts)
         {
@@ -1657,6 +1665,12 @@ private:
             ret.cls  = decl;
             return ret;
         }
+        if (const auto* en = mRegistry->FindEnum(spec.name))
+        {
+            ret.type = Type::Enum;
+            ret.cls  = en->tag;
+            return ret;
+        }
         const auto* cls = mRegistry->FindClass(spec.name);
         if (!cls)
             Fail(spec.loc, "unknown type '" + spec.name + "'");
@@ -1671,6 +1685,8 @@ private:
             Fail(loc, "'" + name + "' is the name of a library and cannot be used as a name");
         if (mRegistry->FindClass(name))
             Fail(loc, "'" + name + "' is the name of a type and cannot be used as a name");
+        if (mRegistry->FindEnum(name))
+            Fail(loc, "'" + name + "' is the name of an enum and cannot be used as a name");
         uint32_t host = 0;
         if (mRegistry->FindGlobal(name, &host))
             Fail(loc, "'" + name + "' is the name of an object of the host and cannot be used as a name");
@@ -2167,6 +2183,7 @@ private:
         {
             case Type::Bool:
             case Type::Int:
+            case Type::Enum:
                 mAsm.EmitImm(Op::LOADI, dest, value.constant.i);
                 break;
             case Type::Unsigned:
@@ -2350,6 +2367,8 @@ private:
     {
         if (mRegistry->IsLibrary(name))
             Fail(loc, "'" + name + "' is the name of a library and cannot be used as a name");
+        if (mRegistry->FindEnum(name))
+            Fail(loc, "'" + name + "' is the name of an enum and cannot be used as a name");
         if (FindFunction(name))
             Fail(loc, "'" + name + "' is already the name of a function");
         if (FindImport(name))
@@ -3392,6 +3411,8 @@ private:
             mAsm.Emit(Op::LOADH, dest, host);
             return InReg(TypeRef{Type::Object, mRegistry->GetGlobal(host).cls}, dest);
         }
+        if (const auto* en = mRegistry->FindEnum(expr.text))
+            Fail(expr.loc, "'" + expr.text + "' is an enum, use one of its values like " + expr.text + "." + en->values.front().name);
         if (FindImport(expr.text))
             Fail(expr.loc, "'" + expr.text + "' is an imported script, call its functions like " + expr.text + ".Name(...)");
         if (FindFunction(expr.text))
@@ -3442,10 +3463,51 @@ private:
         return lane;
     }
 
+    // A.B.C where all the parts are names: the text with the dots.
+    static bool DottedName(const ast::Expr& expr, std::string* name)
+    {
+        if (expr.kind == ast::ExprKind::Name)
+        {
+            *name = expr.text;
+            return true;
+        }
+        if (expr.kind != ast::ExprKind::Field || !DottedName(*expr.operands[0], name))
+            return false;
+        *name += "." + expr.text;
+        return true;
+    }
+
+    // Fruits.Banana, Entity.Flags.Visible : a value of an enum of the host. It is a constant.
+    bool TryEnumValue(const ast::Expr& expr, Value* value)
+    {
+        std::string prefix;
+        if (!DottedName(*expr.operands[0], &prefix))
+            return false;
+        const auto* desc = mRegistry->FindEnum(prefix);
+        if (!desc)
+            return false;
+        const auto* item = Registry::FindEnumValue(*desc, expr.text);
+        if (!item)
+        {
+            std::string names;
+            for (size_t i=0; i<desc->values.size(); ++i)
+                names += (i ? ", " : "") + desc->values[i].name;
+            Fail(expr.loc, "the enum '" + desc->name + "' has no value '" + expr.text + "' (the values are: " + names + ")");
+        }
+        *value = MakeConst(Type::Enum, MakeSlot(static_cast<int32_t>(static_cast<uint32_t>(item->value))));
+        value->type.cls = desc->tag;
+        return true;
+    }
+
     Value EvalField(const ast::Expr& expr, int hint)
     {
         if (IsElementPath(expr))
             return EvalElement(expr, hint);
+        {
+            Value enum_value;
+            if (TryEnumValue(expr, &enum_value))
+                return enum_value;
+        }
         const auto& object = *expr.operands[0];
         if (object.kind == ast::ExprKind::Name && mRegistry->IsLibrary(object.text) && !FindLocal(object.text))
         {
@@ -3863,7 +3925,7 @@ private:
                 if (!same)
                     BadOperands(expr, l, r);
                 info.result = boolean;
-                if (t == Type::Int || t == Type::Unsigned || t == Type::Bool)
+                if (t == Type::Int || t == Type::Unsigned || t == Type::Bool || t == Type::Enum)
                     info.op = eq ? Op::EQ_I : Op::NE_I;
                 else if (t == Type::Float)
                     info.op = eq ? Op::EQ_F : Op::NE_F;
@@ -4735,10 +4797,12 @@ private:
             }
             return Convert(Op::F2I, value, Type::Int, hint, mark);
         }
-        // int and unsigned have the same bits, only the type changes.
-        if ((to == Type::Int && from == Type::Unsigned) || (to == Type::Unsigned && from == Type::Int))
+        // int and unsigned have the same bits, only the type changes. An enum is the number of its value.
+        if ((to == Type::Int && (from == Type::Unsigned || from == Type::Enum)) ||
+            (to == Type::Unsigned && (from == Type::Int || from == Type::Enum)))
         {
             value.type.type = to;
+            value.type.cls  = nullptr;
             return value;
         }
         Fail(call.operands[1]->loc, "cannot convert " + Describe(value.type) + " to " + name +
@@ -4761,6 +4825,25 @@ private:
             case Type::Double:   op = Op::TOSTR_D; break;
             case Type::Bool:     op = Op::TOSTR_B; break;
             case Type::String:   return value;
+            case Type::Enum: {
+                // the name of the value
+                const auto* desc = mRegistry->GetEnum(value.type.cls);
+                ASSERT(desc);
+                if (value.is_const)
+                {
+                    std::string text = desc->name + "(" + std::to_string(value.constant.i) + ")";
+                    for (const auto& item : desc->values)
+                    {
+                        if (static_cast<uint32_t>(item.value) == value.constant.u)
+                            text = item.name;
+                    }
+                    return MakeConst(Type::String, MakeSlot(InternString(text)));
+                }
+                const auto src  = Reg(value);
+                const auto dest = FinishDest(hint, mark);
+                EmitIntrinsic(Intrinsic::EnumToString, dest, {IArg::R(src), IArg::I(static_cast<int32_t>(desc->index))});
+                return InReg(TypeRef{Type::String, nullptr}, dest);
+            }
             default:
                 Fail(call.operands[1]->loc, "cannot make the text of " + Describe(value.type));
         }

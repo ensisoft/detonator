@@ -826,6 +826,30 @@ end</code></pre>
     end
 end</code></pre>
 
+<h3 id="enums">Enums of the application</h3>
+<p>The application can bind its C++ enums (<code>enum class</code> or plain) and the scripts use them by name. An enum is a type, a value of it is one of its named values,
+and there is nothing to import: if the application bound <code>Fruits</code>, a script writes <code>Fruits f = Fruits.Banana</code>. An enum that is in a class of the application has the name of
+the class in front: <code>Entity.Flags k = Entity.Flags.Visible</code> (there are no packages, the dot is part of the name of the type).</p>
+<pre class="c4 unchecked"><code>Fruits f = Fruits.Kiwi
+if f == Fruits.Kiwi then
+    f = Basket:NextFruit(f)                    -- the functions of the application take and return enums
+end
+string name = tostring(f)                      -- 'Apple'. A number that is not a value: 'Fruits(9)'
+int number = int(f)                            -- the number that the C++ value has
+
+dict&lt;Fruits, int&gt; counts                       -- also the elements of the containers, the keys of a dict and the fields of a struct
+counts[Fruits.Banana] = 3</code></pre>
+<ul>
+  <li>What can be done: assign, pass, return, <code>==</code> and <code>~=</code> (with a value of the same enum), <code>tostring</code> (the name), <code>int(...)</code> and <code>unsigned(...)</code> (the number).
+      A variable of an enum that has no value starts as the number 0, as in C++.</li>
+  <li>What cannot: <code>&lt;</code> and the arithmetic, and an int cannot be used where an enum is expected (<code>Fruits f = 1</code> is an error). Making an enum from a number is not
+      supported yet.</li>
+  <li>The name of an enum cannot be used for a variable, a function or a struct. A value that the enum does not have is an error that lists the ones that it has.</li>
+  <li>For the application: <code>registry.BindEnum&lt;Fruits&gt;("Fruits")</code> and <code>registry.BindEnum&lt;Entity::Flags&gt;("Entity.Flags")</code>. The names and the numbers of the values
+      come from magic_enum, so the values must be in its range (-128 ... 128 unless <code>MAGIC_ENUM_RANGE_MIN</code>/<code>MAGIC_ENUM_RANGE_MAX</code> are defined, or the application
+      specializes <code>magic_enum::customize::enum_range</code>). Functions, methods and fields of the application can have the enum in their types.</li>
+</ul>
+
 <h3 id="literals">Object literals</h3>
 <p>An owned object is made and filled in so often that there is a shorter way: list the fields in braces.
   The script above is the same as this one.</p>
@@ -891,6 +915,7 @@ scripts that called each other.</p>
   <tr><td>Vector</td><td><code>vector&lt;int&gt; v = { 1, 2 }</code>, <code>v:Add(x)</code>, <code>v:Insert(i, x)</code>, <code>v:Remove(i)</code>, <code>v:Pop()</code>, <code>v:Clear()</code>, <code>v:Count()</code>, <code>v[i]</code></td></tr>
   <tr><td>Dict</td><td><code>dict&lt;int, float&gt; d = { [1] = 0.5 }</code>, <code>d[k] = v</code>, <code>d[k]</code>, <code>d:Has(k)</code>, <code>d:ValueOr(k, v)</code>, <code>d:Remove(k)</code>, <code>for int k, float v in d do ... end</code></td></tr>
   <tr><td>Struct</td><td><code>struct Name  type field  type field = default  end</code>, made with <code>Name{ field = value }</code> or <code>{ field = value }</code></td></tr>
+  <tr><td>Enum</td><td><code>Fruits f = Fruits.Banana</code>, <code>Entity.Flags k = Entity.Flags.Visible</code> (a type of the application), <code>==</code>, <code>tostring(f)</code>, <code>int(f)</code></td></tr>
   <tr><td>Make an object</td><td><code>EntityArgs{ name = 'x', position = p }</code>, or just <code>{ name = 'x' }</code> where the type is known</td></tr>
   <tr><td>Field</td><td><code>object.name</code></td></tr>
   <tr><td>Nothing</td><td><code>nil</code>, tested with <code>== nil</code> and <code>~= nil</code></td></tr>

@@ -18,6 +18,7 @@
 
 #include "warnpush.h"
 #  include <glm/glm.hpp>
+#  include <neargye/magic_enum.hpp>
 #include "warnpop.h"
 
 #include <array>
@@ -145,7 +146,8 @@ namespace script
         template<typename M>
         constexpr int MatrixSize = std::is_same_v<M, glm::mat2> ? 2 : std::is_same_v<M, glm::mat3> ? 3 : 4;
 
-        template<typename T> struct IsValueType : std::bool_constant<IsIntegerType<T>> {};
+        // (an enum is a value of the script, the number of the value, see Registry::BindEnum)
+        template<typename T> struct IsValueType : std::bool_constant<IsIntegerType<T> || std::is_enum_v<T>> {};
         template<> struct IsValueType<bool>      : std::true_type {};
         template<> struct IsValueType<float>     : std::true_type {};
         template<> struct IsValueType<double>    : std::true_type {};
@@ -186,6 +188,8 @@ namespace script
                 return Type::Mat3;
             else if constexpr (std::is_same_v<U, glm::mat4>)
                 return Type::Mat4;
+            else if constexpr (std::is_enum_v<U>)
+                return Type::Enum;
             else if constexpr (std::is_pointer_v<U> || std::is_class_v<U>)
                 return Type::Object;
             else
@@ -207,6 +211,8 @@ namespace script
                 return ClassTag<std::remove_cv_t<std::remove_pointer_t<U>>>();
             else if constexpr (std::is_class_v<U> && !IsValueType<U>::value)
                 return ClassTag<U>();
+            else if constexpr (std::is_enum_v<U>)
+                return ClassTag<U>();
             else
                 return nullptr;
         }
@@ -219,6 +225,8 @@ namespace script
         {
             if constexpr (std::is_same_v<T, bool>)
                 return slot.i != 0;
+            else if constexpr (std::is_enum_v<T>)
+                return static_cast<T>(LoadValue<std::underlying_type_t<T>>(slot));
             else if constexpr (IsIntegerType<T> && std::is_signed_v<T>)
             {
                 if constexpr (sizeof(T) < sizeof(int32_t))
@@ -285,6 +293,10 @@ namespace script
                 slot = MakeSlot(static_cast<uint32_t>(value));
             }
         }
+        // An enum is the number of its value (of the integer type that it has, an int or an unsigned in the script).
+        template<typename T, std::enable_if_t<std::is_enum_v<T>, int> = 0>
+        inline void StoreValue(Slot& slot, T value)
+        { StoreValue(slot, static_cast<std::underlying_type_t<T>>(value)); }
         inline void StoreValue(Slot& slot, bool value)      { slot = MakeSlot(value); }
         inline void StoreValue(Slot& slot, float value)     { slot = MakeSlot(value); }
         inline void StoreValue(Slot& slot, double value)    { slot = MakeSlot(value); }
@@ -674,6 +686,21 @@ namespace script
         bool (*dead)(const void* object) = nullptr;
     };
 
+    // An enum of C++ that the host bound with Registry::BindEnum. The script uses it by the name
+    // and its values by the names of the values: Fruits.Banana. A value is a number, the one that the C++ value has.
+    struct EnumValueDesc {
+        std::string name;
+        int64_t value = 0;
+    };
+    struct EnumDesc {
+        const void* tag = nullptr;
+        // The name in the scripts. It has a dot when the enum is in a class: "Entity.Flags".
+        std::string name;
+        std::vector<EnumValueDesc> values;
+        // the number of the enum in the registry, the instructions that need an enum use it
+        uint32_t index = 0;
+    };
+
     // An object that the host provides to every script under a name, for
     // example Scene. It is a Borrowed object: read only, valid for the call, not
     // storable, can be nil.
@@ -916,6 +943,43 @@ namespace script
         size_t GlobalCount() const
         { return mGlobals.size(); }
 
+        // Make a C++ enum (enum class or enum) a type of the scripts. The names and the values of the C++ values
+        // are found with magic_enum, so only the name is given:
+        //
+        //   registry.BindEnum<Fruits>("Fruits");                  // in the scripts: Fruits f = Fruits.Banana
+        //   registry.BindEnum<Entity::Flags>("Entity.Flags");     // an enum of a class, the class is bound too
+        //
+        // The name can have a dot, it is the whole name in the scripts: there are no packages, the namespace of the C++
+        // enum is not part of it. magic_enum finds the values from MAGIC_ENUM_RANGE_MIN to MAGIC_ENUM_RANGE_MAX (-128 ... 128
+        // unless the project defines the macros), an enum that has others needs magic_enum::customize::enum_range<E> (see
+        // magic_enum.hpp). The underlying type must be an integer and the values must fit in 32 bits.
+        template<typename E>
+        void BindEnum(std::string name)
+        {
+            static_assert(std::is_enum_v<E>, "BindEnum is for enums");
+            static_assert(detail::IsIntegerType<std::underlying_type_t<E>>, "the type of the enum is not an integer");
+            EnumDesc desc;
+            desc.tag  = ClassTag<E>();
+            desc.name = std::move(name);
+            ASSERT(!desc.name.empty());
+            for (const auto& [value, text] : magic_enum::enum_entries<E>())
+            {
+                const auto number = static_cast<int64_t>(static_cast<std::underlying_type_t<E>>(value));
+                ASSERT(number >= std::numeric_limits<int32_t>::min() && number <= std::numeric_limits<uint32_t>::max());
+                desc.values.push_back(EnumValueDesc {std::string(text), number});
+            }
+            // (a flags enum or an enum with values out of the range of magic_enum has no names)
+            ASSERT(!desc.values.empty());
+            AddEnum(std::move(desc));
+        }
+        // The enum with the name, or nullptr.
+        const EnumDesc* FindEnum(const std::string& name) const;
+        // The enum with the tag (the class of a parameter or a result), or nullptr.
+        const EnumDesc* GetEnum(const void* tag) const;
+        const EnumDesc* EnumAt(uint32_t index) const;
+        // The value of the enum that has the name, or nullptr.
+        static const EnumValueDesc* FindEnumValue(const EnumDesc& desc, const std::string& name);
+
         // Find the tag of the class with the given name, or nullptr.
         const void* FindClass(const std::string& name) const;
         // The name of the class or nullptr when the class isn't known.
@@ -997,8 +1061,10 @@ namespace script
         uint32_t Add(NativeDesc desc);
         uint32_t AddLibraryFunction(NativeDesc desc);
         void AddClass(ClassDesc desc);
+        void AddEnum(EnumDesc desc);
         uint32_t AddGlobal(HostGlobalDesc desc);
     private:
+        std::vector<EnumDesc> mEnums;
         std::vector<HostGlobalDesc> mGlobals;
         std::vector<NativeDesc> mNatives;
         std::vector<NativeFn> mTable;

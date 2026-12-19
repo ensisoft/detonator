@@ -74,6 +74,9 @@ namespace script
         // (dict, key) -> the address of the value of the string key, the entry is made if there is none. A dict
         // that owns its strings keeps a copy of the key.
         DictSetString,
+        // (value, enum) -> the name of the value of the enum (the number of the enum in the registry), or "Name(7)"
+        // for a number that is not one of its values.
+        EnumToString,
         Count
     };
 
@@ -102,6 +105,7 @@ namespace script
         {"ArrayStoreString", 4},
         {"VectorStoreString", 4},
         {"DictSetString",    2},
+        {"EnumToString",     2},
     };
     static_assert(sizeof(kIntrinsics) / sizeof(kIntrinsics[0]) == static_cast<size_t>(Intrinsic::Count));
 
