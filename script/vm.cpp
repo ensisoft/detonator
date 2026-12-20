@@ -28,6 +28,7 @@
 #include "warnpop.h"
 
 #include "base/assert.h"
+#include "base/logging.h"
 #include "script/native.h"
 #include "script/text.h"
 #include "script/dict.h"
@@ -95,7 +96,7 @@ namespace script
 
 namespace {
 
-// A script error that is thrown from the place where it was found up to TryCall.
+// A script error that is thrown from the place where it was found up to Call.
 // The text is the complete message with the call stack.
 struct Failure {
     std::string text;
@@ -222,7 +223,7 @@ void VM::CallExternal(uint32_t index, Slot* window, const Function* fn, const In
     link.target->mCaller = CallerState {this, fn, pc, top};
     Slot result {};
     std::string error;
-    const bool ok = link.target->TryCall(link.function, window, external.signature.params.size(), &result, &error);
+    const bool ok = link.target->Call(link.function, window, external.signature.params.size(), &result, &error);
     link.target->mCaller = CallerState {};
     // the error has the call stack of the other script and also this one's
     if (!ok)
@@ -249,18 +250,7 @@ void VM::SetHostGlobals(const Slot* table, size_t count)
     mHostGlobals = table ? table : mNilHostGlobals.data();
 }
 
-void VM::Initialize()
-{
-    std::string error;
-    if (!TryInitialize(&error))
-    {
-        std::fprintf(stderr, "%s\n", error.c_str());
-        BUG(error.c_str());
-        std::abort();
-    }
-}
-
-bool VM::TryInitialize(std::string* error)
+bool VM::Initialize(std::string* error)
 {
     ASSERT(mProgram);
     ASSERT(!mRunning);
@@ -270,24 +260,14 @@ bool VM::TryInitialize(std::string* error)
     mGlobalStrings.resize(mProgram->num_globals);
     mGraveyard.clear();
     if (mProgram->has_init)
-        return TryCall(mProgram->init_function, nullptr, 0, nullptr, error);
+    {
+        std::string temp;
+        return Call(mProgram->init_function, nullptr, 0, nullptr, error ? error : &temp);
+    }
     return true;
 }
 
-Slot VM::Call(uint32_t function, const Slot* args, size_t num_args)
-{
-    Slot result {};
-    std::string error;
-    if (!TryCall(function, args, num_args, &result, &error))
-    {
-        std::fprintf(stderr, "%s\n", error.c_str());
-        BUG(error.c_str());
-        std::abort();
-    }
-    return result;
-}
-
-bool VM::TryCall(uint32_t function, const Slot* args, size_t num_args, Slot* result, std::string* error)
+bool VM::Call(uint32_t function, const Slot* args, size_t num_args, Slot* result, std::string* error)
 {
     ASSERT(mProgram);
     // calling back into the VM from a native function is not supported.
@@ -455,7 +435,7 @@ void VM::Fail(const char* message, const Function* fn, const Instr* pc, const Fr
     trace += message;
     trace += "\nScript call stack:";
     AppendStack(&trace, fn, pc, top);
-    // The script is stopped. The engine goes on, see TryCall.
+    // The script is stopped. The engine goes on, see Call.
     throw Failure {std::move(trace)};
 }
 

@@ -47,6 +47,23 @@
 
 namespace {
 
+// The benchmarks don't expect the scripts to fail.
+script::Slot CallOrFail(script::VM& vm, uint32_t function, const script::Slot* args, size_t num_args)
+{
+    script::Slot result {};
+    std::string error;
+    if (!vm.Call(function, args, num_args, &result, &error))
+    {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        std::abort();
+    }
+    return result;
+}
+
+script::Slot CallOrFail(script::VM& vm, uint32_t function, std::initializer_list<script::Slot> args = {})
+{ return CallOrFail(vm, function, args.begin(), args.size()); }
+
+
 using Clock = std::chrono::steady_clock;
 
 double ElapsedNs(Clock::time_point begin, Clock::time_point end)
@@ -526,7 +543,8 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "compiled program does not verify: %s\n", error.c_str());
         return 1;
     }
-    compiled_vm.Initialize();
+
+    ASSERT(compiled_vm.Initialize());
     const auto find = [&](const char* name) {
         uint32_t index = 0;
         if (!compiled.FindFunction(name, &index))
@@ -560,9 +578,9 @@ int main(int argc, char* argv[])
         sol::function bench = lua["bench"];
         double lua_result = 0.0, c4_result = 0.0;
         const double lua_ns = BestOf(3, [&] { lua_result = bench(kLoopIterations); });
-        const double c4_ns  = BestOf(3, [&] { c4_result  = vm.Call(fn_float, {script::MakeSlot(kLoopIterations)}).f; });
+        const double c4_ns  = BestOf(3, [&] { c4_result  = CallOrFail(vm, fn_float, {script::MakeSlot(kLoopIterations)}).f; });
         double compiled_result = 0.0;
-        const double compiled_ns = BestOf(3, [&] { compiled_result = compiled_vm.Call(c_float, {script::MakeSlot(kLoopIterations)}).f; });
+        const double compiled_ns = BestOf(3, [&] { compiled_result = CallOrFail(compiled_vm, c_float, {script::MakeSlot(kLoopIterations)}).f; });
         PrintThroughput("float math loop", kLoopIterations, lua_ns, c4_ns);
         PrintCompiled(kLoopIterations, c4_ns, compiled_ns);
         CheckClose("float loop, compiled vs hand assembled", compiled_result, c4_result, 1e-5);
@@ -575,9 +593,9 @@ int main(int argc, char* argv[])
         const int n = kLoopIterations / 2;
         double lua_result = 0.0, c4_result = 0.0;
         const double lua_ns = BestOf(3, [&] { lua_result = bench(n); });
-        const double c4_ns  = BestOf(3, [&] { c4_result  = vm.Call(fn_vec, {script::MakeSlot(n)}).f; });
+        const double c4_ns  = BestOf(3, [&] { c4_result  = CallOrFail(vm, fn_vec, {script::MakeSlot(n)}).f; });
         double compiled_result = 0.0;
-        const double compiled_ns = BestOf(3, [&] { compiled_result = compiled_vm.Call(c_vec, {script::MakeSlot(n)}).f; });
+        const double compiled_ns = BestOf(3, [&] { compiled_result = CallOrFail(compiled_vm, c_vec, {script::MakeSlot(n)}).f; });
         PrintThroughput("vec2 math loop", n, lua_ns, c4_ns);
         PrintCompiled(n, c4_ns, compiled_ns);
         CheckClose("vec2 loop, compiled vs hand assembled", compiled_result, c4_result, 1e-5);
@@ -595,14 +613,14 @@ int main(int argc, char* argv[])
         const double lua_ns = BestOf(3, [&] { lua_node.x = 0.0f; lua_result = bench(&lua_node, kLoopIterations); });
         const double c4_ns  = BestOf(3, [&] {
             c4_node.x = 0.0f;
-            c4_result = vm.Call(fn_native, {script::MakeSlot(static_cast<void*>(&c4_node)),
+            c4_result = CallOrFail(vm, fn_native, {script::MakeSlot(static_cast<void*>(&c4_node)),
                                             script::MakeSlot(kLoopIterations)}).f;
         });
         Node compiled_node;
         double compiled_result = 0.0;
         const double compiled_ns = BestOf(3, [&] {
             compiled_node.x = 0.0f;
-            compiled_result = compiled_vm.Call(c_native, {script::MakeSlot(static_cast<void*>(&compiled_node)),
+            compiled_result = CallOrFail(compiled_vm, c_native, {script::MakeSlot(static_cast<void*>(&compiled_node)),
                                                           script::MakeSlot(kLoopIterations)}).f;
         });
         PrintThroughput("2 native calls/iter", kLoopIterations, lua_ns, c4_ns);
@@ -624,7 +642,7 @@ int main(int argc, char* argv[])
         {
             game_time += dt;
             update(&lua_node, game_time, dt);
-            vm.Call(fn_update, {script::MakeSlot(static_cast<void*>(&c4_node)),
+            CallOrFail(vm, fn_update, {script::MakeSlot(static_cast<void*>(&c4_node)),
                                 script::MakeSlot(static_cast<float>(game_time)),
                                 script::MakeSlot(static_cast<float>(dt))});
         }
@@ -670,7 +688,7 @@ int main(int argc, char* argv[])
                     script::MakeSlot(static_cast<float>(dt))
                 };
                 const auto begin = Clock::now();
-                vm.Call(fn_update, args, 3);
+                CallOrFail(vm, fn_update, args, 3);
                 const auto end = Clock::now();
                 samples.push_back(ElapsedNs(begin, end));
             }
@@ -695,7 +713,7 @@ int main(int argc, char* argv[])
                     script::MakeSlot(static_cast<float>(dt))
                 };
                 const auto begin = Clock::now();
-                compiled_vm.Call(c_update, args, 3);
+                CallOrFail(compiled_vm, c_update, args, 3);
                 const auto end = Clock::now();
                 samples.push_back(ElapsedNs(begin, end));
             }

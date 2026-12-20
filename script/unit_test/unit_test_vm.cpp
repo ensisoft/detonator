@@ -31,6 +31,7 @@
 #include "script/native.h"
 #include "script/verify.h"
 #include "script/vm.h"
+#include "script/unit_test/vm_call.h"
 
 using namespace script;
 
@@ -59,7 +60,7 @@ Slot RunBinary(Op op, Slot a, Slot b)
     VM vm(256, 8);
     std::string error;
     TEST_REQUIRE(vm.Load(&program, &error));
-    return vm.Call(0, {a, b});
+    return script::CallOrFail(vm, 0, {a, b});
 }
 
 // Run a single instruction with 1 operand: dst = op(a).
@@ -75,7 +76,7 @@ Slot RunUnary(Op op, Slot a)
     VM vm(256, 8);
     std::string error;
     TEST_REQUIRE(vm.Load(&program, &error));
-    return vm.Call(0, {a});
+    return script::CallOrFail(vm, 0, {a});
 }
 
 // Expect that the verifier rejects the program and that the error
@@ -232,14 +233,14 @@ void unit_test_arrays_in_memory()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0, {U(2)}).i == 77);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {U(2)}).i == 77);
         // the others are zero
-        TEST_REQUIRE(vm.Call(0, {U(0)}).i == 0);
-        TEST_REQUIRE(vm.Call(0, {U(3)}).i == 0);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {U(0)}).i == 0);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {U(3)}).i == 0);
         // out of range is a script error with the index and the count
         Slot result {};
         const Slot arg = U(4);
-        TEST_REQUIRE(!vm.TryCall(0, &arg, 1, &result, &error));
+        TEST_REQUIRE(!vm.Call(0, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the index 4 is out of range, the array has 4 elements"));
     }
 
@@ -320,8 +321,8 @@ void unit_test_arrays_in_memory()
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
         // 1 (bool) + 2.5 + 0.125 + 2.0 (the y of the vec2) + 5.0 (z) + 9.0 (w) + 4.0 (the 2nd column's y) + 9.0 (the 3rd column's z)
-        TEST_REQUIRE(Near(vm.Call(0).f, 1.0f + 2.5f + 0.125f + 2.0f + 5.0f + 9.0f + 4.0f + 9.0f));
-        const auto sum = vm.Call(1);
+        TEST_REQUIRE(Near(script::CallOrFail(vm, 0).f, 1.0f + 2.5f + 0.125f + 2.0f + 5.0f + 9.0f + 4.0f + 9.0f));
+        const auto sum = script::CallOrFail(vm, 1);
         TEST_REQUIRE(sum.v[0] == 0.0f && sum.v[1] == 0.0f && sum.v[2] == 0.0f && sum.v[3] == 0.0f);
     }
 
@@ -370,8 +371,8 @@ void unit_test_arrays_in_memory()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0).i == 5 * 99 + 5);
-        TEST_REQUIRE(vm.Call(1).f == 1.5f);
+        TEST_REQUIRE(script::CallOrFail(vm, 0).i == 5 * 99 + 5);
+        TEST_REQUIRE(script::CallOrFail(vm, 1).f == 1.5f);
     }
 
     // the arrays that are script variables: in the storage of the VM, with their headers set when the VM is loaded
@@ -396,18 +397,18 @@ void unit_test_arrays_in_memory()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(1, {U(1)}).i == 0);
-        vm.Call(0, {U(1), I(1234)});
+        TEST_REQUIRE(script::CallOrFail(vm, 1, {U(1)}).i == 0);
+        script::CallOrFail(vm, 0, {U(1), I(1234)});
         // it is kept from one call to the next
-        TEST_REQUIRE(vm.Call(1, {U(1)}).i == 1234);
-        TEST_REQUIRE(vm.Call(1, {U(0)}).i == 0);
+        TEST_REQUIRE(script::CallOrFail(vm, 1, {U(1)}).i == 1234);
+        TEST_REQUIRE(script::CallOrFail(vm, 1, {U(0)}).i == 0);
         Slot result {};
         const Slot arg = U(4);
-        TEST_REQUIRE(!vm.TryCall(1, &arg, 1, &result, &error));
+        TEST_REQUIRE(!vm.Call(1, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the index 4 is out of range, the array has 4 elements"));
         // initializing the VM again clears the variables
-        TEST_REQUIRE(vm.TryInitialize(&error));
-        TEST_REQUIRE(vm.Call(1, {U(1)}).i == 0);
+        TEST_REQUIRE(vm.Initialize(&error));
+        TEST_REQUIRE(script::CallOrFail(vm, 1, {U(1)}).i == 0);
     }
 
     // the verifier
@@ -424,7 +425,7 @@ void unit_test_arrays_in_memory()
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
         Slot result {};
-        TEST_REQUIRE(!vm.TryCall(0, nullptr, 0, &result, &error));
+        TEST_REQUIRE(!vm.Call(0, nullptr, 0, &result, &error));
         TEST_REQUIRE(Contains(error, "the starting value does not exist"));
     }
     // the verifier checks the intrinsic call
@@ -536,14 +537,14 @@ void unit_test_vectors_in_memory()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0).i == 2 * 10000 + 30 * 100 + 20);
+        TEST_REQUIRE(script::CallOrFail(vm, 0).i == 2 * 10000 + 30 * 100 + 20);
         Slot result {};
-        TEST_REQUIRE(!vm.TryCall(1, nullptr, 0, &result, &error));
+        TEST_REQUIRE(!vm.Call(1, nullptr, 0, &result, &error));
         TEST_REQUIRE(Contains(error, "the vector is empty"));
         const Slot arg = U(1);
-        TEST_REQUIRE(!vm.TryCall(2, &arg, 1, &result, &error));
+        TEST_REQUIRE(!vm.Call(2, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the index 1 is out of range, the vector has 1 elements"));
-        TEST_REQUIRE(!vm.TryCall(3, nullptr, 0, &result, &error));
+        TEST_REQUIRE(!vm.Call(3, nullptr, 0, &result, &error));
         TEST_REQUIRE(Contains(error, "the vector was changed while the loop goes through it"));
     }
 
@@ -580,18 +581,18 @@ void unit_test_vectors_in_memory()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0).i == 2999);
+        TEST_REQUIRE(script::CallOrFail(vm, 0).i == 2999);
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
-        vm.Call(1);
+        script::CallOrFail(vm, 1);
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
 
         // when the allocator refuses, the script gets an error
         Allocator::SetLimit(Tag::Persistent, before + 1024);
         Slot result {};
-        TEST_REQUIRE(!vm.TryCall(0, nullptr, 0, &result, &error));
+        TEST_REQUIRE(!vm.Call(0, nullptr, 0, &result, &error));
         TEST_REQUIRE(Contains(error, "the script used too much memory for the vectors"));
         Allocator::SetLimit(Tag::Persistent, 0);
-        TEST_REQUIRE(vm.Call(0).i == 2999);
+        TEST_REQUIRE(script::CallOrFail(vm, 0).i == 2999);
     }
     TEST_REQUIRE(Allocator::GetStats(Allocator::Tag::Persistent).in_use == 0);
 
@@ -617,16 +618,16 @@ void unit_test_vectors_in_memory()
             VM vm(256, 8);
             std::string error;
             TEST_REQUIRE(vm.Load(&program, &error));
-            TEST_REQUIRE(vm.Call(1).u == 0u);
+            TEST_REQUIRE(script::CallOrFail(vm, 1).u == 0u);
             for (int i=0; i<10; ++i)
-                vm.Call(0, {I(i)});
-            TEST_REQUIRE(vm.Call(1).u == 10u);
+                script::CallOrFail(vm, 0, {I(i)});
+            TEST_REQUIRE(script::CallOrFail(vm, 1).u == 10u);
             TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > 0);
             // the VM starts again
-            TEST_REQUIRE(vm.TryInitialize(&error));
-            TEST_REQUIRE(vm.Call(1).u == 0u);
+            TEST_REQUIRE(vm.Initialize(&error));
+            TEST_REQUIRE(script::CallOrFail(vm, 1).u == 0u);
             TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 0);
-            vm.Call(0, {I(1)});
+            script::CallOrFail(vm, 0, {I(1)});
             TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > 0);
         }
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == 0);
@@ -655,7 +656,7 @@ void unit_test_vectors_in_memory()
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
         Slot result {};
-        TEST_REQUIRE(!vm.TryCall(0, nullptr, 0, &result, &error));
+        TEST_REQUIRE(!vm.Call(0, nullptr, 0, &result, &error));
         TEST_REQUIRE(Contains(error, "the starting value does not exist"));
     }
 }
@@ -753,17 +754,17 @@ void unit_test_dicts_in_memory()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0).i == 2 * 1000000 + 55 * 10000 + 70 * 100 + 7 + 1);
+        TEST_REQUIRE(script::CallOrFail(vm, 0).i == 2 * 1000000 + 55 * 10000 + 70 * 100 + 7 + 1);
         Slot result {};
         const Slot arg = I(-3);
-        TEST_REQUIRE(!vm.TryCall(1, &arg, 1, &result, &error));
+        TEST_REQUIRE(!vm.Call(1, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the key -3 is not in the dict"));
         const Slot big = U(4000000000u);
-        TEST_REQUIRE(!vm.TryCall(2, &big, 1, &result, &error));
+        TEST_REQUIRE(!vm.Call(2, &big, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the key 4000000000 is not in the dict"));
-        TEST_REQUIRE(!vm.TryCall(3, nullptr, 0, &result, &error));
+        TEST_REQUIRE(!vm.Call(3, nullptr, 0, &result, &error));
         TEST_REQUIRE(Contains(error, "the vector was changed while the loop goes through it"));
-        TEST_REQUIRE(vm.TryCall(4, nullptr, 0, &result, &error));
+        TEST_REQUIRE(vm.Call(4, nullptr, 0, &result, &error));
     }
 
     // many entries: the table grows, the order is the order of adding, the buffer spills and is given back
@@ -808,9 +809,9 @@ void unit_test_dicts_in_memory()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0).i == 1000 * 100000 + 1999 * 7);
+        TEST_REQUIRE(script::CallOrFail(vm, 0).i == 1000 * 100000 + 1999 * 7);
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
-        vm.Call(1);
+        script::CallOrFail(vm, 1);
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
     }
 
@@ -839,14 +840,14 @@ void unit_test_dicts_in_memory()
             std::string error;
             TEST_REQUIRE(vm.Load(&program, &error));
             for (int i=0; i<50; ++i)
-                vm.Call(0, {I(i), I(i * 3)});
-            TEST_REQUIRE(vm.Call(1, {I(10)}).i == 30);
-            TEST_REQUIRE(vm.Call(1, {I(49)}).i == 147);
+                script::CallOrFail(vm, 0, {I(i), I(i * 3)});
+            TEST_REQUIRE(script::CallOrFail(vm, 1, {I(10)}).i == 30);
+            TEST_REQUIRE(script::CallOrFail(vm, 1, {I(49)}).i == 147);
             TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use > before);
-            TEST_REQUIRE(vm.TryInitialize(&error));
+            TEST_REQUIRE(vm.Initialize(&error));
             Slot result {};
             const Slot arg = I(10);
-            TEST_REQUIRE(!vm.TryCall(1, &arg, 1, &result, &error));
+            TEST_REQUIRE(!vm.Call(1, &arg, 1, &result, &error));
             TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
         }
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
@@ -933,12 +934,12 @@ void unit_test_control_flow()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0, {I(100)}).i == 5050);
-        TEST_REQUIRE(vm.Call(0, {I(0)}).i == 0);
-        TEST_REQUIRE(vm.Call(0, {I(1)}).i == 1);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {I(100)}).i == 5050);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {I(0)}).i == 0);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {I(1)}).i == 1);
         // the VM can be reused for any number of calls
         for (int i=0; i<1000; ++i)
-            TEST_REQUIRE(vm.Call(0, {I(10)}).i == 55);
+            TEST_REQUIRE(script::CallOrFail(vm, 0, {I(10)}).i == 55);
     }
 
     // all the compare and branch instructions. The function returns 1 if
@@ -999,7 +1000,7 @@ void unit_test_control_flow()
             VM vm(256, 8);
             std::string error;
             TEST_REQUIRE(vm.Load(&program, &error));
-            TEST_REQUIRE((vm.Call(0, {c.a, c.b}).i == 1) == c.taken);
+            TEST_REQUIRE((script::CallOrFail(vm, 0, {c.a, c.b}).i == 1) == c.taken);
         }
     }
 
@@ -1025,10 +1026,10 @@ void unit_test_control_flow()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0, {I(1), I(0)}).i == 20);
-        TEST_REQUIRE(vm.Call(0, {I(1), I(1)}).i == 20);
-        TEST_REQUIRE(vm.Call(0, {I(0), I(1)}).i == 10);
-        TEST_REQUIRE(vm.Call(0, {I(0), I(0)}).i == 30);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {I(1), I(0)}).i == 20);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {I(1), I(1)}).i == 20);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {I(0), I(1)}).i == 10);
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {I(0), I(0)}).i == 30);
     }
 
     // constants, moves and immediates
@@ -1046,7 +1047,7 @@ void unit_test_control_flow()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        const auto ret = vm.Call(0);
+        const auto ret = script::CallOrFail(vm, 0);
         TEST_REQUIRE(ret.v[0] == 1.0f && ret.v[1] == 2.0f && ret.v[2] == 3.0f && ret.v[3] == 4.0f);
     }
 }
@@ -1077,10 +1078,10 @@ void unit_test_calls()
         VM vm(64 * 1024, 64);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(fib, {I(0)}).i == 0);
-        TEST_REQUIRE(vm.Call(fib, {I(1)}).i == 1);
-        TEST_REQUIRE(vm.Call(fib, {I(10)}).i == 55);
-        TEST_REQUIRE(vm.Call(fib, {I(20)}).i == 6765);
+        TEST_REQUIRE(script::CallOrFail(vm, fib, {I(0)}).i == 0);
+        TEST_REQUIRE(script::CallOrFail(vm, fib, {I(1)}).i == 1);
+        TEST_REQUIRE(script::CallOrFail(vm, fib, {I(10)}).i == 55);
+        TEST_REQUIRE(script::CallOrFail(vm, fib, {I(20)}).i == 6765);
     }
 
     // call a function with several parameters, and a void function
@@ -1111,7 +1112,7 @@ void unit_test_calls()
         VM vm(1024, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(main, {F(5.0f)}).f == 13.0f);
+        TEST_REQUIRE(script::CallOrFail(vm, main, {F(5.0f)}).f == 13.0f);
 
         uint32_t index = 0;
         TEST_REQUIRE(program.FindFunction("madd", &index) && index == madd);
@@ -1145,9 +1146,9 @@ void unit_test_vector_ops()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        const auto a = vm.Call(0, {F(1), F(2), F(3)});
+        const auto a = script::CallOrFail(vm, 0, {F(1), F(2), F(3)});
         TEST_REQUIRE(a.v[0] == 1.0f && a.v[1] == 2.0f && a.v[2] == 3.0f && a.v[3] == 0.0f);
-        const auto b = vm.Call(1, {F(1), F(2), F(3), F(4)});
+        const auto b = script::CallOrFail(vm, 1, {F(1), F(2), F(3), F(4)});
         TEST_REQUIRE(b.v[0] == 1.0f && b.v[1] == 2.0f && b.v[2] == 3.0f && b.v[3] == 4.0f);
     }
 
@@ -1225,8 +1226,8 @@ void unit_test_vector_ops()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(vm.Call(0, {a}).f == a.v[lane]);
-        const auto r = vm.Call(1, {a, F(99.0f)});
+        TEST_REQUIRE(script::CallOrFail(vm, 0, {a}).f == a.v[lane]);
+        const auto r = script::CallOrFail(vm, 1, {a, F(99.0f)});
         for (unsigned i=0; i<4; ++i)
             TEST_REQUIRE(r.v[i] == (i == lane ? 99.0f : a.v[i]));
     }
@@ -1243,7 +1244,7 @@ void unit_test_vector_ops()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        const auto r = vm.Call(0, {a, F(0.5f)});
+        const auto r = script::CallOrFail(vm, 0, {a, F(0.5f)});
         TEST_REQUIRE(r.v[0] == 1.0f && r.v[1] == 2.0f && r.v[2] == 3.0f && r.v[3] == 4.0f);
     }
 }
@@ -1427,42 +1428,42 @@ void unit_test_natives()
     TEST_REQUIRE(vm.Load(&program, &error));
 
     Counter c;
-    TEST_REQUIRE(vm.Call(f_add, {Obj(&c), I(5)}).i == 5);
-    TEST_REQUIRE(vm.Call(f_add, {Obj(&c), I(-2)}).i == 3);
+    TEST_REQUIRE(script::CallOrFail(vm, f_add, {Obj(&c), I(5)}).i == 5);
+    TEST_REQUIRE(script::CallOrFail(vm, f_add, {Obj(&c), I(-2)}).i == 3);
     TEST_REQUIRE(c.value == 3);
 
-    vm.Call(f_pos, {Obj(&c), F(2.0f)});
+    script::CallOrFail(vm, f_pos, {Obj(&c), F(2.0f)});
     TEST_REQUIRE(c.pos == glm::vec2(2.0f, 4.0f));
-    vm.Call(f_pos, {Obj(&c), F(0.5f)});
+    script::CallOrFail(vm, f_pos, {Obj(&c), F(0.5f)});
     TEST_REQUIRE(c.pos == glm::vec2(2.5f, 5.0f));
 
-    TEST_REQUIRE(vm.Call(f_scale, {Obj(&c), F(3.0f)}).f == 3.0f);
+    TEST_REQUIRE(script::CallOrFail(vm, f_scale, {Obj(&c), F(3.0f)}).f == 3.0f);
     TEST_REQUIRE(c.scale == 3.0f);
     {
-        const auto r = vm.Call(f_scaled, {Obj(&c), MakeSlot(1.0f, 2.0f, 3.0f), F(2.0f)});
+        const auto r = script::CallOrFail(vm, f_scaled, {Obj(&c), MakeSlot(1.0f, 2.0f, 3.0f), F(2.0f)});
         TEST_REQUIRE(r.v[0] == 6.0f && r.v[1] == 12.0f && r.v[2] == 18.0f && r.v[3] == 0.0f);
     }
 
-    TEST_REQUIRE(vm.Call(f_ispos, {Obj(&c)}).i == 1);
+    TEST_REQUIRE(script::CallOrFail(vm, f_ispos, {Obj(&c)}).i == 1);
     c.value = 0;
-    TEST_REQUIRE(vm.Call(f_ispos, {Obj(&c)}).i == 0);
+    TEST_REQUIRE(script::CallOrFail(vm, f_ispos, {Obj(&c)}).i == 0);
 
     {
         Counter a, b;
         a.value = 1;
         b.value = 10;
-        vm.Call(f_objects, {Obj(&a), Obj(&b)});
+        script::CallOrFail(vm, f_objects, {Obj(&a), Obj(&b)});
         // a.Merge(b) moves b's value into a, then a.Combine(b) adds b (now 0)
         TEST_REQUIRE(a.value == 11);
         TEST_REQUIRE(b.value == 0);
     }
 
-    TEST_REQUIRE(vm.Call(f_free, {U(40), U(2)}).u == 42u);
-    TEST_REQUIRE(vm.Call(f_mask, {Obj(&c), U(0xff0u), U(0x0ffu)}).u == 0x0f0u);
+    TEST_REQUIRE(script::CallOrFail(vm, f_free, {U(40), U(2)}).u == 42u);
+    TEST_REQUIRE(script::CallOrFail(vm, f_mask, {Obj(&c), U(0xff0u), U(0x0ffu)}).u == 0x0f0u);
     {
-        const auto r = vm.Call(f_vec, {MakeSlot(1.0f, 2.0f, 3.0f, 4.0f), I(1)});
+        const auto r = script::CallOrFail(vm, f_vec, {MakeSlot(1.0f, 2.0f, 3.0f, 4.0f), I(1)});
         TEST_REQUIRE(r.v[0] == -1.0f && r.v[1] == -2.0f && r.v[2] == -3.0f && r.v[3] == -4.0f);
-        const auto q = vm.Call(f_vec, {MakeSlot(1.0f, 2.0f, 3.0f, 4.0f), I(0)});
+        const auto q = script::CallOrFail(vm, f_vec, {MakeSlot(1.0f, 2.0f, 3.0f, 4.0f), I(0)});
         TEST_REQUIRE(q.v[0] == 1.0f && q.v[3] == 4.0f);
     }
 
@@ -1529,7 +1530,7 @@ Slot RunNative(const Registry& registry, const char* name, Slot a)
     VM vm(256, 8);
     std::string error;
     TEST_REQUIRE(vm.Load(&program, &error));
-    return vm.Call(0, {a});
+    return script::CallOrFail(vm, 0, {a});
 }
 
 Slot RunNative(const Registry& registry, const char* name, Slot a, Slot b)
@@ -1548,7 +1549,7 @@ Slot RunNative(const Registry& registry, const char* name, Slot a, Slot b)
     VM vm(256, 8);
     std::string error;
     TEST_REQUIRE(vm.Load(&program, &error));
-    return vm.Call(0, {a, b});
+    return script::CallOrFail(vm, 0, {a, b});
 }
 } // namespace
 
@@ -1735,7 +1736,7 @@ std::string RunStringOp(Op op, Slot a, Slot b)
     VM vm(256, 8);
     std::string error;
     TEST_REQUIRE(vm.Load(&program, &error));
-    return Text(vm.Call(0, {a, b}));
+    return Text(script::CallOrFail(vm, 0, {a, b}));
 }
 
 std::string RunStringOp(Op op, Slot a)
@@ -1749,7 +1750,7 @@ std::string RunStringOp(Op op, Slot a)
     VM vm(256, 8);
     std::string error;
     TEST_REQUIRE(vm.Load(&program, &error));
-    return Text(vm.Call(0, {a}));
+    return Text(script::CallOrFail(vm, 0, {a}));
 }
 
 void unit_test_double_ops()
@@ -1843,7 +1844,7 @@ void unit_test_double_ops()
             VM vm(256, 8);
             std::string error;
             TEST_REQUIRE(vm.Load(&program, &error));
-            TEST_REQUIRE((vm.Call(0, {D(c.a), D(c.b)}).i == 1) == c.taken);
+            TEST_REQUIRE((script::CallOrFail(vm, 0, {D(c.a), D(c.b)}).i == 1) == c.taken);
         }
     }
 }
@@ -1980,35 +1981,35 @@ void unit_test_global_strings()
     vm.Initialize();
 
     // the variables start as the empty string
-    TEST_REQUIRE(Text(vm.Call(get)) == "");
+    TEST_REQUIRE(Text(script::CallOrFail(vm, get)) == "");
 
-    vm.Call(set, {S("world")});
-    TEST_REQUIRE(Text(vm.Call(get)) == "world!");
+    script::CallOrFail(vm, set, {S("world")});
+    TEST_REQUIRE(Text(script::CallOrFail(vm, get)) == "world!");
     // the string of the variable is not in the memory that is reset
     for (int i=0; i<5; ++i)
     {
-        vm.Call(churn);
-        TEST_REQUIRE(Text(vm.Call(get)) == "world!");
+        script::CallOrFail(vm, churn);
+        TEST_REQUIRE(Text(script::CallOrFail(vm, get)) == "world!");
     }
     // the value that is stored is a copy: the source can go away
     {
         char buffer[8] = "temp";
-        vm.Call(set, {MakeSlot(StringRef {buffer, 4})});
+        script::CallOrFail(vm, set, {MakeSlot(StringRef {buffer, 4})});
         std::memset(buffer, 'x', sizeof(buffer));
-        TEST_REQUIRE(Text(vm.Call(get)) == "temp!");
+        TEST_REQUIRE(Text(script::CallOrFail(vm, get)) == "temp!");
     }
     // assigning an empty string
-    vm.Call(set, {S("")});
-    TEST_REQUIRE(Text(vm.Call(get)) == "!");
+    script::CallOrFail(vm, set, {S("")});
+    TEST_REQUIRE(Text(script::CallOrFail(vm, get)) == "!");
 
     // a string is replaced while the call is still using the old one
-    vm.Call(init);
-    TEST_REQUIRE(Text(vm.Call(reassign)) == "ab" "abab");
-    TEST_REQUIRE(Text(vm.Call(reassign)) == "abab" "abababab");
+    script::CallOrFail(vm, init);
+    TEST_REQUIRE(Text(script::CallOrFail(vm, reassign)) == "ab" "abab");
+    TEST_REQUIRE(Text(script::CallOrFail(vm, reassign)) == "abab" "abababab");
 
     // Initialize begins from the start
-    vm.Initialize();
-    TEST_REQUIRE(Text(vm.Call(get)) == "");
+    TEST_REQUIRE(vm.Initialize());
+    TEST_REQUIRE(Text(script::CallOrFail(vm, get)) == "");
 }
 
 namespace {
@@ -2068,7 +2069,7 @@ void unit_test_native_strings_and_doubles()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        const auto ret = vm.Call(0, {a});
+        const auto ret = script::CallOrFail(vm, 0, {a});
         // the result is valid until the next call
         return std::make_pair(ret.u, Text(ret));
     };
@@ -2095,8 +2096,8 @@ void unit_test_native_strings_and_doubles()
         VM vm(256, 8);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(Text(vm.Call(0, {S("ab"), U(3)})) == "ababab");
-        TEST_REQUIRE(Text(vm.Call(0, {S("ab"), U(0)})) == "");
+        TEST_REQUIRE(Text(script::CallOrFail(vm, 0, {S("ab"), U(3)})) == "ababab");
+        TEST_REQUIRE(Text(script::CallOrFail(vm, 0, {S("ab"), U(0)})) == "");
     }
     TEST_REQUIRE(RunNative(registry, "Half", D(5.0)).d == 2.5);
     TEST_REQUIRE(RunNative(registry, "Half", D(0.1 + 0.2)).d == (0.1 + 0.2) * 0.5);

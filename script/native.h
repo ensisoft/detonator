@@ -49,7 +49,7 @@ namespace script
     // can't work with (an index that is out of range, a value that the C++
     // type can't hold, an object that is nil) it must not assert. It raises a
     // script error: the call of the script is stopped, the VM reports the
-    // error with the script's call stack (see VM::TryCall) and the engine goes on.
+    // error with the script's call stack (see VM::Call) and the engine goes on.
     // The native can't continue: the exception unwinds it. It must not have
     // changed anything that it can't leave as it is.
     class RuntimeError : public std::runtime_error

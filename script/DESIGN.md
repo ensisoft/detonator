@@ -133,7 +133,7 @@ Decided 2026-12-17. The engine and the scripts have different rules:
 
 A script error stops the call of the script (it is a C++ exception inside the VM,
 like the Lua runtime's `GameError`, so the script terminates like it does there).
-`VM::TryCall` returns false and the error text: the message and the script's call
+`VM::Call` returns false and the error text: the message and the script's call
 stack, one line per frame with the function, the script and the line
 (`at Update (enemy.c4:42)`), also across the scripts that called each other with
 imports. The VM works after an error and so does everything else. What the script
@@ -145,8 +145,8 @@ the script halts and the error with its stack trace propagates to the top level 
 editor's play window or the main app) where the game programmer sees it. It is like a
 native application that hits a SIGSEGV and is killed by the OS. An error in the initial
 values of a script's variables is an error when the script is loaded, like a
-compile error. `VM::Call` is the variant that treats a script error as a `BUG`
-(the tests and the hosts that don't expect one).
+compile error. The VM has no variant that aborts on a script error: the tests wrap
+`VM::Call` (`CallOrFail` in `unit_test/vm_call.h`) and use `TEST_REQUIRE`.
 
 **The natives raise script errors.** What a script gives to a native is checked in
 the native, in the glue, and a mistake is `script::RaiseError("...")` (throws
@@ -169,22 +169,22 @@ Legitimate absence (a lookup that finds nothing, a dead ref) is expressed as
 | **Script compile error** | Syntax error, unknown type, type mismatch, constant too large | Content (script author) | `Compile` returns an error with `file:line` | `C4Runtime` throws on load, the editor shows it. |
 | **Verifier rejection** | Malformed bytecode | Compiler or assembler bug | `BUG()` | Abort. |
 | **Variable initializer error** | `int bad = 1 / zero()` | Content | `VM::TryInitialize` returns the text, `C4Runtime` logs it and throws | Load fails with the trace, e.g. `c4_failing_init2.c4:2`. |
-| **Script runtime error in the VM** | Division by zero, nil method call or field access, stack or recursion limit, arena exhausted, too many objects | Content | `VM::Fail` throws an internal `Failure`; `TryCall` catches it and returns false plus the text | The call stops. The VM stays reusable. The objects the call made are destroyed. |
+| **Script runtime error in the VM** | Division by zero, nil method call or field access, stack or recursion limit, arena exhausted, too many objects | Content | `VM::Fail` throws an internal `Failure`; `Call` catches it and returns false plus the text | The call stops. The VM stays reusable. The objects the call made are destroyed. |
 | **Script error raised by a native** | Index out of range, nil passed by reference, value that doesn't fit the C++ narrow int | Content | The native calls `script::RaiseError(msg)` (`RuntimeError`); `CallNative` turns it into `Fail("<Native>: msg")` | Same as above. |
 | **Binder checks** | Narrow-int range, nil for a `const T&` argument, arena exhaustion in `MakeOwned`/`StoreString` | Content | Done once in the binder, so every native gets them. Pointer arguments still accept nil. | Same as above. |
 | **Glue validation** | `GetNode(i)`, `EntityList.Get(i)`, `Scene.GetEntity(i)` out of range | Content | `RaiseError` (these used to be `ASSERT`) | Same as above. |
 | **Failed operation (valid request, content missing)** | `FindEntityByInstanceName` finds nothing, `SpawnEntity` of a class that is not in the content | Game content | The native returns `nil` (and the engine logs an `ERROR` where useful) | **Not an error.** The script ran correctly and decides what to do with the `nil`. Like `open()` of a missing file. |
 | **Out of bounds** | `GetEntity(i)`, `GetNode(i)`, `EntityList.Get(i)` with a bad index | Content | Any indexed access has the contract that the index is valid, so `RaiseError`. There is nothing sensible to return. | Fault: the script halts with a trace. Never a nil or a clamped value. |
-| **Cross-script call error** | A failure in an imported script | Content | `CALL_EXT` runs the target with `TryCall` and rethrows `Failure` | One trace across all scripts: `at fn (file:line)` per frame. |
+| **Cross-script call error** | A failure in an imported script | Content | `CALL_EXT` runs the target with `Call` and rethrows `Failure` | One trace across all scripts: `at fn (file:line)` per frame. |
 | **Link error** | Import of a missing or non-exported function, signature mismatch, self import | Content | `LinkExternal` returns an error, `C4Runtime` fails the load | Load fails with the message. |
 | **Fault at the top level** | Any script runtime error in a callback (`BeginPlay`/`Update`/`Tick`/...) | Content | `EntityScript::Call` logs two `ERROR` lines, then throws `std::runtime_error` (the `GameError` equivalent) | The script halts. The error with its trace goes up to the editor's play window or the main app, like a SIGSEGV. |
-| **Direct host use** | Tests and benchmarks | Host | `VM::Call` / `Initialize` (aborting wrappers over `TryCall`) | `BUG` on a script error. Not for the engine path. |
+| **Direct host use** | Tests and benchmarks | Host | `VM::Call` / `Initialize` through a wrapper of the test or the benchmark | The wrapper fails the test (or aborts) on a script error. Not for the engine path. |
 
 Rules behind the table:
 
 1. **Engine and glue bugs** are never handled. They `ASSERT` or `BUG`.
 2. **Nothing a script can cause may `ASSERT`.** The glue and binder must validate. This is stricter than the Lua integration.
-3. **A script error is a C++ exception** inside the VM and natives. It is caught only at the `TryCall` boundary.
+3. **A script error is a C++ exception** inside the VM and natives. It is caught only at the `Call` boundary.
 4. **The trace is built as the error unwinds.** One frame per function with the script name and line, following the call chain across scripts.
 5. **The error is not swallowed.** It is logged and rethrown to the top level, where the game programmer sees it. The script halts.
 6. **There is no rollback.** What the script did before the fault stays (variables, entity changes).
@@ -481,7 +481,7 @@ v:RemoveIf(function(Particle p) : bool return p.life <= 0.0 end)
   must be partitioned: this is the binary search), `RemoveIf`, and maybe `Any`, `All` and `CountIf`.
 - **The VM calls a function of the script from an intrinsic (re-entrancy).** This is the real work. Before an intrinsic is called the VM keeps the top of the stack and the frame in members, and the intrinsic asks for
   a nested `Run` above them. The arena and the graveyard are not touched, the stack and frame limits are the same, a script error is the exception that it is now and goes out through the intrinsic (which
-  must be exception safe: temporary buffers in `std::vector`) to the `TryCall` of the host.
+  must be exception safe: temporary buffers in `std::vector`) to the `Call` of the host.
 - **A callback that changes the container** (a captured vector that the lambda adds to) would move the buffer under the algorithm. The intrinsic compares the version stamp of the container after every callback
   and raises a script error: "the vector was changed while it is sorted".
 - **What it costs:** the parser (a lambda expression), the compiler (the analysis of the captures, the hidden functions and adapters, the error for the assignment to a captured variable: the largest part),
@@ -520,7 +520,7 @@ Not done because nothing needs it yet and the simple version is easy to see to b
 A string that a script stores in a script variable (`STOREG_S`) is copied to a block that the VM owns
 (`mGlobalStrings`). When the variable is assigned again the old block is not freed, it is moved to
 `mGraveyard`, because a register of the same call can still hold a pointer to it (`string a = s ... s = 'x' ...
-use a`). The graveyard is emptied when the next call from the host begins (`TryCall`, and `Load` and
+use a`). The graveyard is emptied when the next call from the host begins (`Call`, and `Load` and
 `TryInitialize`). The blocks stay at their address until then.
 
 The problem: nothing bounds the graveyard. The arena has a limit (4 MB by default) and a script that makes too much
@@ -844,7 +844,7 @@ columns map straight to glm for the natives (the binder maps `glm::mat2/3/4`).
   the widths of the ones before them (`Function::num_params` is the number of
   registers). A matrix is returned in registers 0 ... N-1 of the callee, which
   are the first registers of the caller's window (`Function::num_results`,
-  `VM::TryCall` copies them to the result array that the host gives). The
+  `VM::Call` copies them to the result array that the host gives). The
   binder reads the arguments of a native at their offsets (`SlotOffsets`)
   and the verifier checks the windows of the natives with the widths.
 - **Instructions:** the operations of a matrix come as a block for each size
@@ -1079,7 +1079,7 @@ are script variables) don't store slots, they store the elements in their natura
   container gets a pointer to it and its changes are visible to the caller. **Assigning to a container parameter writes through** (it copies into the caller's container, like `v = other` on a C++ reference), it does not
   rebind the parameter. The header of a container stays where it is when the buffer grows or spills, so a pointer to the container stays valid. There is no read only parameter (the language has no `const`).
   **Across `import`/`export`** (decided 2026-12-18): a container argument is passed as the pointer, nothing is converted. The caller's arena is not reset during the nested call
-  (`CallExternal` runs the other script with `TryCall`, which resets the callee's own arena), so the callee can read and change the container, and what it adds to it
+  (`CallExternal` runs the other script with `Call`, which resets the callee's own arena), so the callee can read and change the container, and what it adds to it
   goes to the container's own allocator, which can be the caller's arena. A container that is *returned* lives in the callee's arena, which is reset at the callee's next call, so
   it is deep copied into the caller's arena when the call returns, as a returned string is today. `LinkExternal` compares the structs and the containers
   of the signatures structurally (the types of the fields in order, the types of the elements and the keys), since each script has a type table of its own.

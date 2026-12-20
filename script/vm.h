@@ -52,16 +52,9 @@ namespace script
         // error and sets the error message.
         bool Load(const Program* program, std::string* error);
 
-        // Reset the script variables to zero and run the program's
-        // initializer, which sets the initial values of the variables.
-        // Call this once after loading the program. A mistake in the script's
-        // initializer (a script error, see TryCall) is a BUG here, use
-        // TryInitialize when the script can be wrong.
-        void Initialize();
-
         // Like Initialize but a script error is returned (false and the error
         // with the script's call stack) and not a BUG.
-        bool TryInitialize(std::string* error);
+        bool Initialize(std::string* error = nullptr);
 
         // Call a function in the loaded program. The number of arguments
         // must match the function. The result is the contents of the
@@ -82,17 +75,7 @@ namespace script
         // The strings that the script makes while it runs (also the result,
         // when it is a string) are valid until the next call. A string that
         // is needed longer must be copied.
-        bool TryCall(uint32_t function, const Slot* args, size_t num_args, Slot* result, std::string* error);
-
-        // Like TryCall but a script error is a BUG (the process aborts with the
-        // error). For the hosts and the tests that don't expect the script to fail.
-        Slot Call(uint32_t function, const Slot* args, size_t num_args);
-
-        Slot Call(uint32_t function, std::initializer_list<Slot> args)
-        { return Call(function, args.begin(), args.size()); }
-
-        Slot Call(uint32_t function)
-        { return Call(function, nullptr, 0); }
+        bool Call(uint32_t function, const Slot* args, size_t num_args, Slot* result, std::string* error);
 
         // Clear the script variables that hold a weak reference to an object that
         // is gone (nil is stored instead). The host calls this when the objects

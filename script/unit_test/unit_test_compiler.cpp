@@ -47,6 +47,7 @@
 #include "script/compiler.h"
 #include "script/native.h"
 #include "script/vm.h"
+#include "script/unit_test/vm_call.h"
 
 using namespace script;
 
@@ -133,7 +134,7 @@ struct Script {
     }
 
     Slot Call(const std::string& name, std::initializer_list<Slot> args = {})
-    { return vm.Call(Find(name), args); }
+    { return CallOrFail(vm, Find(name), args); }
 
     size_t CodeSize(const std::string& name) const
     { return program.functions[Find(name)].code.size(); }
@@ -1154,9 +1155,9 @@ void unit_test_compile_variables()
         std::string error;
         TEST_REQUIRE(other.Load(&s.program, &error));
         other.Initialize();
-        TEST_REQUIRE(other.Call(s.Find("bump")).i == 11);
+        TEST_REQUIRE(CallOrFail(other, s.Find("bump")).i == 11);
         TEST_REQUIRE(s.Call("bump").i == 14);
-        TEST_REQUIRE(other.Call(s.Find("get_scale")).f == 5.0f);
+        TEST_REQUIRE(CallOrFail(other, s.Find("get_scale")).f == 5.0f);
     }
     // Initialize resets the state
     s.vm.Initialize();
@@ -2177,7 +2178,7 @@ struct ObjScript {
     {
         uint32_t index = 0;
         TEST_REQUIRE(program.FindFunction(name, &index));
-        return vm.Call(index, args);
+        return CallOrFail(vm, index, args);
     }
 };
 
@@ -2201,7 +2202,7 @@ std::string ObjectError(const std::string& source)
 bool Fails(VM* vm, uint32_t function, std::initializer_list<Slot> args, std::string* error)
 {
     Slot result {};
-    return !vm->TryCall(function, args.begin(), args.size(), &result, error);
+    return !vm->Call(function, args.begin(), args.size(), &result, error);
 }
 
 void unit_test_compile_string_variables_use_the_allocator()
@@ -2256,7 +2257,7 @@ void unit_test_compile_string_variables_use_the_allocator()
         const Slot arg = I(10000000);
         Slot result {};
         std::string error;
-        const bool ok = s.vm.TryCall(store, &arg, 1, &result, &error);
+        const bool ok = s.vm.Call(store, &arg, 1, &result, &error);
         Allocator::SetLimit(Allocator::Tag::Persistent, 0);
         TEST_REQUIRE(!ok);
         TEST_REQUIRE(Contains(error, "the script used too much memory for the strings of its variables"));
@@ -2529,7 +2530,7 @@ void unit_test_compile_arrays()
         const Slot arg = u(4);
         Slot result {};
         std::string error;
-        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(!s.vm.Call(fn, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the index 4 is out of range, the array has 4 elements"));
         // and the VM is fine afterwards
         TEST_REQUIRE(s.Call("globals_get", {u(3)}).i == 44);
@@ -2558,7 +2559,7 @@ void unit_test_compile_arrays_use_the_arena()
     const Slot arg = MakeSlot(100000);
     Slot result {};
     std::string error;
-    TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+    TEST_REQUIRE(!s.vm.Call(fn, &arg, 1, &result, &error));
     TEST_REQUIRE(Contains(error, "the script used too much memory for the arrays"));
     // the next call has all the memory again
     TEST_REQUIRE(s.Call("many", {MakeSlot(100)}).f == 100.0f);
@@ -2883,7 +2884,7 @@ void unit_test_compile_vector_containers()
         const auto fn = s.Find(name);
         Slot result {};
         std::string error;
-        const bool ok = s.vm.TryCall(fn, nullptr, 0, &result, &error);
+        const bool ok = s.vm.Call(fn, nullptr, 0, &result, &error);
         if (ok || error.find(text) == std::string::npos)
             std::fprintf(stderr, "%s: expected '%s' got ok=%d '%s'\n", name, text, ok, error.c_str());
         TEST_REQUIRE(!ok);
@@ -2919,7 +2920,7 @@ void unit_test_compile_vector_containers()
         const Slot arg = u(3000);
         Slot result {};
         std::string error;
-        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(!s.vm.Call(fn, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the index 3000 is out of range, the vector has 3000 elements"));
     }
 }
@@ -2964,11 +2965,11 @@ void unit_test_compile_vectors_use_the_allocator()
         const Slot arg = MakeSlot(100000);
         Slot result {};
         std::string error;
-        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(!s.vm.Call(fn, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the script used too much memory for the vectors"));
         s.Call("nothing");
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
-        TEST_REQUIRE(!s.vm.TryCall(s.Find("fill_big"), &arg, 1, &result, &error));
+        TEST_REQUIRE(!s.vm.Call(s.Find("fill_big"), &arg, 1, &result, &error));
         Allocator::SetLimit(Tag::Persistent, 0);
         s.Call("fill_big", {MakeSlot(10)});
         // the buffers of the script variables are given back with the VM
@@ -3284,7 +3285,7 @@ void unit_test_compile_dicts()
         const auto fn = s.Find(name);
         Slot result {};
         std::string error;
-        const bool ok = s.vm.TryCall(fn, nullptr, 0, &result, &error);
+        const bool ok = s.vm.Call(fn, nullptr, 0, &result, &error);
         if (ok || error.find(text) == std::string::npos)
             std::fprintf(stderr, "%s: expected '%s' got ok=%d '%s'\n", name, text, ok, error.c_str());
         TEST_REQUIRE(!ok);
@@ -3314,7 +3315,7 @@ void unit_test_compile_dicts()
         const Slot arg = MakeSlot(-5);
         Slot result {};
         std::string error;
-        TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+        TEST_REQUIRE(!s.vm.Call(fn, &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the key -5 is not in the dict"));
     }
     (void)u;
@@ -3355,11 +3356,11 @@ void unit_test_compile_dicts_use_the_allocator()
         const Slot arg = MakeSlot(1000000);
         Slot result {};
         std::string error;
-        TEST_REQUIRE(!s.vm.TryCall(s.Find("fill"), &arg, 1, &result, &error));
+        TEST_REQUIRE(!s.vm.Call(s.Find("fill"), &arg, 1, &result, &error));
         TEST_REQUIRE(Contains(error, "the script used too much memory for the dicts"));
         s.Call("nothing");
         TEST_REQUIRE(Allocator::GetStats(Tag::Persistent).in_use == before);
-        TEST_REQUIRE(!s.vm.TryCall(s.Find("fill_big"), &arg, 1, &result, &error));
+        TEST_REQUIRE(!s.vm.Call(s.Find("fill_big"), &arg, 1, &result, &error));
         Allocator::SetLimit(Tag::Persistent, 0);
         s.Call("fill_big", {MakeSlot(10)});
     }
@@ -3692,7 +3693,7 @@ void unit_test_compile_container_strings()
             const Slot arg = MakeSlot(1000);
             Slot result {};
             std::string error;
-            TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+            TEST_REQUIRE(!s.vm.Call(fn, &arg, 1, &result, &error));
             TEST_REQUIRE(Contains(error, "the script used too much memory"));
         }
         Allocator::SetLimit(Tag::Persistent, 0);
@@ -3870,7 +3871,7 @@ void unit_test_compile_dict_string_keys()
             const auto fn = s.Find(name);
             Slot result {};
             std::string error;
-            const bool ok = s.vm.TryCall(fn, nullptr, 0, &result, &error);
+            const bool ok = s.vm.Call(fn, nullptr, 0, &result, &error);
             if (ok || error.find(text) == std::string::npos)
                 std::fprintf(stderr, "%s: expected '%s' got ok=%d '%s'\n", name, text, ok, error.c_str());
             TEST_REQUIRE(!ok);
@@ -3917,7 +3918,7 @@ void unit_test_compile_dict_string_keys()
             const Slot arg = MakeSlot(100000);
             Slot result {};
             std::string error;
-            TEST_REQUIRE(!s.vm.TryCall(fn, &arg, 1, &result, &error));
+            TEST_REQUIRE(!s.vm.Call(fn, &arg, 1, &result, &error));
             TEST_REQUIRE(Contains(error, "the script used too much memory"));
         }
         Allocator::SetLimit(Tag::Persistent, 0);
@@ -4098,7 +4099,7 @@ void unit_test_compile_enums()
     const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
         uint32_t index = 0;
         TEST_REQUIRE(program.FindFunction(name, &index));
-        return vm.Call(index, args);
+        return CallOrFail(vm, index, args);
     };
     TEST_REQUIRE(call("constants").i == 1);
     TEST_REQUIRE(call("not_equal").i == 1);
@@ -5467,18 +5468,18 @@ void unit_test_compile_object_types()
         TEST_REQUIRE(Contains(error, "\n  at inner (test.c4:4)"));
         TEST_REQUIRE(Contains(error, "\n  at outer (test.c4:8)"));
         // the script is stopped but it went on until the error and the state is as it was left
-        TEST_REQUIRE(t.vm.Call(find("get_calls")).i == 1);
+        TEST_REQUIRE(CallOrFail(t.vm, find("get_calls")).i == 1);
         // the VM happens to work after the error (not guaranteed, see the note above)
         TEST_REQUIRE(!Fails(&t.vm, find("outer"), {O(&g_foos[0])}, &error));
-        TEST_REQUIRE(t.vm.Call(find("get_calls")).i == 2);
-        TEST_REQUIRE(t.vm.Call(find("ok")).i == 7);
+        TEST_REQUIRE(CallOrFail(t.vm, find("get_calls")).i == 2);
+        TEST_REQUIRE(CallOrFail(t.vm, find("ok")).i == 7);
 
         // the objects of the failed call are destroyed like the objects of the others
         TEST_REQUIRE(Bar::live == 0);
         TEST_REQUIRE(Fails(&t.vm, find("make_and_fail"), {O(nullptr)}, &error));
         TEST_REQUIRE(Contains(error, "at make_and_fail (test.c4:14)"));
         TEST_REQUIRE(Bar::live == 1);
-        TEST_REQUIRE(t.vm.Call(find("ok")).i == 7);
+        TEST_REQUIRE(CallOrFail(t.vm, find("ok")).i == 7);
         TEST_REQUIRE(Bar::live == 0);
 
         // a native finds the script's arguments unacceptable
@@ -5505,8 +5506,8 @@ void unit_test_compile_object_types()
         TEST_REQUIRE(Fails(&t.vm, find("grow"), {}, &error));
         TEST_REQUIRE(Contains(error, "memory") || Contains(error, "too long"));
         // after all of those the VM is fine
-        TEST_REQUIRE(t.vm.Call(find("ok")).i == 7);
-        TEST_REQUIRE(t.vm.Call(find("divide"), {I(6), I(3)}).i == 2);
+        TEST_REQUIRE(CallOrFail(t.vm, find("ok")).i == 7);
+        TEST_REQUIRE(CallOrFail(t.vm, find("divide"), {I(6), I(3)}).i == 2);
     }
 
     // A VM that has halted on a script error is only destroyed: the objects that the
@@ -5547,7 +5548,7 @@ void unit_test_compile_object_types()
         VM vm(1024, 16);
         std::string error;
         TEST_REQUIRE(vm.Load(&program, &error));
-        TEST_REQUIRE(!vm.TryInitialize(&error));
+        TEST_REQUIRE(!vm.Initialize(&error));
         TEST_REQUIRE(Contains(error, "Boom: boom 3"));
         TEST_REQUIRE(Contains(error, "init.c4:2"));
     }
@@ -5677,7 +5678,7 @@ struct Cluster {
         return index;
     }
     Slot Call(const std::string& name, const std::string& function, std::initializer_list<Slot> args = {})
-    { return parts.at(name).vm->Call(Find(name, function), args); }
+    { return CallOrFail(*parts.at(name).vm, Find(name, function), args); }
 };
 
 void unit_test_compile_import_export()
@@ -6078,7 +6079,7 @@ struct MatScript {
         TEST_REQUIRE(program.FindFunction(name, &index));
         std::vector<Slot> out(results);
         std::string error;
-        if (!vm.TryCall(index, args.data(), args.size(), out.data(), &error))
+        if (!vm.Call(index, args.data(), args.size(), out.data(), &error))
         {
             std::fprintf(stderr, "unexpected error: %s\n", error.c_str());
             TEST_REQUIRE(!"call failed");
@@ -6091,7 +6092,7 @@ struct MatScript {
         TEST_REQUIRE(program.FindFunction(name, &index));
         Slot out[4];
         std::string error;
-        TEST_REQUIRE(!vm.TryCall(index, args.data(), args.size(), out, &error));
+        TEST_REQUIRE(!vm.Call(index, args.data(), args.size(), out, &error));
         return error;
     }
 };
@@ -6716,8 +6717,8 @@ void unit_test_math_library_functions_match_instructions()
             }
             // (two arguments of the same kind that are the same edge value is enough, but mix them up)
             std::vector<Slot> a(std::max<size_t>(ret_slots, 1)), b(std::max<size_t>(ret_slots, 1));
-            TEST_REQUIRE(vm.TryCall(0, args.data(), args.size(), a.data(), &error));
-            TEST_REQUIRE(vm.TryCall(1, args.data(), args.size(), b.data(), &error));
+            TEST_REQUIRE(vm.Call(0, args.data(), args.size(), a.data(), &error));
+            TEST_REQUIRE(vm.Call(1, args.data(), args.size(), b.data(), &error));
             if (!same(desc.ret, a.data(), b.data()))
             {
                 std::fprintf(stderr, "%s round %d: the instruction and the function differ\n", desc.name.c_str(), round);
@@ -6816,7 +6817,7 @@ struct PhysScript {
     {
         uint32_t index = 0;
         TEST_REQUIRE(program.FindFunction(name, &index));
-        return vm.Call(index, args);
+        return CallOrFail(vm, index, args);
     }
     std::string CallError(const std::string& name, std::initializer_list<Slot> args = {})
     {
@@ -6824,7 +6825,7 @@ struct PhysScript {
         TEST_REQUIRE(program.FindFunction(name, &index));
         Slot result {};
         std::string error;
-        TEST_REQUIRE(!vm.TryCall(index, args.begin(), args.size(), &result, &error));
+        TEST_REQUIRE(!vm.Call(index, args.begin(), args.size(), &result, &error));
         return error;
     }
 };
@@ -6915,7 +6916,7 @@ void unit_test_host_libraries()
         Slot out[3];
         std::string error;
         // (the arguments are in 2 registers, the result is 3)
-        TEST_REQUIRE(s.vm.TryCall(index, args, 2, out, &error));
+        TEST_REQUIRE(s.vm.Call(index, args, 2, out, &error));
         for (int c=0; c<3; ++c)
             for (int r=0; r<3; ++r)
                 TEST_REQUIRE(Close(out[c].v[r], m[c][r]));
@@ -8455,8 +8456,8 @@ void unit_test_compile_fuzz()
             }
 
             const Slot args[] = {I(env.a), I(env.b), I(env.c), F(env.x), F(env.y), B(env.p)};
-            const auto got_t = vm.Call(2, args, 6).i;
-            const auto got_u = vm.Call(3, args, 6).f;
+            const auto got_t = CallOrFail(vm, 2, args, 6).i;
+            const auto got_u = CallOrFail(vm, 3, args, 6).f;
             if (got_t != e.t || !SameFloat(got_u, e.u))
             {
                 if (failures < 3)
@@ -8585,7 +8586,7 @@ struct ThingScript {
     {
         uint32_t index = 0;
         TEST_REQUIRE(program.FindFunction(name, &index));
-        return vm.Call(index, args);
+        return CallOrFail(vm, index, args);
     }
     std::string last_error;
 };

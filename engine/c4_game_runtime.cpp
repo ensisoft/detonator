@@ -210,7 +210,7 @@ struct C4Runtime::EntityScript {
         if (function < 0)
             return;
         std::string error;
-        if (vm->TryCall(static_cast<uint32_t>(function), args.begin(), args.size(), nullptr, &error))
+        if (vm->Call(static_cast<uint32_t>(function), args.begin(), args.size(), nullptr, &error))
             return;
         ERROR("C4 script error. [class='%1', function='%2']", class_name, program.functions[function].name);
         ERROR("%1", error);
@@ -517,7 +517,7 @@ C4Runtime::EntityScript* C4Runtime::GetScript(const game::EntityClass& klass)
         // imports exists. (The scripts that import each other initialize in the
         // order that they were loaded, an initializer cannot call an import.)
         std::string init_error;
-        if (!script->vm->TryInitialize(&init_error))
+        if (!script->vm->Initialize(&init_error))
         {
             // the initial values of the variables are computed by the script
             ERROR("C4 script error. [class='%1']", klass.GetName());

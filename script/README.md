@@ -53,7 +53,7 @@ Overview of the basic steps for running a script:
 1. Create a *Registry* and bind the host's classes and libraries to it (`script::BindMathLibrary` for the math).
 2. Call *script::Compile* with the source and the registry. The result is a *Program* or an error.
 3. Create a *VM*, *Load* the program and *Initialize* it, which runs the initial values of the script variables.
-4. Call a function of the script with *VM::TryCall* (or *VM::Call* when an error is a bug of the host).
+4. Call a function of the script with *VM::Call*, which reports a script error.
 5. A script error is returned as text with the script's call stack. The script is halted and the host reports it.
 
 Features ✨
