@@ -2400,6 +2400,8 @@ private:
     // --- scopes and locals ---
     void CheckLocalName(SourceLoc loc, const std::string& name)
     {
+        if (name == "_")
+            Fail(loc, "'_' is not a name, it skips a value in the declaration of the values of a call");
         if (mRegistry->IsLibrary(name))
             Fail(loc, "'" + name + "' is the name of a library and cannot be used as a name");
         if (mRegistry->FindEnum(name))
@@ -2505,6 +2507,7 @@ private:
         switch (stmt.kind)
         {
             case ast::StmtKind::VarDecl:    return CompileVarDecl(stmt);
+            case ast::StmtKind::MultiDecl:  return CompileMultiDecl(stmt);
             case ast::StmtKind::Assign:     return CompileAssign(stmt);
             case ast::StmtKind::Expression: return CompileExpressionStatement(stmt);
             case ast::StmtKind::If:         return CompileIf(stmt);
@@ -2552,6 +2555,76 @@ private:
             EmitDefaultValue(type, reg);
         }
         AddLocal(stmt.loc, stmt.name, type, reg, false);
+    }
+
+    // type name, type name, _ = call: the call is a native that gives several values (it returns a
+    // std::tuple). They are in the registers from the first free one, the variables are those registers.
+    void CompileMultiDecl(const ast::Stmt& stmt)
+    {
+        const auto reg = mNextReg;
+        mTupleCall = stmt.value.get();
+        mTupleBase = reg;
+        mTupleDesc = nullptr;
+        Eval(*stmt.value, reg, true);
+        const auto* desc = mTupleDesc;
+        mTupleCall = nullptr;
+        mTupleDesc = nullptr;
+        if (!desc)
+            Fail(stmt.value->loc, "this call does not give several values, only a function of the host can");
+        const auto& results = desc->results;
+        if (results.size() != stmt.items.size())
+            Fail(stmt.loc, "'" + desc->name + "' gives " + std::to_string(results.size()) + " values (" + ResultList(*desc) +
+                 ") but " + std::to_string(stmt.items.size()) + (stmt.items.size() == 1 ? " variable is" : " variables are") + " given");
+        unsigned offset = 0;
+        unsigned top = 0;
+        for (size_t i=0; i<results.size(); ++i)
+        {
+            const TypeRef got {results[i], desc->result_classes[i]};
+            const auto& item = stmt.items[i];
+            const auto where = static_cast<uint16_t>(reg + offset);
+            offset += Slots(got);
+            top = offset;
+            if (item.skipped)
+                continue;
+            const auto type = ResolveType(item.type);
+            if (type.type == Type::Void)
+                Fail(item.type.loc, "a variable needs a type");
+            CheckValueType(item.type.loc, type);
+            ExpectType(item.loc, got, type, "value " + std::to_string(i+1) + " of '" + desc->name + "' ('" + item.name + "')");
+            AddLocal(item.loc, item.name, type, where, false);
+        }
+        // (the registers of the values that are skipped belong to the declaration too)
+        mLocalsTop = static_cast<uint16_t>(std::max<unsigned>(mLocalsTop, reg + top));
+        mNextReg   = mLocalsTop;
+        NoteReg(mNextReg);
+    }
+
+    // "bool, float": the types of the values of a native that gives several
+    std::string ResultList(const NativeDesc& desc) const
+    {
+        std::string text;
+        for (size_t i=0; i<desc.results.size(); ++i)
+            text += (i ? ", " : "") + Describe(TypeRef {desc.results[i], desc.result_classes[i]});
+        return text;
+    }
+
+    // The call of a native that gives several values. It is only allowed as the value of a declaration of
+    // the variables that take them (see CompileMultiDecl), the values are written where the variables are.
+    Value FinishTupleCall(const ast::Expr& call, uint32_t native, uint16_t window)
+    {
+        const auto& desc = mRegistry->Get(native);
+        if (mTupleCall != &call)
+            Fail(CallLoc(call), "'" + desc.name + "' gives several values (" + ResultList(desc) + "), take them apart in a "
+                 "declaration of variables: " + Describe(TypeRef {desc.results[0], desc.result_classes[0]}) + " a, ... = ...");
+        mLoc = call.loc;
+        unsigned slots = 0;
+        for (const auto type : desc.results)
+            slots += SlotCount(type);
+        NoteReg(mTupleBase + slots);
+        mAsm.Emit(Op::CALL_NATIVE, mTupleBase, native, window);
+        mTupleDesc = &desc;
+        mNextReg = window;
+        return InReg(TypeRef {Type::Void, nullptr}, mTupleBase);
     }
 
     void CompileAssign(const ast::Stmt& stmt)
@@ -5143,6 +5216,8 @@ private:
         mLoc = call.loc;
         NoteReg(base + std::max<unsigned>(offset, 1));
 
+        if (!desc.results.empty())
+            return FinishTupleCall(call, native, base);
         const TypeRef ret {desc.ret, desc.ret_class};
         if (ret.type == Type::Void)
         {
@@ -5344,6 +5419,8 @@ private:
         }
         NoteReg(window + offset);
         mLoc = call.loc;
+        if (!desc.results.empty())
+            return FinishTupleCall(call, picked_index, static_cast<uint16_t>(window));
         const TypeRef ret {desc.ret, desc.ret_class};
         mNextReg = base;
         if (ret.type == Type::Void)
@@ -5522,6 +5599,11 @@ private:
     uint16_t mNextReg   = 0;
     uint16_t mLocalsTop = 0;
     unsigned mMaxReg    = 1;
+    // The call that may give several values (the value of the declaration that is being compiled), the register of
+    // the first value and the native that did (see CompileMultiDecl).
+    const ast::Expr* mTupleCall = nullptr;
+    uint16_t mTupleBase = 0;
+    const NativeDesc* mTupleDesc = nullptr;
 };
 
 } // namespace

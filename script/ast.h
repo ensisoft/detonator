@@ -150,6 +150,9 @@ namespace script::ast
         // for type name in value do blocks[0] end. The loop goes through the
         // elements of an object that has Count() and Get(index).
         ForIn,
+        // type name, type name, _ = value: the call of a native that gives several values (a std::tuple), each one
+        // goes to a new variable. The items are in the order of the values, "_" skips a value.
+        MultiDecl,
         // return [value]
         Return,
         Break,
@@ -161,6 +164,14 @@ namespace script::ast
 
     struct Block {
         std::vector<StmtPtr> statements;
+    };
+
+    // A variable of a declaration that takes apart the values of a call, or a value that is skipped.
+    struct MultiItem {
+        SourceLoc loc;
+        TypeSpec type;
+        std::string name;
+        bool skipped = false;
     };
 
     struct Stmt {
@@ -179,6 +190,8 @@ namespace script::ast
         std::vector<ExprPtr> conditions;
         std::vector<Block> blocks;
         bool has_else = false;
+        // StmtKind::MultiDecl
+        std::vector<MultiItem> items;
     };
 
     struct Param {

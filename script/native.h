@@ -240,10 +240,16 @@ namespace script
         template<typename T> struct IsUniquePointer : std::false_type {};
         template<typename T, typename D> struct IsUniquePointer<std::unique_ptr<T, D>> : std::true_type {};
 
+        // std::tuple: the result of a native that gives several values. The script takes them apart
+        // with a declaration (bool ok, float mass = f()), a tuple is not a value of the language.
+        template<typename T> struct IsTuple : std::false_type {};
+        template<typename... T> struct IsTuple<std::tuple<T...>> : std::true_type {};
+
         // An object of a class that has been bound: a class, not a value type of the language
         // and not a pointer wrapper.
         template<typename T>
-        constexpr bool IsObjectClass = std::is_class_v<Plain<T>> && !IsValueType<Plain<T>>::value && !IsPointerType<T>;
+        constexpr bool IsObjectClass = std::is_class_v<Plain<T>> && !IsValueType<Plain<T>>::value && !IsPointerType<T> &&
+                                       !IsTuple<Plain<T>>::value;
 
         // A function that returns an object of a class by value (not a pointer or a
         // reference, and not one of the value types of the language).
@@ -274,7 +280,9 @@ namespace script
         const void* ReturnClassOf()
         {
             using U = Plain<T>;
-            if constexpr (IsPointerType<U>)
+            if constexpr (IsTuple<U>::value)
+                return nullptr;
+            else if constexpr (IsPointerType<U>)
                 return RefClassTag<typename PointerKind<U>::Class>();
             else if constexpr (std::is_class_v<U> && !IsValueType<U>::value)
                 return ClassTag<U>();
@@ -282,6 +290,51 @@ namespace script
                 return ClassTag<U>();
             else
                 return nullptr;
+        }
+
+        // The type of the result in the descriptor: a tuple is not one value, its values are the results.
+        template<typename R>
+        constexpr Type ReturnTypeOf()
+        {
+            if constexpr (IsTuple<Plain<R>>::value)
+                return Type::Void;
+            else
+                return TypeOf<R>();
+        }
+
+        // The value of a tuple: a value of the language or a class by value (a pointer says how long the object
+        // lives and that is a question of its own for every value, so the tuples don't have them).
+        template<typename E>
+        constexpr bool IsTupleElement = !std::is_reference_v<E> && !std::is_const_v<E> &&
+                                        (IsValueType<E>::value || IsObjectByValue<E>);
+
+        template<typename... E>
+        std::vector<Type> TupleTypes(std::tuple<E...>*)
+        {
+            static_assert((IsTupleElement<E> && ...), "the values of a tuple that a native returns are values of the language "
+                                                      "or classes by value (no references, no pointers)");
+            return {TypeOf<E>()...};
+        }
+        template<typename... E>
+        std::vector<const void*> TupleClasses(std::tuple<E...>*)
+        { return {ReturnClassOf<E>()...}; }
+
+        // The types and the classes of the values that the result has, empty when it is not a tuple.
+        template<typename R>
+        std::vector<Type> ResultTypes()
+        {
+            if constexpr (IsTuple<Plain<R>>::value)
+                return TupleTypes(static_cast<Plain<R>*>(nullptr));
+            else
+                return {};
+        }
+        template<typename R>
+        std::vector<const void*> ResultClasses()
+        {
+            if constexpr (IsTuple<Plain<R>>::value)
+                return TupleClasses(static_cast<Plain<R>*>(nullptr));
+            else
+                return {};
         }
 
         // Value <-> slot conversions.
@@ -482,10 +535,30 @@ namespace script
         }
 
         template<typename R>
+        inline void StoreReturn(Slot& slot, R&& value, Arena* arena);
+
+        // The values of a tuple are in the registers one after another (a matrix takes more than one).
+        template<typename... E, size_t... I>
+        inline void StoreTupleValues(Slot* slots, std::tuple<E...>&& value, Arena* arena, std::index_sequence<I...>)
+        {
+            constexpr std::array<size_t, sizeof...(E) + 1> offsets = []() {
+                std::array<size_t, sizeof...(E) + 1> o {};
+                size_t index = 0;
+                size_t sum   = 0;
+                ((o[index++] = sum, sum += SlotCount(TypeOf<E>())), ...);
+                o[sizeof...(E)] = sum;
+                return o;
+            }();
+            (StoreReturn<E>(slots[offsets[I]], std::move(std::get<I>(value)), arena), ...);
+        }
+
+        template<typename R>
         inline void StoreReturn(Slot& slot, R&& value, Arena* arena)
         {
             using U = Plain<R>;
-            if constexpr (std::is_same_v<U, std::string> || std::is_same_v<U, std::string_view>)
+            if constexpr (IsTuple<U>::value)
+                StoreTupleValues(&slot, std::move(value), arena, std::make_index_sequence<std::tuple_size_v<U>>{});
+            else if constexpr (std::is_same_v<U, std::string> || std::is_same_v<U, std::string_view>)
                 StoreString(slot, std::string_view(value), arena);
             else if constexpr (IsValueType<U>::value)
                 StoreValue(slot, value);
@@ -695,7 +768,9 @@ namespace script
                 CallScript(Script{}, args, ret, arena, user);
             }
             static const void* Class() { return nullptr; }
-            static Type Return() { return TypeOf<R>(); }
+            static Type Return() { return ReturnTypeOf<R>(); }
+            static std::vector<Type> Results() { return ResultTypes<R>(); }
+            static std::vector<const void*> ResultClasses() { return detail::ResultClasses<R>(); }
             static bool ReturnsObjectByValue() { return IsObjectByValue<R>; }
             static bool ReturnsBorrowed() { return IsBorrowedPointer<Plain<R>>::value; }
             static bool ReturnsScoped() { return IsScopedPointer<Plain<R>>::value; }
@@ -729,7 +804,9 @@ namespace script
                 CallScript(Script{}, args, ret, arena, user);
             }
             static const void* Class() { return ClassTag<C>(); }
-            static Type Return() { return TypeOf<R>(); }
+            static Type Return() { return ReturnTypeOf<R>(); }
+            static std::vector<Type> Results() { return ResultTypes<R>(); }
+            static std::vector<const void*> ResultClasses() { return detail::ResultClasses<R>(); }
             static bool ReturnsObjectByValue() { return IsObjectByValue<R>; }
             static bool ReturnsBorrowed() { return IsBorrowedPointer<Plain<R>>::value; }
             static bool ReturnsScoped() { return IsScopedPointer<Plain<R>>::value; }
@@ -777,7 +854,9 @@ namespace script
                 CallScript(Script{}, args, ret, arena, user);
             }
             static const void* Class() { return ClassTag<C>(); }
-            static Type Return() { return TypeOf<R>(); }
+            static Type Return() { return ReturnTypeOf<R>(); }
+            static std::vector<Type> Results() { return ResultTypes<R>(); }
+            static std::vector<const void*> ResultClasses() { return detail::ResultClasses<R>(); }
             static bool ReturnsObjectByValue() { return IsObjectByValue<R>; }
             static bool ReturnsBorrowed() { return IsBorrowedPointer<Plain<R>>::value; }
             static bool ReturnsScoped() { return IsScopedPointer<Plain<R>>::value; }
@@ -881,6 +960,11 @@ namespace script
         // The operator that the function implements, or None. The overloads of an operator have
         // different parameter types, and the parameters don't have to start with the same class.
         Operator op = Operator::None;
+        // A native that gives several values (it returns a std::tuple) has their types here and its result
+        // type is void. The values are in the registers from the result register on, one after another. The
+        // script takes them apart with a declaration: bool ok, float mass = f()
+        std::vector<Type> results;
+        std::vector<const void*> result_classes;
     };
 
     // A number of a library, for example math.pi.
@@ -1266,6 +1350,8 @@ namespace script
             desc.self_class = Fun::Class();
             desc.ret_class  = Fun::ReturnClass();
             desc.param_classes = Fun::ParamClasses();
+            desc.results    = Fun::Results();
+            desc.result_classes = Fun::ResultClasses();
             CheckReturn<Fun>(desc);
             CheckConstness<Fun>(desc);
             return Add(std::move(desc));

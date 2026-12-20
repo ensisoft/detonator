@@ -9457,6 +9457,11 @@ struct Pt {
     Pt(float x, float y) : x(x), y(y) {}
     float GetX() const { return x; }
     float GetY() const { return y; }
+    // the natives that give several values
+    std::tuple<bool, float> Measure(float limit) const { return {x < limit, x * 10.0f}; }
+    std::tuple<Pt, Pt> Halves() const { return {Pt(x / 2.0f, y / 2.0f), Pt(x / 4.0f, y / 4.0f)}; }
+    std::tuple<int, glm::mat2, std::string, glm::vec3> Mixed(int a) const
+    { return {a + 1, glm::mat2(2.0f), "mix", glm::vec3(1.0f, 2.0f, 3.0f)}; }
 };
 struct Other {
     float v = 0.0f;
@@ -9477,6 +9482,9 @@ void BindOps(Registry& registry, bool all = true)
     registry.BindConstructor<Pt, float, float>();
     registry.BindMethod<&Pt::GetX>("Pt.GetX");
     registry.BindMethod<&Pt::GetY>("Pt.GetY");
+    registry.BindMethod<&Pt::Measure>("Pt.Measure");
+    registry.BindMethod<&Pt::Halves>("Pt.Halves");
+    registry.BindMethod<&Pt::Mixed>("Pt.Mixed");
     registry.BindClass<Other>("Other", Usage::Value);
     registry.BindMethod<&Other::GetV>("Other.GetV");
     if (!all)
@@ -9619,6 +9627,102 @@ void unit_test_compile_operators()
     TEST_REQUIRE(Contains(OpsError("function f(Pt a) : Pt return -a end", false), "the operator 'unary -' cannot be used with Pt"));
 }
 
+void unit_test_compile_tuples()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using namespace ops;
+    Registry registry;
+    BindOps(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (!Compile(R"(
+        function measure(float limit) : float
+            Pt p = Pt(3.0, 4.0)
+            bool below, float scaled = p:Measure(limit)
+            if below then return scaled end
+            return -scaled
+        end
+        function skip_second() : bool
+            Pt p = Pt(3.0, 4.0)
+            bool below, _ = p:Measure(5.0)
+            return below
+        end
+        function skip_first() : float
+            Pt p = Pt(3.0, 4.0)
+            _, float scaled = p:Measure(5.0)
+            return scaled
+        end
+        function objects() : float
+            Pt p = Pt(8.0, 4.0)
+            Pt a, Pt b = p:Halves()
+            return a:GetX() * 10.0 + b:GetY()
+        end
+        function only_one() : float
+            _, Pt b = Pt(8.0, 4.0):Halves()
+            return b:GetX()
+        end
+        function mixed() : float
+            int n, mat2 m, string s, vec3 v = Pt(1.0, 1.0):Mixed(41)
+            float r = float(n)
+            if s == 'mix' then r += 0.5 end
+            vec2 scaled = m * vec2(1.0, 1.0)
+            return r + scaled.x + v.z
+        end
+        function after() : int
+            int before = 5
+            bool ok, float scaled = Pt(1.0, 1.0):Measure(2.0)
+            int later = 7
+            if ok then return before + later end
+            return 0
+        end
+        function twice() : float
+            bool a, float x = Pt(1.0, 1.0):Measure(0.0)
+            bool b, float y = Pt(2.0, 1.0):Measure(5.0)
+            if b and not a then return x + y end
+            return 0.0
+        end
+    )", options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return CallOrFail(vm, index, args);
+    };
+    TEST_REQUIRE(call("measure", {MakeSlot(5.0f)}).f == 30.0f);
+    TEST_REQUIRE(call("measure", {MakeSlot(1.0f)}).f == -30.0f);
+    TEST_REQUIRE(call("skip_second").i == 1);
+    TEST_REQUIRE(call("skip_first").f == 30.0f);
+    TEST_REQUIRE(call("objects").f == 40.0f + 1.0f);
+    TEST_REQUIRE(call("only_one").f == 2.0f);
+    TEST_REQUIRE(call("mixed").f == 42.5f + 2.0f + 3.0f);
+    TEST_REQUIRE(call("after").i == 12);
+    TEST_REQUIRE(call("twice").f == 10.0f + 20.0f);
+
+    // errors
+    const auto Err = [](const std::string& body) { return OpsError("function f() " + body + " end"); };
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) bool a, float b, float c = p:Measure(1.0)"), "gives 2 values (bool, float) but 3 variables are given"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) bool a = p:Measure(1.0)"), "gives several values (bool, float), take them apart"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) bool a, int b = p:Measure(1.0)"), "must be int but it is float"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) float a, float b = p:Measure(1.0)"), "must be float but it is bool"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) p:Measure(1.0)"), "gives several values"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) float x = 1.0 + p:Measure(1.0)"), "gives several values"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) bool a, float b = p:GetX()"), "does not give several values"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) bool a, float a = p:Measure(1.0)"), "'a' is already declared"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) bool a, float b = p:Measure(1.0) return b"), "return"));
+    TEST_REQUIRE(Contains(Err("int _ = 1"), "'_' is not a name"));
+    TEST_REQUIRE(Contains(Err("Pt p = Pt(1.0, 1.0) bool a, float b = 1.0"), "values of a call"));
+}
+
 EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
@@ -9670,6 +9774,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_method_overloads();
     unit_test_compile_reference_kinds();
     unit_test_compile_operators();
+    unit_test_compile_tuples();
     unit_test_compile_utf8_strings();
     unit_test_math_round_lerp_min_max();
     unit_test_math_round_lerp_errors();

@@ -100,6 +100,8 @@ uint32_t Registry::Add(NativeDesc desc)
     if (desc.op != Operator::None)
     {
         // an operator: one or two parameters, one of them is a value class, and it has a result
+        if (!desc.results.empty())
+            BUG("an operator gives one value, a tuple is for the methods");
         const auto count = desc.op == Operator::Negate ? 1u : 2u;
         if (desc.params.size() != count || desc.ret == Type::Void)
         {
@@ -152,6 +154,8 @@ uint32_t Registry::Add(NativeDesc desc)
 uint32_t Registry::AddLibraryFunction(NativeDesc desc)
 {
     ASSERT(!desc.library.empty() && !desc.function.empty());
+    // (the values of a tuple are for the methods, the script takes them apart in a declaration)
+    ASSERT(desc.results.empty());
     // the function of a library is not a method of an object
     ASSERT(!desc.self_class);
     // a library has a name that is not the name of anything else

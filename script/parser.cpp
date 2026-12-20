@@ -308,8 +308,56 @@ private:
         stmt->loc  = Cur().loc;
         stmt->type = ParseTypeSpec();
         stmt->name = Expect(Tok::Identifier, "(the name of the variable)").text;
+        // type name, type name = call: the values of a call that gives several
+        if (Check(Tok::Comma))
+            return ParseMultiDecl(std::move(stmt));
         if (Match(Tok::Assign))
             stmt->value = ParseExpr();
+        return stmt;
+    }
+
+    // The declaration of the variables that take the values of a call apart. The first item is
+    // already read when the statement is given (a declaration), or it is the "_" that is the first token.
+    StmtPtr ParseMultiDecl(StmtPtr first)
+    {
+        auto stmt = std::make_unique<Stmt>();
+        stmt->kind = StmtKind::MultiDecl;
+        stmt->loc  = first ? first->loc : Cur().loc;
+        if (first)
+        {
+            MultiItem item;
+            item.loc  = first->loc;
+            item.type = first->type;
+            item.name = first->name;
+            stmt->items.push_back(std::move(item));
+        }
+        else
+        {
+            MultiItem item;
+            item.loc     = Advance().loc;
+            item.skipped = true;
+            stmt->items.push_back(std::move(item));
+        }
+        while (Match(Tok::Comma))
+        {
+            MultiItem item;
+            item.loc = Cur().loc;
+            if (Check(Tok::Identifier) && Cur().text == "_")
+            {
+                Advance();
+                item.skipped = true;
+            }
+            else
+            {
+                item.type = ParseTypeSpec();
+                item.name = Expect(Tok::Identifier, "(the name of the variable)").text;
+            }
+            stmt->items.push_back(std::move(item));
+        }
+        Expect(Tok::Assign, "after the variables, they get the values of a call");
+        stmt->value = ParseExpr();
+        if (stmt->value->kind != ExprKind::Call && stmt->value->kind != ExprKind::MethodCall)
+            Fail(stmt->value->loc, "the variables get the values of a call of a function that gives several values");
         return stmt;
     }
 
@@ -423,6 +471,9 @@ private:
             default:
                 break;
         }
+        // _, type name = call: the first value is skipped
+        if (Check(Tok::Identifier) && Cur().text == "_" && Peek(1).kind == Tok::Comma)
+            return ParseMultiDecl(nullptr);
         if (IsDeclarationStart())
             return ParseVarDecl();
         return ParseAssignOrCall();

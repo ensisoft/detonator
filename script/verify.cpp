@@ -288,7 +288,14 @@ private:
             size_t slots = 0;
             for (const auto param : native.params)
                 slots += SlotCount(param);
-            if (instr.a + SlotCount(native.ret) > fn.num_regs)
+            size_t result_slots = SlotCount(native.ret);
+            if (!native.results.empty())
+            {
+                result_slots = 0;
+                for (const auto type : native.results)
+                    result_slots += SlotCount(type);
+            }
+            if (instr.a + result_slots > fn.num_regs)
                 return Fail("native call result r%u.. is out of range", instr.a);
             if (instr.c + slots > fn.num_regs)
                 return Fail("native call arguments starting at r%u are out of range", instr.c);

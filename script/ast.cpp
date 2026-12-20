@@ -144,6 +144,13 @@ public:
                 Line("(var " + TypeText(stmt.type) + " " + stmt.name +
                      (stmt.value ? " " + DumpExpr(*stmt.value) : std::string()) + ")");
                 break;
+            case StmtKind::MultiDecl: {
+                std::string text = "(vars";
+                for (const auto& item : stmt.items)
+                    text += item.skipped ? std::string(" _") : " " + TypeText(item.type) + " " + item.name;
+                Line(text + " " + DumpExpr(*stmt.value) + ")");
+                break;
+            }
             case StmtKind::Assign:
                 Line("(= " + DumpExpr(*stmt.target) + " " + DumpExpr(*stmt.value) + ")");
                 break;
