@@ -23,7 +23,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdio>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -840,6 +839,16 @@ namespace script
     } // detail
 
     // Describes a native function that scripts can call.
+    // The operators that the host can bind for its value classes (Registry::BindOperator). A script then
+    // writes a + b or -a with the objects. The comparisons are not here on purpose: the objects have no ==.
+    enum class Operator {
+        None,
+        Add, Sub, Mul, Div, Mod,
+        // the unary minus: -a
+        Negate
+    };
+    const char* OperatorName(Operator op);
+
     struct NativeDesc {
         // The name used in scripts, for example "Entity.GetName".
         std::string name;
@@ -869,6 +878,9 @@ namespace script
         // two arguments that are in registers and it has the result in a register:
         // Emit(op, result, first argument, second argument).
         Op intrinsic = Op::NOP;
+        // The operator that the function implements, or None. The overloads of an operator have
+        // different parameter types, and the parameters don't have to start with the same class.
+        Operator op = Operator::None;
     };
 
     // A number of a library, for example math.pi.
@@ -971,6 +983,23 @@ namespace script
         {
             return BindNative<Fn, U*>(std::move(name), const_cast<void*>(static_cast<const void*>(user)));
         }
+
+        // Bind a function as an operator of the value classes: a + b, a - b, a * b, a / b, a % b (two parameters)
+        // and -a (one). The function is a free function or a member function, the types are the C++ types like
+        // in BindMethod. At least one parameter must be a class that has Usage::Value, the result can not be void.
+        // An operator can have many overloads: the types of the operands select the one, like the overloads of a
+        // method (a number that has no type yet takes the type that the overload wants).
+        //
+        // FSize operator*(const FSize& size, float scale);
+        // registry.BindOperator<static_cast<FSize(*)(const FSize&, float)>(&operator*)>(Operator::Mul);
+        template<auto Fn>
+        uint32_t BindOperator(Operator op)
+        {
+            return BindOperatorNative<Fn>(op);
+        }
+
+        // The overloads of an operator: the indices of the natives.
+        std::vector<uint32_t> FindOperators(Operator op) const;
 
         // Bind a function to a library: a group of functions that scripts call with the name
         // of the library, math.max(a, b). The host can have any number of libraries and
@@ -1207,6 +1236,23 @@ namespace script
         void* const* GetUserTable() const
         { return mUserTable.data(); }
     private:
+        template<auto Fn>
+        uint32_t BindOperatorNative(Operator op)
+        {
+            using Fun = detail::Thunk<Fn, detail::NoCookie>;
+            NativeDesc desc;
+            desc.name       = std::string("operator ") + OperatorName(op);
+            desc.fn         = &Fun::Call;
+            desc.ret        = Fun::Return();
+            desc.params     = Fun::Params();
+            desc.ret_class  = Fun::ReturnClass();
+            desc.param_classes = Fun::ParamClasses();
+            desc.op         = op;
+            CheckReturn<Fun>(desc);
+            CheckConstness<Fun>(desc);
+            return Add(std::move(desc));
+        }
+
         template<auto Fn, typename Cookie>
         uint32_t BindNative(std::string name, void* user)
         {
@@ -1269,10 +1315,7 @@ namespace script
                 const bool scoped = cls && Has(cls->usage, Usage::Scoped);
                 if (scoped != Fun::ReturnsScoped())
                 {
-                    std::fprintf(stderr, "the native '%s' returns '%s' as %s but the class is %s\n", desc.name.c_str(),
-                                 cls ? cls->name.c_str() : "?", Fun::ReturnsScoped() ? "scoped_ptr" : "a pointer that is kept",
-                                 scoped ? "scoped (Usage::Scoped), return scoped_ptr" : "not scoped, use a pointer that says how long the object lives");
-                    BUG("the pointer type doesn't match the scope of the class");
+                    BUG("the pointer type doesn't match the scope of the class: scoped_ptr is for scoped classes only and they are only returned as scoped_ptr");
                 }
             }
         }
@@ -1291,9 +1334,7 @@ namespace script
                 const auto* cls = GetClass(BaseClass(desc.param_classes[i]));
                 if (cls && cls->immutable)
                 {
-                    std::fprintf(stderr, "the native '%s' can change '%s' (parameter %zu is not const) but the class is bound as const\n",
-                                 desc.name.c_str(), cls->name.c_str(), i + 1);
-                    BUG("a native changes an immutable class");
+                    BUG("a native changes an immutable class (a parameter is not const), the class is bound as const");
                 }
             }
             if (desc.ret == Type::Object && Fun::ReturnConst())
@@ -1301,9 +1342,7 @@ namespace script
                 const auto* cls = GetClass(BaseClass(desc.ret_class));
                 if (cls && Has(cls->usage, Usage::Ref) && !cls->immutable)
                 {
-                    std::fprintf(stderr, "the native '%s' returns a const '%s' but the class is not bound as const, "
-                                 "use BindClass<const %s>\n", desc.name.c_str(), cls->name.c_str(), cls->name.c_str());
-                    BUG("a const object is given to a class that is not const");
+                    BUG("a const object is returned for a class that is not bound as const, use BindClass<const T>");
                 }
             }
         }

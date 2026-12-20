@@ -9447,6 +9447,178 @@ void unit_test_compile_reference_kinds()
     TEST_REQUIRE(detail::ReturnClassOf<Widget>() == ClassTag<Widget>());
 }
 
+namespace ops {
+
+// A value class with operators: a point.
+struct Pt {
+    float x = 0.0f;
+    float y = 0.0f;
+    Pt() = default;
+    Pt(float x, float y) : x(x), y(y) {}
+    float GetX() const { return x; }
+    float GetY() const { return y; }
+};
+struct Other {
+    float v = 0.0f;
+    float GetV() const { return v; }
+};
+Pt Add(const Pt& a, const Pt& b) { return Pt(a.x + b.x, a.y + b.y); }
+Pt Sub(const Pt& a, const Pt& b) { return Pt(a.x - b.x, a.y - b.y); }
+Pt ScaleRight(const Pt& a, float s) { return Pt(a.x * s, a.y * s); }
+Pt ScaleLeft(float s, const Pt& a) { return Pt(a.x * s, a.y * s); }
+Pt ScaleInt(const Pt& a, int s) { return Pt(a.x * float(s) * 10.0f, a.y * float(s) * 10.0f); }
+float Dot(const Pt& a, const Pt& b) { return a.x * b.x + a.y * b.y; }
+Pt Neg(const Pt& a) { return Pt(-a.x, -a.y); }
+Pt Divide(const Pt& a, float s) { return Pt(a.x / s, a.y / s); }
+
+void BindOps(Registry& registry, bool all = true)
+{
+    registry.BindClass<Pt>("Pt", Usage::Value);
+    registry.BindConstructor<Pt, float, float>();
+    registry.BindMethod<&Pt::GetX>("Pt.GetX");
+    registry.BindMethod<&Pt::GetY>("Pt.GetY");
+    registry.BindClass<Other>("Other", Usage::Value);
+    registry.BindMethod<&Other::GetV>("Other.GetV");
+    if (!all)
+        return;
+    registry.BindOperator<&Add>(Operator::Add);
+    registry.BindOperator<&Sub>(Operator::Sub);
+    // Pt * float, float * Pt, Pt * int, Pt * Pt are overloads
+    registry.BindOperator<&ScaleRight>(Operator::Mul);
+    registry.BindOperator<&ScaleLeft>(Operator::Mul);
+    registry.BindOperator<&ScaleInt>(Operator::Mul);
+    registry.BindOperator<&Dot>(Operator::Mul);
+    registry.BindOperator<&Divide>(Operator::Div);
+    registry.BindOperator<&Neg>(Operator::Negate);
+}
+
+std::string OpsError(const std::string& source, bool all = true)
+{
+    Registry registry;
+    BindOps(registry, all);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (Compile(source, options, &program, &error))
+        return "";
+    return error.Format();
+}
+
+} // namespace ops
+
+void unit_test_compile_operators()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using namespace ops;
+    Registry registry;
+    BindOps(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (!Compile(R"(
+        function add() : float
+            Pt a = Pt(1.0, 2.0)
+            Pt b = Pt(10.0, 20.0)
+            Pt c = a + b
+            return c:GetX() + c:GetY()
+        end
+        function sub() : float
+            Pt c = Pt(10.0, 20.0) - Pt(1.0, 2.0)
+            return c:GetX() * 100.0 + c:GetY()
+        end
+        function chain() : float
+            Pt c = Pt(1.0, 1.0) + Pt(2.0, 2.0) - Pt(0.5, 0.5) + Pt(0.5, 0.5)
+            return c:GetX()
+        end
+        function precedence() : float
+            Pt c = Pt(1.0, 1.0) + Pt(2.0, 2.0) * 2.0
+            return c:GetX()
+        end
+        function scale_right() : float
+            Pt a = Pt(1.0, 2.0)
+            Pt c = a * 3.0
+            return c:GetY()
+        end
+        function scale_left() : float
+            Pt a = Pt(1.0, 2.0)
+            Pt c = 3.0 * a
+            return c:GetY()
+        end
+        function scale_untyped_int() : float
+            Pt a = Pt(1.0, 2.0)
+            return (a * 3):GetY()
+        end
+        function scale_int_variable(int s) : float
+            Pt a = Pt(1.0, 2.0)
+            return (a * s):GetY()
+        end
+        function dot() : float
+            return Pt(1.0, 2.0) * Pt(3.0, 4.0)
+        end
+        function divide() : float
+            return (Pt(8.0, 4.0) / 2.0):GetX()
+        end
+        function negate() : float
+            Pt a = Pt(1.0, -2.0)
+            Pt c = -a
+            return c:GetX() * 10.0 + c:GetY()
+        end
+        function negate_twice() : float
+            Pt c = - -Pt(1.0, 2.0)
+            return c:GetY()
+        end
+        function in_arguments(Pt a) : float
+            return (a + a):GetX() + (-a):GetX()
+        end
+        function self_assign() : float
+            Pt a = Pt(1.0, 1.0)
+            a = a + a
+            a = a + a
+            return a:GetX()
+        end
+    )", options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return CallOrFail(vm, index, args);
+    };
+    TEST_REQUIRE(call("add").f == 33.0f);
+    TEST_REQUIRE(call("sub").f == 918.0f);
+    TEST_REQUIRE(call("chain").f == 3.0f);
+    TEST_REQUIRE(call("precedence").f == 5.0f);
+    TEST_REQUIRE(call("scale_right").f == 6.0f);
+    TEST_REQUIRE(call("scale_left").f == 6.0f);
+    // a number with no type is an int when the overload takes an int, the float one is the same rank for 3.0 only
+    TEST_REQUIRE(call("scale_untyped_int").f == 60.0f);
+    TEST_REQUIRE(call("scale_int_variable", {MakeSlot(2)}).f == 40.0f);
+    TEST_REQUIRE(call("dot").f == 11.0f);
+    TEST_REQUIRE(call("divide").f == 4.0f);
+    TEST_REQUIRE(call("negate").f == -10.0f + 2.0f);
+    TEST_REQUIRE(call("negate_twice").f == 2.0f);
+    TEST_REQUIRE(call("self_assign").f == 4.0f);
+
+    // errors
+    TEST_REQUIRE(Contains(OpsError("function f(Pt a, Pt b) : Pt return a % b end"), "cannot be used with Pt and Pt"));
+    TEST_REQUIRE(Contains(OpsError("function f(Pt a, Other b) : Pt return a + b end"), "the overloads take: (Pt, Pt)"));
+    TEST_REQUIRE(Contains(OpsError("function f(Other a) : Other return -a end"), "cannot be used with Other"));
+    TEST_REQUIRE(Contains(OpsError("function f(Pt a, string b) : Pt return a * b end"), "'*' cannot be used with Pt and string"));
+    TEST_REQUIRE(Contains(OpsError("function f(Pt a) : Pt return a + 1 end"), "cannot be used with Pt and int"));
+    // an operator that has not been bound is not there
+    TEST_REQUIRE(Contains(OpsError("function f(Pt a, Pt b) : Pt return a + b end", false), "cannot be used with Pt and Pt"));
+    TEST_REQUIRE(Contains(OpsError("function f(Pt a) : Pt return -a end", false), "the operator 'unary -' cannot be used with Pt"));
+}
+
 EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
@@ -9497,6 +9669,7 @@ int test_main(int argc, char* argv[])
     unit_test_host_libraries_errors();
     unit_test_compile_method_overloads();
     unit_test_compile_reference_kinds();
+    unit_test_compile_operators();
     unit_test_compile_utf8_strings();
     unit_test_math_round_lerp_min_max();
     unit_test_math_round_lerp_errors();

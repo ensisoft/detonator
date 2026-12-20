@@ -3747,6 +3747,11 @@ private:
                     return Unary(Op::NEG_V, value, hint, mark);
                 case Type::Mat2: case Type::Mat3: case Type::Mat4:
                     return Unary(MatrixOp(Op::M_NEG_2, value.type.type), value, hint, mark);
+                case Type::Object:
+                {
+                    std::vector<Value> operands {value};
+                    return EvalOperator(expr, Operator::Negate, operands, hint, mark);
+                }
                 default:
                     Fail(expr.loc, "cannot negate " + Describe(value.type));
             }
@@ -4142,6 +4147,12 @@ private:
     {
         // (the operands can be on other lines)
         mLoc = expr.loc;
+        // the operators of the value classes that the host bound
+        if ((lhs.type.type == Type::Object || rhs.type.type == Type::Object) && OperatorOf(expr.binary_op) != Operator::None)
+        {
+            std::vector<Value> operands {lhs, rhs};
+            return EvalOperator(expr, OperatorOf(expr.binary_op), operands, hint, mark);
+        }
         Value folded_value;
         if (PrepareOperands(expr, lhs, rhs, &folded_value))
             return folded_value;
@@ -4647,6 +4658,94 @@ private:
         const auto dest = FinishDestN(hint, mark, Slots(ret));
         mAsm.Emit(Op::CALL_NATIVE, dest, picked_index, base);
         return InReg(ret, dest);
+    }
+
+    // An operator that the host bound for its value classes (Registry::BindOperator). The operands are
+    // compiled. The overload that all of them fit is called, like the functions of a library.
+    Value EvalOperator(const ast::Expr& expr, Operator op, std::vector<Value>& args, int hint, uint16_t mark)
+    {
+        const auto all = mRegistry->FindOperators(op);
+        std::vector<uint32_t> candidates;
+        for (const auto index : all)
+        {
+            if (mRegistry->Get(index).params.size() == args.size())
+                candidates.push_back(index);
+        }
+        const auto param_of = [&](const NativeDesc& desc, size_t i) {
+            return TypeRef {desc.params[i], desc.param_classes[i]};
+        };
+        const NativeDesc* picked = nullptr;
+        uint32_t picked_index = 0;
+        std::vector<int> best;
+        bool ambiguous = false;
+        for (const auto index : candidates)
+        {
+            const auto& desc = mRegistry->Get(index);
+            std::vector<int> ranks;
+            bool fits = true;
+            for (size_t i=0; i<args.size() && fits; ++i)
+            {
+                const auto rank = FitRank(args[i], param_of(desc, i));
+                fits = rank >= 0;
+                ranks.push_back(rank);
+            }
+            if (!fits)
+                continue;
+            if (!picked || ranks < best)
+            {
+                picked = &desc;
+                picked_index = index;
+                best = ranks;
+                ambiguous = false;
+            }
+            else if (ranks == best)
+                ambiguous = true;
+        }
+        std::string operands = Describe(args[0].type);
+        if (args.size() > 1)
+            operands += " and " + Describe(args[1].type);
+        if (ambiguous)
+            Fail(expr.loc, std::string("the operator '") + OperatorName(op) + "' is ambiguous with " + operands +
+                 ", more than one overload fits");
+        if (!picked)
+            Fail(expr.loc, std::string("the operator '") + OperatorName(op) + "' cannot be used with " + operands +
+                 (candidates.empty() ? "" : ", the overloads take: " + OverloadList(candidates, 0)));
+
+        const auto& desc = *picked;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            const auto param = param_of(desc, i);
+            Adapt(args[i], param, expr.operands[i]->loc);
+            ExpectArg(expr.operands[i]->loc, args[i].type, param, std::string("operand ") + std::to_string(i+1) + " of '" + OperatorName(op) + "'");
+        }
+
+        const TypeRef ret {desc.ret, desc.ret_class};
+        mLoc = expr.loc;
+        const auto base = mNextReg;
+        unsigned offset = 0;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            MoveTo(args[i], static_cast<uint16_t>(base + offset));
+            offset += SlotCount(desc.params[i]);
+        }
+        NoteReg(base + std::max<unsigned>(offset, 1));
+        mNextReg = mark;
+        const auto dest = FinishDestN(hint, mark, Slots(ret));
+        mAsm.Emit(Op::CALL_NATIVE, dest, picked_index, base);
+        return InReg(ret, dest);
+    }
+
+    static Operator OperatorOf(ast::BinaryOp op)
+    {
+        switch (op)
+        {
+            case ast::BinaryOp::Add: return Operator::Add;
+            case ast::BinaryOp::Sub: return Operator::Sub;
+            case ast::BinaryOp::Mul: return Operator::Mul;
+            case ast::BinaryOp::Div: return Operator::Div;
+            case ast::BinaryOp::Mod: return Operator::Mod;
+            default: return Operator::None;
+        }
     }
 
     Value EvalConstruct(const ast::Expr& call, const std::string& name, int hint)

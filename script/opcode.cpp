@@ -66,11 +66,65 @@ std::vector<uint32_t> Registry::FindAll(const std::string& name) const
     return found;
 }
 
+const char* OperatorName(Operator op)
+{
+    switch (op)
+    {
+        case Operator::None:   return "none";
+        case Operator::Add:    return "+";
+        case Operator::Sub:    return "-";
+        case Operator::Mul:    return "*";
+        case Operator::Div:    return "/";
+        case Operator::Mod:    return "%";
+        case Operator::Negate: return "unary -";
+    }
+    return "?";
+}
+
+std::vector<uint32_t> Registry::FindOperators(Operator op) const
+{
+    std::vector<uint32_t> found;
+    for (size_t i=0; i<mNatives.size(); ++i)
+    {
+        if (mNatives[i].op == op)
+            found.push_back(static_cast<uint32_t>(i));
+    }
+    return found;
+}
+
 uint32_t Registry::Add(NativeDesc desc)
 {
     // Binding the same name twice is a programmer error. The exception is the methods of
     // a class: a method can have overloads, the same name with other parameter types. A method
     // is a member function or a function that takes the object as its first parameter.
+    if (desc.op != Operator::None)
+    {
+        // an operator: one or two parameters, one of them is a value class, and it has a result
+        const auto count = desc.op == Operator::Negate ? 1u : 2u;
+        if (desc.params.size() != count || desc.ret == Type::Void)
+        {
+            BUG("a bad operator: the unary takes one parameter, the others two, and it returns a value");
+        }
+        bool has_class = false;
+        for (size_t i=0; i<desc.params.size(); ++i)
+        {
+            const auto* cls = desc.params[i] == Type::Object ? GetClass(BaseClass(desc.param_classes[i])) : nullptr;
+            has_class = has_class || (cls && Has(cls->usage, Usage::Value));
+        }
+        if (!has_class)
+            BUG("an operator needs a value class as one of its operands");
+        for (const auto index : FindAll(desc.name))
+        {
+            if (mNatives[index].params == desc.params && mNatives[index].param_classes == desc.param_classes)
+            {
+                BUG("an operator is bound twice with the same parameters");
+            }
+        }
+        mNatives.push_back(std::move(desc));
+        mTable.push_back(mNatives.back().fn);
+        mUserTable.push_back(mNatives.back().user);
+        return static_cast<uint32_t>(mNatives.size() - 1);
+    }
     for (const auto index : FindAll(desc.name))
     {
         const auto& other = mNatives[index];
@@ -78,13 +132,11 @@ uint32_t Registry::Add(NativeDesc desc)
                             !other.params.empty() && BaseClass(other.param_classes[0]) == BaseClass(desc.param_classes[0]);
         if (!method)
         {
-            std::fprintf(stderr, "the native '%s' is bound twice and it is not an overload of a method\n", desc.name.c_str());
-            BUG("a native is bound twice");
+            BUG("a native is bound twice and it is not an overload of a method");
         }
         if (other.params == desc.params && other.param_classes == desc.param_classes)
         {
-            std::fprintf(stderr, "the native '%s' is bound twice with the same parameters\n", desc.name.c_str());
-            BUG("a native is bound twice");
+            BUG("a native is bound twice with the same parameters");
         }
     }
 
