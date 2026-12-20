@@ -125,6 +125,7 @@ script::Registry MakeRegistry()
 {
     script::Registry registry;
     script::BindMathLibrary(registry);
+    registry.BindClass<Node>("Node", script::Usage::Ref);
     registry.BindMethod<&Node::GetX>("Node.GetX");
     registry.BindMethod<&Node::SetX>("Node.SetX");
     registry.BindMethod<&Node::GetAngle>("Node.GetAngle");
@@ -399,14 +400,14 @@ function vecloop(int n) : float
     return p.x + p.y
 end
 
-function nativeloop(Node node, int n) : float
+function nativeloop(NodeRef node, int n) : float
     for int i = 0, n - 1 do
         node:SetX(node:GetX() + 1.0)
     end
     return node:GetX()
 end
 
-function Update(Node node, float game_time, float dt)
+function Update(NodeRef node, float game_time, float dt)
     float t = math.fmod(game_time, 20.0) / 20.0
     float x = math.sin(t * 6.2831853)
     float angle = node:GetAngle() + 2.0 * dt * x
