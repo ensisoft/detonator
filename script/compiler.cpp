@@ -4515,10 +4515,21 @@ private:
         if (cls->kind != Kind::Class || !Has(cls->usage, Usage::Value))
             Fail(expr.loc, "'" + cls->name + "' objects cannot be made by a script, so '{ ... }' cannot make one");
 
-        uint32_t constructor = 0;
-        if (!mRegistry->Find(cls->name + ".new", &constructor))
+        // the object is made by the constructor that has no parameters
+        const auto constructors = mRegistry->FindAll(cls->name + ".new");
+        if (constructors.empty())
             Fail(expr.loc, "the host has not given '" + cls->name + "' a constructor");
-        if (!mRegistry->Get(constructor).params.empty())
+        uint32_t constructor = 0;
+        bool has_default = false;
+        for (const auto index : constructors)
+        {
+            if (mRegistry->Get(index).params.empty())
+            {
+                constructor = index;
+                has_default = true;
+            }
+        }
+        if (!has_default)
             Fail(expr.loc, "'" + cls->name + "' is made with arguments, '{ ... }' cannot make it");
 
         // The object stays in its register until the end, the values of the fields are
@@ -4595,10 +4606,79 @@ private:
                                 "somewhere else (the engine gives it to the script)");
         if (!Has(cls.usage, Usage::Value))
             Fail(CallLoc(call), "'" + cls.name + "' objects belong to the engine, a script cannot make one");
-        uint32_t native = 0;
-        if (!mRegistry->Find(cls.name + ".new", &native))
+        const auto constructors = mRegistry->FindAll(cls.name + ".new");
+        if (constructors.empty())
             Fail(CallLoc(call), "the host has not given '" + cls.name + "' a constructor");
-        return EvalNativeCall(call, native, hint);
+        if (constructors.size() == 1)
+            return EvalNativeCall(call, constructors[0], hint);
+        return EvalConstructorOverload(call, cls, constructors, hint);
+    }
+
+    // A class that has several constructors: the types of the arguments select the one, like the functions
+    // of a library (the numbers that have no type yet become what the constructor wants).
+    Value EvalConstructorOverload(const ast::Expr& call, const ClassDesc& cls, const std::vector<uint32_t>& all, int hint)
+    {
+        const auto full = cls.name;
+        const auto given = call.operands.size() - 1;
+        std::vector<uint32_t> candidates;
+        for (const auto index : all)
+        {
+            if (mRegistry->Get(index).params.size() == given)
+                candidates.push_back(index);
+        }
+        if (candidates.empty())
+        {
+            std::string counts;
+            for (const auto index : all)
+            {
+                const auto n = std::to_string(mRegistry->Get(index).params.size());
+                if (counts.find(n) == std::string::npos)
+                    counts += (counts.empty() ? "" : " or ") + n;
+            }
+            Fail(CallLoc(call), "'" + full + "' takes " + counts + " arguments but " + std::to_string(given) +
+                 (given == 1 ? " is" : " are") + " given");
+        }
+        const auto mark = mNextReg;
+        std::vector<Value> args;
+        for (size_t i=1; i<call.operands.size(); ++i)
+            args.push_back(Eval(*call.operands[i]));
+        uint32_t picked_index = 0;
+        bool ambiguous = false;
+        const NativeDesc* picked = PickOverload(candidates, args, 0, &picked_index, &ambiguous);
+        if (ambiguous)
+            Fail(CallLoc(call), "the call of '" + full + "' is ambiguous, more than one constructor fits the arguments");
+        if (!picked)
+        {
+            const auto& desc = mRegistry->Get(candidates[0]);
+            for (size_t i=0; i<args.size(); ++i)
+            {
+                if (FitRank(args[i], TypeRef {desc.params[i], desc.param_classes[i]}) < 0)
+                    Fail(call.operands[i+1]->loc, "argument " + std::to_string(i+1) + " of '" + full + "' cannot be " +
+                         Describe(args[i].type) + ", the constructors take: " + OverloadList(candidates, 0));
+            }
+            Fail(CallLoc(call), "no constructor of '" + full + "' fits the arguments");
+        }
+        const auto& desc = *picked;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            const TypeRef param {desc.params[i], desc.param_classes[i]};
+            Adapt(args[i], param, call.operands[i+1]->loc);
+            ExpectArg(call.operands[i+1]->loc, args[i].type, param, "argument " + std::to_string(i+1) + " of '" + full + "'");
+        }
+        const TypeRef ret {desc.ret, desc.ret_class};
+        mLoc = call.loc;
+        const auto base = mNextReg;
+        unsigned offset = 0;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            MoveTo(args[i], static_cast<uint16_t>(base + offset));
+            offset += SlotCount(desc.params[i]);
+        }
+        NoteReg(base + std::max<unsigned>(offset, 1));
+        mNextReg = mark;
+        const auto dest = FinishDestN(hint, mark, Slots(ret));
+        mAsm.Emit(Op::CALL_NATIVE, dest, picked_index, base);
+        return InReg(ret, dest);
     }
 
     void ExpectArgCount(const ast::Expr& call, const std::string& name, size_t expected)
@@ -4649,6 +4729,41 @@ private:
         return ArgFits(arg.type, param) ? 1 : -1;
     }
 
+    // The overload that all the arguments fit. The parameters start after skip of them (the object of a
+    // method). When more than one fits, the one that needs the least from the numbers that have no type
+    // is picked, and ambiguous is set when more than one is as good. Null when none fits.
+    const NativeDesc* PickOverload(const std::vector<uint32_t>& candidates, const std::vector<Value>& args, size_t skip,
+                                   uint32_t* picked_index, bool* ambiguous) const
+    {
+        const NativeDesc* picked = nullptr;
+        std::vector<int> best;
+        *ambiguous = false;
+        for (const auto index : candidates)
+        {
+            const auto& desc = mRegistry->Get(index);
+            std::vector<int> ranks;
+            bool fits = true;
+            for (size_t i=0; i<args.size() && fits; ++i)
+            {
+                const auto rank = FitRank(args[i], TypeRef {desc.params[i+skip], desc.param_classes[i+skip]});
+                fits = rank >= 0;
+                ranks.push_back(rank);
+            }
+            if (!fits)
+                continue;
+            if (!picked || ranks < best)
+            {
+                picked = &desc;
+                *picked_index = index;
+                best = ranks;
+                *ambiguous = false;
+            }
+            else if (ranks == best)
+                *ambiguous = true;
+        }
+        return picked;
+    }
+
     // library.function(...): a function that the host bound to a library. The overload is
     // picked by the types of the arguments. The numbers that don't have a type yet become the
     // type that the overload wants. A function that has an instruction is the instruction,
@@ -4684,33 +4799,9 @@ private:
 
         // The overload that all the arguments fit. When more than one fits the one that
         // needs the least from the numbers without a type is picked.
-        const NativeDesc* picked = nullptr;
         uint32_t picked_index = 0;
-        std::vector<int> best;
         bool ambiguous = false;
-        for (const auto index : candidates)
-        {
-            const auto& desc = mRegistry->Get(index);
-            std::vector<int> ranks;
-            bool fits = true;
-            for (size_t i=0; i<args.size() && fits; ++i)
-            {
-                const auto rank = FitRank(args[i], param_of(desc, i));
-                fits = rank >= 0;
-                ranks.push_back(rank);
-            }
-            if (!fits)
-                continue;
-            if (!picked || ranks < best)
-            {
-                picked = &desc;
-                picked_index = index;
-                best = ranks;
-                ambiguous = false;
-            }
-            else if (ranks == best)
-                ambiguous = true;
-        }
+        const NativeDesc* picked = PickOverload(candidates, args, 0, &picked_index, &ambiguous);
         if (ambiguous)
             Fail(CallLoc(call), "the call of '" + full + "' is ambiguous, more than one overload fits the arguments");
 
@@ -4797,33 +4888,9 @@ private:
         const auto param_of = [&](const NativeDesc& desc, size_t i) {
             return TypeRef {desc.params[i], desc.param_classes[i]};
         };
-        const NativeDesc* picked = nullptr;
         uint32_t picked_index = 0;
-        std::vector<int> best;
         bool ambiguous = false;
-        for (const auto index : candidates)
-        {
-            const auto& desc = mRegistry->Get(index);
-            std::vector<int> ranks;
-            bool fits = true;
-            for (size_t i=0; i<args.size() && fits; ++i)
-            {
-                const auto rank = FitRank(args[i], param_of(desc, i));
-                fits = rank >= 0;
-                ranks.push_back(rank);
-            }
-            if (!fits)
-                continue;
-            if (!picked || ranks < best)
-            {
-                picked = &desc;
-                picked_index = index;
-                best = ranks;
-                ambiguous = false;
-            }
-            else if (ranks == best)
-                ambiguous = true;
-        }
+        const NativeDesc* picked = PickOverload(candidates, args, 0, &picked_index, &ambiguous);
         std::string operands = Describe(args[0].type);
         if (args.size() > 1)
             operands += " and " + Describe(args[1].type);
@@ -5412,33 +5479,9 @@ private:
             return TypeRef {desc.params[i+1], desc.param_classes[i+1]};
         };
 
-        const NativeDesc* picked = nullptr;
         uint32_t picked_index = 0;
-        std::vector<int> best;
         bool ambiguous = false;
-        for (const auto index : candidates)
-        {
-            const auto& desc = mRegistry->Get(index);
-            std::vector<int> ranks;
-            bool fits = true;
-            for (size_t i=0; i<args.size() && fits; ++i)
-            {
-                const auto rank = FitRank(args[i], param_of(desc, i));
-                fits = rank >= 0;
-                ranks.push_back(rank);
-            }
-            if (!fits)
-                continue;
-            if (!picked || ranks < best)
-            {
-                picked = &desc;
-                picked_index = index;
-                best = ranks;
-                ambiguous = false;
-            }
-            else if (ranks == best)
-                ambiguous = true;
-        }
+        const NativeDesc* picked = PickOverload(candidates, args, 1, &picked_index, &ambiguous);
         if (ambiguous)
             Fail(CallLoc(call), "the call of '" + full + "' is ambiguous, more than one overload fits the arguments");
         if (!picked)

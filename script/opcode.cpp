@@ -127,6 +127,25 @@ uint32_t Registry::Add(NativeDesc desc)
         mUserTable.push_back(mNatives.back().user);
         return static_cast<uint32_t>(mNatives.size() - 1);
     }
+    if (desc.constructor)
+    {
+        // the constructors of a class differ in the types of the parameters
+        for (const auto index : FindAll(desc.name))
+        {
+            if (!mNatives[index].constructor)
+            {
+                BUG("a constructor has the name of something else");
+            }
+            if (mNatives[index].params == desc.params && mNatives[index].param_classes == desc.param_classes)
+            {
+                BUG("a constructor is bound twice with the same parameters");
+            }
+        }
+        mNatives.push_back(std::move(desc));
+        mTable.push_back(mNatives.back().fn);
+        mUserTable.push_back(mNatives.back().user);
+        return static_cast<uint32_t>(mNatives.size() - 1);
+    }
     for (const auto index : FindAll(desc.name))
     {
         const auto& other = mNatives[index];

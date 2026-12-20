@@ -9713,6 +9713,141 @@ std::string CastError(const std::string& source)
 
 } // namespace casts
 
+namespace ctors {
+
+struct Box {
+    float x = 0.0f;
+    float y = 0.0f;
+    float w = 0.0f;
+    float h = 0.0f;
+    Box() = default;
+    Box(float x, float y) : x(x), y(y) {}
+    Box(float x, float y, float w, float h) : x(x), y(y), w(w), h(h) {}
+    explicit Box(int side) : w(static_cast<float>(side)), h(static_cast<float>(side)) {}
+    Box(const Box& other, float shift) : x(other.x + shift), y(other.y), w(other.w), h(other.h) {}
+    float GetX() const { return x; }
+    void SetX(float value) { x = value; }
+    float Area() const { return w * h; }
+};
+// a class that has no constructor without parameters
+struct Seg {
+    float a = 0.0f;
+    Seg(float a, float b) : a(a + b) {}
+    explicit Seg(float a) : a(a) {}
+    float GetA() const { return a; }
+};
+
+void BindCtors(Registry& registry)
+{
+    registry.BindClass<Box>("Box", Usage::Value);
+    registry.BindConstructor<Box>();
+    registry.BindConstructor<Box, float, float>();
+    registry.BindConstructor<Box, float, float, float, float>();
+    registry.BindConstructor<Box, int>();
+    registry.BindConstructor<Box, const Box&, float>();
+    registry.BindMethod<&Box::Area>("Box.Area");
+    registry.BindField<&Box::GetX, &Box::SetX>("Box.x");
+    registry.BindClass<Seg>("Seg", Usage::Value);
+    registry.BindConstructor<Seg, float, float>();
+    registry.BindConstructor<Seg, float>();
+    registry.BindMethod<&Seg::GetA>("Seg.GetA");
+}
+
+std::string CtorError(const std::string& source)
+{
+    Registry registry;
+    BindCtors(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (Compile(source, options, &program, &error))
+        return "";
+    return error.Format();
+}
+
+} // namespace ctors
+
+void unit_test_compile_constructors()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using namespace ctors;
+    Registry registry;
+    BindCtors(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (!Compile(R"(
+        function empty() : float
+            Box b = Box()
+            return b.x + b:Area()
+        end
+        function two() : float
+            Box b = Box(3.0, 4.0)
+            return b.x * 10.0 + b:Area()
+        end
+        function four() : float
+            Box b = Box(1.0, 2.0, 3.0, 4.0)
+            return b.x + b:Area()
+        end
+        function side() : float
+            Box b = Box(5)
+            return b:Area()
+        end
+        function copy() : float
+            Box a = Box(1.0, 2.0, 3.0, 4.0)
+            Box b = Box(a, 10.0)
+            return b.x + b:Area()
+        end
+        function initializer() : float
+            Box b = Box{ x = 7.0 }
+            return b.x
+        end
+        function argument(Box b) : float
+            return b.x
+        end
+        function nested() : float
+            return argument(Box(9.0, 1.0))
+        end
+        function seg() : float
+            Seg a = Seg(1.0, 2.0)
+            Seg b = Seg(10.0)
+            return a:GetA() + b:GetA()
+        end
+    )", options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return CallOrFail(vm, index, {});
+    };
+    TEST_REQUIRE(call("empty").f == 0.0f);
+    TEST_REQUIRE(call("two").f == 30.0f);
+    TEST_REQUIRE(call("four").f == 1.0f + 12.0f);
+    TEST_REQUIRE(call("side").f == 25.0f);
+    TEST_REQUIRE(call("copy").f == 11.0f + 12.0f);
+    TEST_REQUIRE(call("initializer").f == 7.0f);
+    TEST_REQUIRE(call("nested").f == 9.0f);
+    TEST_REQUIRE(call("seg").f == 13.0f);
+
+    const auto Err = [](const std::string& body) { return CtorError("function f() " + body + " end"); };
+    TEST_REQUIRE(Contains(Err("Box b = Box(1.0, 2.0, 3.0) return"), "takes 0 or 2 or 4 or 1 arguments but 3 are given"));
+    TEST_REQUIRE(Contains(Err("Box b = Box('x') return"), "cannot be string, the constructors take: "));
+    TEST_REQUIRE(Contains(Err("Box b = Box('x') return"), "(int)"));
+    TEST_REQUIRE(Contains(Err("Box b = Box(1.0, 'x') return"), "argument 2 of 'Box' cannot be string"));
+    TEST_REQUIRE(Contains(Err("Seg s = Seg{ } return"), "'Seg' is made with arguments"));
+    TEST_REQUIRE(Contains(Err("Box b = Box(1.0, 2) return"), "cannot be"));
+}
+
 void unit_test_compile_casts()
 {
     TEST_CASE(test::Type::Feature)
@@ -10002,6 +10137,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_operators();
     unit_test_compile_tuples();
     unit_test_compile_casts();
+    unit_test_compile_constructors();
     unit_test_compile_utf8_strings();
     unit_test_math_round_lerp_min_max();
     unit_test_math_round_lerp_errors();

@@ -1014,6 +1014,9 @@ namespace script
         // The operator that the function implements, or None. The overloads of an operator have
         // different parameter types, and the parameters don't have to start with the same class.
         Operator op = Operator::None;
+        // A constructor of a value class (Registry::BindConstructor, the name is "Class.new"). A class can have
+        // several, they differ in the types of the parameters.
+        bool constructor = false;
         // A native that gives several values (it returns a std::tuple) has their types here and its result
         // type is void. The values are in the registers from the result register on, one after another. The
         // script takes them apart with a declaration: bool ok, float mass = f()
@@ -1280,6 +1283,7 @@ namespace script
                     break;
             }
             ASSERT(desc.fn);
+            desc.constructor = true;
             desc.ret        = Type::Object;
             desc.ret_class  = ClassTag<std::remove_cv_t<T>>();
             desc.params     = detail::Constructor<T, Allocation::Arena, A...>::Params();
