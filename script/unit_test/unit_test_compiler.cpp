@@ -66,7 +66,7 @@ struct Node {
     void SetRotation(float value)               { rotation = value; }
     void SetTranslation(const glm::vec2& value) { pos = value; }
     glm::vec2 GetTranslation() const            { return pos; }
-    Node* Self()                                { return this; }
+    perma_ptr<Node> Self()                      { return this; }
     bool IsAt(float v) const                    { return x == v; }
 };
 
@@ -81,6 +81,7 @@ int64_t WideSum(int64_t a, int64_t b)
 
 void BindNode(Registry& registry)
 {
+    registry.BindClass<Node>("Node", Usage::Ref);
     registry.BindMethod<&Node::GetX>("Node.GetX");
     registry.BindMethod<&Node::SetX>("Node.SetX");
     registry.BindMethod<&Node::GetAngle>("Node.GetAngle");
@@ -144,7 +145,10 @@ Slot I(int32_t v)  { return MakeSlot(v); }
 Slot U(uint32_t v) { return MakeSlot(v); }
 Slot F(float v)    { return MakeSlot(v); }
 Slot B(bool v)     { return MakeSlot(v); }
+// a reference to an object that lives for as long as the script runs (a perma_ptr)
 Slot O(void* p)    { return MakeSlot(p); }
+// a reference to an object of the engine that can go away (a borrowed_ptr)
+Slot Borrowed(void* p) { return p ? MakeRefSlot(p, BorrowedControl()) : MakeSlot(0); }
 
 bool SameFloat(float a, float b)
 {
@@ -1182,39 +1186,39 @@ void unit_test_compile_natives()
     TEST_CASE(test::Type::Feature)
 
     Script s(R"(
-        function touch(Node node, float v) : float
+        function touch(NodeRef node, float v) : float
             node:SetX(v)
             node:SetX(node:GetX() * 2.0)
             return node:GetX()
         end
-        function trans(Node node, float a) : vec2
+        function trans(NodeRef node, float a) : vec2
             node:SetTranslation(vec2(a, a + 1.0))
             vec2 p = node:GetTranslation()
             return p * 2.0
         end
-        function chain(Node node) : float
+        function chain(NodeRef node) : float
             node:Self():SetX(7.0)
             return node:Self():Self():GetX()
         end
-        function is_at(Node node, float v) : bool
+        function is_at(NodeRef node, float v) : bool
             node:SetX(v)
             return node:IsAt(v) and not node:IsAt(v + 1.0)
         end
         function free_fn(float x) : float return Twice(Twice(x)) + 1.0 end
-        function in_cond(Node node) : int
+        function in_cond(NodeRef node) : int
             node:SetX(3.0)
             if node:GetX() > 2.0 and node:IsAt(3.0) then return 1 end
             return 0
         end
-        function pass(Node a, Node b, float v) : float
+        function pass(NodeRef a, NodeRef b, float v) : float
             a:SetX(v)
             b:SetX(a:GetX() + 1.0)
             return b:GetX() - a:GetX()
         end
-        function local_obj(Node node) : float
-            Node alias = node
+        function local_obj(NodeRef node) : float
+            NodeRef alias = node
             alias:SetX(5.0)
-            Node other = node:Self()
+            NodeRef other = node:Self()
             return other:GetX()
         end
     )");
@@ -1967,8 +1971,8 @@ void unit_test_compile_strings()
 // --- the machinery for binding the host's own classes ---
 //
 // These classes have nothing to do with the engine. They show that the script
-// library can be given any class: borrowed objects (Foo), weak references to
-// them (FooRef) and objects that the scripts make (Bar, Pair, Plain).
+// library can be given any class: objects that the engine owns that the scripts
+// refer to (FooRef) and values that the scripts make (Bar, Pair, Plain).
 struct Foo {
     int value = 0;
     bool dead = false;
@@ -1976,20 +1980,20 @@ struct Foo {
     Foo* next = nullptr;
     int GetValue() const { return value; }
     void SetValue(int v) { value = v; }
-    Foo* GetNext() const { return next; }
+    borrowed_ptr<Foo> GetNext() const { return next; }
     const std::string& GetName() const { return name; }
 };
 bool FooIsDead(const Foo* foo)
 { return foo->dead; }
 Foo g_foos[3];
-Foo* FindFoo(unsigned index)
+borrowed_ptr<Foo> FindFoo(unsigned index)
 { return index < 3 ? &g_foos[index] : nullptr; }
 struct Qux {
     int v = 0;
 };
 bool QuxIsDead(const Qux*)
 { return false; }
-int ReadFoo(const Foo* foo)
+int ReadFoo(nullable_ptr<Foo> foo)
 { return foo ? foo->value : -1; }
 
 struct Bar {
@@ -2008,8 +2012,8 @@ struct Bar {
     float Sum() const { return x + static_cast<float>(number); }
 };
 int Bar::live = 0;
-float UseBar(const Bar* bar)
-{ return bar->x * 2.0f; }
+float UseBar(const Bar& bar)
+{ return bar.x * 2.0f; }
 
 struct Pair {
     float a;
@@ -2031,7 +2035,7 @@ struct FooList {
     FooList(const FooList&) = delete;
     ~FooList() { --live; }
     size_t Count() const { return items.size(); }
-    Foo* Get(size_t index) const { return items.at(index); }
+    borrowed_ptr<Foo> Get(size_t index) const { return items.at(index); }
 };
 int FooList::live = 0;
 FooList MakeFooList(unsigned n)
@@ -2052,7 +2056,7 @@ unsigned BagCount(const Bag* bag)
 { return bag->Count(); }
 int BagGet(const Bag* bag, unsigned index)
 { return bag->Get(index); }
-Bag* TheBag(bool there)
+perma_ptr<Bag> TheBag(bool there)
 { return there ? &g_bag : nullptr; }
 // has the methods but not like the loops need them
 struct Odd {
@@ -2091,8 +2095,7 @@ static_assert(std::is_trivially_destructible_v<Plain>);
 
 void BindObjects(Registry& registry)
 {
-    registry.BindClass<Foo>("Foo");
-    registry.BindWeakClass<Foo, &FooIsDead>("FooRef");
+    registry.BindClass<Foo, &FooIsDead>("Foo", Usage::Ref);
     registry.BindMethod<&Foo::GetValue>("Foo.GetValue");
     registry.BindMethod<&Foo::SetValue>("Foo.SetValue");
     registry.BindMethod<&Foo::GetNext>("Foo.GetNext");
@@ -2104,11 +2107,10 @@ void BindObjects(Registry& registry)
     // the objects that the host gives to every script by a name
     registry.BindGlobal<Foo>("Primary");
     registry.BindGlobal<Foo>("Secondary");
-    // a second borrowed class with its own weak reference
-    registry.BindClass<Qux>("Qux");
-    registry.BindWeakClass<Qux, &QuxIsDead>("QuxRef");
+    // a second class that the engine owns, with its own reference type
+    registry.BindClass<Qux, &QuxIsDead>("Qux", Usage::Ref);
 
-    registry.BindOwnedClass<Bar>("Bar", Allocation::Arena);
+    registry.BindClass<Bar>("Bar", Usage::Value);
     registry.BindConstructor<Bar>();
     registry.BindField<&Bar::GetX, &Bar::SetX>("Bar.x");
     registry.BindField<&Bar::GetText, &Bar::SetText>("Bar.text");
@@ -2116,28 +2118,28 @@ void BindObjects(Registry& registry)
     registry.BindMethod<&Bar::Sum>("Bar.Sum");
     registry.BindMethod<&UseBar>("UseBar");
 
-    registry.BindOwnedClass<Pair>("Pair", Allocation::Arena);
+    registry.BindClass<Pair>("Pair", Usage::Value);
     registry.BindConstructor<Pair, float, float, std::string>();
     registry.BindField<&Pair::GetA>("Pair.a");
     registry.BindField<&Pair::GetB>("Pair.b");
     registry.BindField<&Pair::GetLabel>("Pair.label");
 
-    registry.BindOwnedClass<FooList>("FooList", Allocation::Arena);
+    registry.BindClass<FooList>("FooList", Usage::Value);
     registry.BindMethod<&FooList::Count>("FooList.Count");
     registry.BindMethod<&FooList::Get>("FooList.Get");
     registry.BindMethod<&MakeFooList>("MakeFooList");
-    registry.BindClass<Bag>("Bag");
+    registry.BindClass<Bag>("Bag", Usage::Ref);
     // (bound as functions of the object, not as member functions)
     registry.BindMethod<&BagCount>("Bag.Count");
     registry.BindMethod<&BagGet>("Bag.Get");
     registry.BindMethod<&TheBag>("TheBag");
-    registry.BindClass<Odd>("Odd");
+    registry.BindClass<Odd>("Odd", Usage::Ref);
     registry.BindMethod<&Odd::Count>("Odd.Count");
     registry.BindMethod<&Odd::Get>("Odd.Get");
-    registry.BindClass<BadGet>("BadGet");
+    registry.BindClass<BadGet>("BadGet", Usage::Ref);
     registry.BindMethod<&BadGet::Count>("BadGet.Count");
     registry.BindMethod<&BadGet::Get>("BadGet.Get");
-    registry.BindClass<Half>("Half");
+    registry.BindClass<Half>("Half", Usage::Ref);
     registry.BindMethod<&Half::Count>("Half.Count");
 
     registry.BindMethod<&PickNarrow>("PickNarrow");
@@ -2146,7 +2148,7 @@ void BindObjects(Registry& registry)
     registry.BindMethod<&Boom>("Boom");
     registry.BindMethod<&Shout>("Shout");
 
-    registry.BindOwnedClass<Plain>("Plain", Allocation::Arena);
+    registry.BindClass<Plain>("Plain", Usage::Value);
     registry.BindConstructor<Plain, float>();
     registry.BindMethod<&Plain::Get>("Plain.Get");
 }
@@ -3952,7 +3954,7 @@ void BindEnumTest(Registry& registry)
 {
     registry.BindEnum<Fruit>("Fruit");
     registry.BindEnum<Shop::Kind>("Shop.Kind");
-    registry.BindClass<Shop>("Shop");
+    registry.BindClass<Shop>("Shop", Usage::Ref);
     registry.BindFunction<&enum_natives::NextFruit>("fruits", "next");
     registry.BindFunction<&enum_natives::MakeFruit>("fruits", "make");
     registry.BindFunction<&enum_natives::IsApple>("fruits", "is_apple");
@@ -4179,7 +4181,7 @@ void unit_test_compile_tostring_everything()
             return tostring(mat2()) .. ' ' .. tostring(mat3(2.0)) .. ' ' .. tostring(mat4())
         end
         function nil_text() : string return tostring(nil) end
-        function object_text(Node node) : string return tostring(node) end
+        function object_text(NodeRef node) : string return tostring(node) end
         function container_text() : string
             vector<int> v = { 1, 2, 3 }
             array<int, 1> a
@@ -4282,7 +4284,7 @@ void unit_test_compile_array_errors()
     TEST_REQUIRE(Contains(error("function f() array<int, 0> a end"), "an array needs at least one element"));
     TEST_REQUIRE(Contains(error("function f() array<int, 70000> a end"), "the array is too large"));
     TEST_REQUIRE(Contains(error("function f() array<array<int, 2>, 2> a end"), "an array of arrays is not supported yet"));
-    TEST_REQUIRE(Contains(error("function f() array<Node, 2> a end"), "an array cannot hold"));
+    TEST_REQUIRE(Contains(error("function f() array<NodeRef, 2> a end"), "an array cannot hold"));
     TEST_REQUIRE(Contains(error("struct S array<int, 2> a end"), "cannot be an array"));
         // the type of the elements and the number are part of the type
     TEST_REQUIRE(Contains(error("function f() array<int, 2> a = array<int, 3>{ 1, 2, 3 } end"), "makes array<int, 3> but array<int, 2> is needed"));
@@ -4714,7 +4716,7 @@ void unit_test_compile_struct_errors()
     TEST_REQUIRE(Contains(error("struct S float x end\nstruct S int y end"), "'S' is already the name of a struct"));
     TEST_REQUIRE(Contains(error("struct A B b end\nstruct B A a end"), "the struct 'A' contains itself"));
     TEST_REQUIRE(Contains(error("struct A A a end"), "the struct 'A' contains itself"));
-    TEST_REQUIRE(Contains(error("struct S Node n end"), "the field 'n' cannot hold Node"));
+    TEST_REQUIRE(Contains(error("struct S NodeRef n end"), "the field 'n' cannot hold NodeRef"));
     TEST_REQUIRE(Contains(error("struct P float x end\nfunction P() end"), "'P' is the name of a struct"));
     TEST_REQUIRE(Contains(error("struct P float x end\nint P"), "'P' is the name of a struct"));
     TEST_REQUIRE(Contains(error("struct P float x end\nfunction f() int P = 1 end"), "'P' is the name of a struct"));
@@ -4885,13 +4887,14 @@ void unit_test_compile_object_literals()
     TEST_REQUIRE(Contains(error("Bar b = { text = 1.0 }"), "the value of the field 'text'"));
     TEST_REQUIRE(Contains(error("Bar b = Nothing{ x = 1.0 }"), "unknown type 'Nothing'"));
     TEST_REQUIRE(Contains(error("Bar b = Foo{ value = 1 }"), "'Foo' objects cannot be made by a script"));
-    TEST_REQUIRE(Contains(error("Foo f = { value = 1 }"), "'Foo' objects cannot be made by a script"));
+    TEST_REQUIRE(Contains(error("Bar b = FooRef{ value = 1 }"), "'FooRef' objects cannot be made by a script"));
+    TEST_REQUIRE(Contains(error("FooRef f = { value = 1 }"), "this '{ ... }' makes a value but FooRef is needed here"));
     TEST_REQUIRE(Contains(error("Pair p = { }"), "'Pair' is made with arguments, '{ ... }' cannot make it"));
     TEST_REQUIRE(Contains(error("Pair p = Pair{ }"), "'Pair' is made with arguments"));
     TEST_REQUIRE(Contains(error("float x = { x = 1.0 }"), "this '{ ... }' makes an object but float is needed here"));
-    TEST_REQUIRE(Contains(error("Bar b = Bar{ x = 1.0 }\n Foo f = b"), "Foo"));
+    TEST_REQUIRE(Contains(error("Bar b = Bar{ x = 1.0 }\n FooRef f = b"), "Foo"));
     // a type that is not Bar
-    TEST_REQUIRE(Contains(error("Foo f = Bar{ x = 1.0 }"), "Foo"));
+    TEST_REQUIRE(Contains(error("FooRef f = Bar{ x = 1.0 }"), "Foo"));
     // without a type there is nothing to tell what to make
     TEST_REQUIRE(Contains(error("float y = 1.0\n y = { x = 1.0 }.x"), "cannot tell the type of this '{ ... }'"));
 }
@@ -4911,53 +4914,50 @@ void unit_test_compile_object_types()
     ObjScript s(R"(
         FooRef saved
         FooRef other
-        function value_of(Foo f) : int return f:GetValue() end
-        function next_value(Foo f) : int
-            Foo n = f:GetNext()
+        function value_of(FooRef f) : int return f:GetValue() end
+        function next_value(FooRef f) : int
+            FooRef n = f:GetNext()
             if n == nil then return -1 end
             return n:GetValue()
         end
-        function is_nil(Foo f) : bool return f == nil end
-        function is_nil_rev(Foo f) : bool return nil == f end
-        function not_nil(Foo f) : bool return f ~= nil end
+        function is_nil(FooRef f) : bool return f == nil end
+        function is_nil_rev(FooRef f) : bool return nil == f end
+        function not_nil(FooRef f) : bool return f ~= nil end
         function nil_local() : bool
-            Foo f = nil
+            FooRef f = nil
             return f == nil
         end
         function find_value(unsigned i) : int
-            Foo f = FindFoo(i)
+            FooRef f = FindFoo(i)
             if f == nil then return -100 end
             return f:GetValue()
         end
-        function same(Foo a, Foo b) : bool return a == b end
-        function differ(Foo a, Foo b) : bool return a ~= b end
-        function set_value(Foo f, int v) f.value = v end
-        function get_value(Foo f) : int return f.value end
+        function same(FooRef a, FooRef b) : bool return a == b end
+        function differ(FooRef a, FooRef b) : bool return a ~= b end
+        function set_value(FooRef f, int v) f.value = v end
+        function get_value(FooRef f) : int return f.value end
         function pass_nil() : int return ReadFoo(nil) end
-        function name_of(Foo f) : string return f:GetName() end
+        function name_of(FooRef f) : string return f:GetName() end
 
-        function save(Foo f) saved = FooRef(f) end
-        function save_other(Foo f) other = FooRef(f) end
-        function save_nil() saved = FooRef(nil) end
+        function save(FooRef f) saved = f end
+        function save_other(FooRef f) other = f end
+        function save_nil() saved = nil end
         function saved_value() : int
-            Foo f = saved:Get()
-            if f == nil then return -1 end
-            return f:GetValue()
+            if saved == nil then return -1 end
+            return saved:GetValue()
         end
         function other_value() : int
-            Foo f = other:Get()
-            if f == nil then return -1 end
-            return f:GetValue()
+            if other == nil then return -1 end
+            return other:GetValue()
         end
         function saved_is_nil() : bool return saved == nil end
         function saved_is_other() : bool return saved == other end
-        function saved_chain() : int return saved:Get():GetValue() end
+        function saved_chain() : int return saved:GetValue() end
         function weak_param(FooRef r) : int
-            Foo f = r:Get()
-            if f == nil then return -1 end
-            return f:GetValue()
+            if r == nil then return -1 end
+            return r:GetValue()
         end
-        function call_weak(Foo f) : int return weak_param(FooRef(f)) end
+        function call_weak(FooRef f) : int return weak_param(f) end
         function weak_clear() saved = nil end
 
         function make_bar() : float
@@ -4997,17 +4997,17 @@ void unit_test_compile_object_types()
         function make_nothing() : int return 1 end
         function sum_list(unsigned n) : int
             int total = 0
-            for Foo f in MakeFooList(n) do total = total + f:GetValue() end
+            for FooRef f in MakeFooList(n) do total = total + f:GetValue() end
             return total
         end
         function count_loop(unsigned n) : int
             int times = 0
-            for Foo f in MakeFooList(n) do times = times + 1 end
+            for FooRef f in MakeFooList(n) do times = times + 1 end
             return times
         end
         function first_two() : int
             int total = 0
-            for Foo f in MakeFooList(3) do
+            for FooRef f in MakeFooList(3) do
                 if total >= 30 then break end
                 total = total + f:GetValue()
             end
@@ -5015,14 +5015,14 @@ void unit_test_compile_object_types()
         end
         function nested() : int
             int pairs = 0
-            for Foo a in MakeFooList(3) do
-                for Foo b in MakeFooList(2) do pairs = pairs + 1 end
+            for FooRef a in MakeFooList(3) do
+                for FooRef b in MakeFooList(2) do pairs = pairs + 1 end
             end
             return pairs
         end
         function skip_middle() : int
             int total = 0
-            for Foo f in MakeFooList(3) do
+            for FooRef f in MakeFooList(3) do
                 if f:GetValue() == 20 then continue end
                 total = total + f:GetValue()
             end
@@ -5030,8 +5030,8 @@ void unit_test_compile_object_types()
         end
         function continue_inner() : int
             int total = 0
-            for Foo a in MakeFooList(3) do
-                for Foo b in MakeFooList(3) do
+            for FooRef a in MakeFooList(3) do
+                for FooRef b in MakeFooList(3) do
                     if b:GetValue() == 20 then continue end
                     total = total + 1
                 end
@@ -5049,14 +5049,14 @@ void unit_test_compile_object_types()
         function with_local() : int
             FooList list = MakeFooList(2)
             int total = 0
-            for Foo f in list do total = total + f:GetValue() end
-            for Foo f in list do total = total + f:GetValue() end
+            for FooRef f in list do total = total + f:GetValue() end
+            for FooRef f in list do total = total + f:GetValue() end
             return total
         end
         function same_loop_var_twice() : int
             int total = 0
-            for Foo f in MakeFooList(1) do total = total + 1 end
-            for Foo f in MakeFooList(2) do total = total + 10 end
+            for FooRef f in MakeFooList(1) do total = total + 1 end
+            for FooRef f in MakeFooList(2) do total = total + 10 end
             return total
         end
         function sum_bag(bool there) : int
@@ -5075,13 +5075,13 @@ void unit_test_compile_object_types()
         end
         function elements_as_objects() : int
             int total = 0
-            for Foo f in MakeFooList(3) do
-                FooRef ref = FooRef(f)
-                total = total + ref:Get():GetValue()
+            for FooRef f in MakeFooList(3) do
+                FooRef ref = f
+                total = total + ref:GetValue()
             end
             return total
         end
-        function field_of_arg(Foo f) : int return f.readonly end
+        function field_of_arg(FooRef f) : int return f.readonly end
         function return_owned() : float
             Bar b = give_bar()
             return b.x
@@ -5103,19 +5103,19 @@ void unit_test_compile_object_types()
     )");
 
     // borrowed objects
-    TEST_REQUIRE(s.Call("value_of", {O(&g_foos[1])}).i == 20);
-    TEST_REQUIRE(s.Call("next_value", {O(&g_foos[0])}).i == 20);
-    TEST_REQUIRE(s.Call("next_value", {O(&g_foos[1])}).i == -1);
+    TEST_REQUIRE(s.Call("value_of", {Borrowed(&g_foos[1])}).i == 20);
+    TEST_REQUIRE(s.Call("next_value", {Borrowed(&g_foos[0])}).i == 20);
+    TEST_REQUIRE(s.Call("next_value", {Borrowed(&g_foos[1])}).i == -1);
     TEST_REQUIRE(s.Call("is_nil", {O(nullptr)}).i == 1);
-    TEST_REQUIRE(s.Call("is_nil", {O(&g_foos[0])}).i == 0);
+    TEST_REQUIRE(s.Call("is_nil", {Borrowed(&g_foos[0])}).i == 0);
     TEST_REQUIRE(s.Call("is_nil_rev", {O(nullptr)}).i == 1);
-    TEST_REQUIRE(s.Call("not_nil", {O(&g_foos[0])}).i == 1);
+    TEST_REQUIRE(s.Call("not_nil", {Borrowed(&g_foos[0])}).i == 1);
     TEST_REQUIRE(s.Call("not_nil", {O(nullptr)}).i == 0);
     TEST_REQUIRE(s.Call("nil_local").i == 1);
     TEST_REQUIRE(s.Call("find_value", {U(2)}).i == 30);
     TEST_REQUIRE(s.Call("find_value", {U(3)}).i == -100);
-    TEST_REQUIRE(s.Call("same", {O(&g_foos[0]), O(&g_foos[0])}).i == 1);
-    TEST_REQUIRE(s.Call("same", {O(&g_foos[0]), O(&g_foos[1])}).i == 0);
+    TEST_REQUIRE(s.Call("same", {Borrowed(&g_foos[0]), Borrowed(&g_foos[0])}).i == 1);
+    TEST_REQUIRE(s.Call("same", {Borrowed(&g_foos[0]), Borrowed(&g_foos[1])}).i == 0);
     TEST_REQUIRE(s.Call("same", {O(nullptr), O(nullptr)}).i == 1);
     // pointers that only differ in the upper half are different objects
     // (a 32 bit target, WASM, doesn't have an upper half)
@@ -5125,27 +5125,27 @@ void unit_test_compile_object_types()
     TEST_REQUIRE(s.Call("differ", {O(reinterpret_cast<void*>(0x100000010ull)), O(reinterpret_cast<void*>(0x100000010ull))}).i == 0);
 #endif
     // a field with a setter
-    s.Call("set_value", {O(&g_foos[2]), I(31)});
-    TEST_REQUIRE(s.Call("get_value", {O(&g_foos[2])}).i == 31);
-    s.Call("set_value", {O(&g_foos[2]), I(30)});
+    s.Call("set_value", {Borrowed(&g_foos[2]), I(31)});
+    TEST_REQUIRE(s.Call("get_value", {Borrowed(&g_foos[2])}).i == 31);
+    s.Call("set_value", {Borrowed(&g_foos[2]), I(30)});
     TEST_REQUIRE(s.Call("pass_nil").i == -1);
     {
-        const auto name = s.Call("name_of", {O(&g_foos[0])});
+        const auto name = s.Call("name_of", {Borrowed(&g_foos[0])});
         TEST_REQUIRE(std::string(name.s.data, name.s.size) == "first");
     }
 
     // a weak reference to an object
     TEST_REQUIRE(s.Call("saved_is_nil").i == 1);
     TEST_REQUIRE(s.Call("saved_value").i == -1);
-    s.Call("save", {O(&g_foos[1])});
+    s.Call("save", {Borrowed(&g_foos[1])});
     TEST_REQUIRE(s.Call("saved_is_nil").i == 0);
     TEST_REQUIRE(s.Call("saved_value").i == 20);
     TEST_REQUIRE(s.Call("saved_chain").i == 20);
     g_foos[1].value = 21;
     TEST_REQUIRE(s.Call("saved_value").i == 21);
-    TEST_REQUIRE(s.Call("call_weak", {O(&g_foos[2])}).i == 30);
+    TEST_REQUIRE(s.Call("call_weak", {Borrowed(&g_foos[2])}).i == 30);
     TEST_REQUIRE(s.Call("call_weak", {O(nullptr)}).i == -1);
-    s.Call("save_other", {O(&g_foos[2])});
+    s.Call("save_other", {Borrowed(&g_foos[2])});
     TEST_REQUIRE(s.Call("saved_is_other").i == 0);
     // nothing is dead so nothing is cleared
     TEST_REQUIRE(s.vm.ClearDeadReferences() == 0);
@@ -5159,11 +5159,11 @@ void unit_test_compile_object_types()
     TEST_REQUIRE(s.vm.ClearDeadReferences() == 0);
     // the same object can be referenced again, and the reference can be dropped
     g_foos[1].dead = false;
-    s.Call("save", {O(&g_foos[1])});
+    s.Call("save", {Borrowed(&g_foos[1])});
     TEST_REQUIRE(s.Call("saved_value").i == 21);
     s.Call("weak_clear");
     TEST_REQUIRE(s.Call("saved_is_nil").i == 1);
-    s.Call("save", {O(&g_foos[0])});
+    s.Call("save", {Borrowed(&g_foos[0])});
     s.Call("save_nil");
     TEST_REQUIRE(s.Call("saved_is_nil").i == 1);
 
@@ -5225,7 +5225,7 @@ void unit_test_compile_object_types()
     TEST_REQUIRE(FooList::live == 0);
 
     // the field that has no setter
-    TEST_REQUIRE(s.Call("field_of_arg", {O(&g_foos[2])}).i == 30);
+    TEST_REQUIRE(s.Call("field_of_arg", {Borrowed(&g_foos[2])}).i == 30);
 
     // the errors of the host's types
     const auto expect = [](const std::string& source, const std::string& message) {
@@ -5234,22 +5234,26 @@ void unit_test_compile_object_types()
             std::fprintf(stderr, "expected '%s' got '%s'\nsource:\n%s\n", message.c_str(), error.c_str(), source.c_str());
         TEST_REQUIRE(error.find(message) != std::string::npos);
     };
-    // borrowed
-    expect("Foo f", "a script variable cannot hold Foo, the object belongs to the engine and is only valid for the call, hold a FooRef instead");
-    expect("Qux q", "a script variable cannot hold Qux, the object belongs to the engine and is only valid for the call, hold a QuxRef instead");
-    expect("function f() Foo x = Foo() end", "'Foo' objects belong to the engine, a script cannot make one");
-    expect("function f(Foo a) : bool return a == 1 end", "the operator '==' cannot be used with Foo and int");
-    expect("function f(Foo a, Bar b) : bool return a == b end", "the operator '==' cannot be used with Foo and Bar");
-    expect("function f(Foo a) : bool return a < a end", "the operator '<' cannot be used with Foo and Foo");
-    expect("function f(Foo a) : int return a.nothing end", "the type 'Foo' has no field 'nothing'");
+    // references to the objects of the engine
+    // (the reference can be kept in a script variable, the object cannot be a value)
+    TEST_REQUIRE(ObjectError("FooRef f").empty());
+    TEST_REQUIRE(ObjectError("QuxRef q").empty());
+    expect("Foo f", "'Foo' objects belong to the engine and are not values, use FooRef");
+    expect("function f(Foo f) end", "'Foo' objects belong to the engine and are not values, use FooRef");
+    expect("function f() FooRef x = Foo() end", "'Foo' objects belong to the engine, a script cannot make one");
+    expect("function f() FooRef x = FooRef() end", "'FooRef' cannot be made by a script");
+    expect("function f(FooRef a) : bool return a == 1 end", "the operator '==' cannot be used with FooRef and int");
+    expect("function f(FooRef a, Bar b) : bool return a == b end", "the operator '==' cannot be used with FooRef and Bar");
+    expect("function f(FooRef a) : bool return a < a end", "the operator '<' cannot be used with FooRef and FooRef");
+    expect("function f(FooRef a) : int return a.nothing end", "the type 'FooRef' has no field 'nothing'");
     expect("function f() : int return nil:GetValue() end", "nil has no methods");
     expect("function f() : int return nil.x end", "nil has no fields");
-    expect("function f(Foo a) a:Nothing() end", "the type 'Foo' has no method 'Nothing'");
-    expect("function f(Foo a) a.readonly = 1 end", "the field 'readonly' of 'Foo' is read-only");
+    expect("function f(FooRef a) a:Nothing() end", "the type 'FooRef' has no method 'Nothing'");
+    expect("function f(FooRef a) a.readonly = 1 end", "the field 'readonly' of 'FooRef' is read-only");
     expect("function f() int x = nil end", "the value of 'x' must be int but it is nil");
-    expect("function f() Foo x = 5 end", "the value of 'x' must be Foo but it is int");
+    expect("function f() FooRef x = 5 end", "the value of 'x' must be FooRef but it is int");
     // owned
-    expect("Bar b", "a script variable cannot hold a Bar, the object lives only for the call");
+    expect("Bar b", "a script variable cannot hold a Bar, the value lives only for the call");
     expect("function f() Bar b = nil end", "the value of 'b' must be Bar but it is nil");
     expect("function f(Bar b) : bool return b == nil end", "the operator '==' cannot be used with Bar and nil");
     expect("function f() Bar b = Bar(1.0) end", "'Bar.new' takes 0 arguments but 1 is given");
@@ -5260,40 +5264,39 @@ void unit_test_compile_object_types()
     expect("function f() Bar b = Bar()\n b.nothing = 1 end", "the type 'Bar' has no field 'nothing'");
     expect("function f() Bar b = Bar()\n b.text = 5 end", "the value assigned to 'text' must be string but it is int");
     // loops over objects
-    expect("function f() for Foo x in 5 do end end", "a loop goes through an object that has Count() and Get(index), not int");
-    expect("function f() for Foo x in nil do end end", "a loop goes through an object that has Count() and Get(index), not nil");
-    expect("function f(Foo a) for Foo x in a do end end", "'Foo' has no Count()");
-    expect("function f(Half h) for int x in h do end end", "'Half' has no Get()");
-    expect("function f(Odd o) for int x in o do end end", "'Odd.Count' must take no arguments and return an unsigned to be used in a loop");
-    expect("function f(BadGet o) for int x in o do end end", "'BadGet.Get' must take an unsigned index and return the element to be used in a loop");
-    expect("function f() for int x in MakeFooList(1) do end end", "the elements of the loop must be int but it is Foo");
-    expect("function f() for Foo x in TheBag(true) do end end", "the elements of the loop must be Foo but it is int");
-    expect("function f() for Foo x in MakeFooList(1) do x = nil end end", "cannot assign to the loop variable 'x'");
-    expect("function f() for Foo x in MakeFooList(1) do end\n x:GetValue() end", "unknown name 'x'");
-    expect("function f(FooRef r) for Foo x in r do end end", "a FooRef only has the method Get(), the object has the others");
-    // weak
-    expect("function f(FooRef r) : int return r:GetValue() end", "a FooRef only has the method Get(), the object has the others");
-    expect("function f(FooRef r) : int return r.value end", "a FooRef only has the method Get(), the object has the fields");
-    expect("function f(FooRef r) r.value = 1 end", "a FooRef only has the method Get(), the object has the fields");
-    expect("function f(FooRef r) : int return ReadFoo(r) end", "argument 1 of 'ReadFoo' must be Foo but it is FooRef");
-    expect("function f(FooRef r) Foo x = r end", "the value of 'x' must be Foo but it is FooRef");
-    expect("function f(Foo a) FooRef r = a end", "the value of 'r' must be FooRef but it is Foo");
-    expect("function f(Foo a) : int return FooRef(a, a) end", "'FooRef' takes 1 argument but 2 are given");
-    expect("function f() : int return FooRef(5) end", "the argument of 'FooRef' must be Foo but it is int");
-    expect("function f(FooRef r) : int return r:Get(1) end", "'Get' takes 0 arguments but 1 is given");
+    expect("function f() for FooRef x in 5 do end end", "a loop goes through an object that has Count() and Get(index), not int");
+    expect("function f() for FooRef x in nil do end end", "a loop goes through an object that has Count() and Get(index), not nil");
+    expect("function f(FooRef a) for FooRef x in a do end end", "'FooRef' has no Count()");
+    expect("function f(HalfRef h) for int x in h do end end", "'HalfRef' has no Get()");
+    expect("function f(OddRef o) for int x in o do end end", "'Odd.Count' must take no arguments and return an unsigned to be used in a loop");
+    expect("function f(BadGetRef o) for int x in o do end end", "'BadGet.Get' must take an unsigned index and return the element to be used in a loop");
+    expect("function f() for int x in MakeFooList(1) do end end", "the elements of the loop must be int but it is FooRef");
+    expect("function f() for FooRef x in TheBag(true) do end end", "the elements of the loop must be FooRef but it is int");
+    expect("function f() for FooRef x in MakeFooList(1) do x = nil end end", "cannot assign to the loop variable 'x'");
+    expect("function f() for FooRef x in MakeFooList(1) do end\n x:GetValue() end", "unknown name 'x'");
+    // a reference is a type of its own and nothing else is converted to it
+    expect("function f(FooRef r) : int return FooRef(r) end", "'FooRef' cannot be made by a script");
+    expect("function f(FooRef r) FooRef x = Bar() end", "the value of 'x' must be FooRef but it is Bar");
+    expect("function f(FooRef r) Bar x = r end", "the value of 'x' must be Bar but it is FooRef");
+    expect("function f(QuxRef r) FooRef x = r end", "the value of 'x' must be FooRef but it is QuxRef");
+    // the natives that take a value take a reference too, the ones that take a reference only take a reference
+    TEST_REQUIRE(ObjectError("function f(FooRef r) : int return ReadFooRef(r) end").empty());
+    TEST_REQUIRE(ObjectError("function f(FooRef r) : int return ReadFoo(r) + ReadFoo(nil) end").empty());
+    expect("function f(Bar b) : int return ReadFoo(b) end", "argument 1 of 'ReadFoo' must be FooRef but it is Bar");
+    expect("function f() : int return ReadFooRef(nil) end", "argument 1 of 'ReadFooRef' must be Foo but it is nil");
     TEST_REQUIRE(ObjectError("function f(FooRef r) : bool return r == nil end").empty());
-    TEST_REQUIRE(ObjectError("FooRef r\nfunction f(Foo a) r = FooRef(a)\n r = nil end").empty());
+    TEST_REQUIRE(ObjectError("FooRef r\nfunction f(FooRef a) r = a\n r = nil end").empty());
     // host globals
     expect("function f() Primary = nil end", "'Primary' is an object of the host and cannot be assigned to");
-    expect("function f(Foo a) Primary = a end", "'Primary' is an object of the host and cannot be assigned to");
+    expect("function f(FooRef a) Primary = a end", "'Primary' is an object of the host and cannot be assigned to");
     expect("int Primary", "'Primary' is the name of an object of the host and cannot be used as a name");
     expect("function Primary() end", "'Primary' is the name of an object of the host and cannot be used as a name");
-    expect("function f() : int return Primary end", "the returned value must be int but it is Foo");
-    expect("function f() : int return Primary:Nothing() end", "the type 'Foo' has no method 'Nothing'");
-    expect("function f() Foo x = Primary\n Primary:SetValue(1.5) end", "argument 1 of 'Foo.SetValue' must be int but it is float");
+    expect("function f() : int return Primary end", "the returned value must be int but it is FooRef");
+    expect("function f() : int return Primary:Nothing() end", "the type 'FooRef' has no method 'Nothing'");
+    expect("function f() FooRef x = Primary\n Primary:SetValue(1.5) end", "argument 1 of 'Foo.SetValue' must be int but it is float");
     TEST_REQUIRE(ObjectError("function f() : int return Primary:GetValue() + Secondary:GetValue() end").empty());
     TEST_REQUIRE(ObjectError("function f() : bool return Primary == Secondary end").empty());
-    TEST_REQUIRE(ObjectError("FooRef r\nfunction f() r = FooRef(Primary) end").empty());
+    TEST_REQUIRE(ObjectError("FooRef r\nfunction f() r = Primary end").empty());
     // the names of the types are taken
     expect("function Foo() end", "'Foo' is the name of a type and cannot be used as a name");
     expect("int FooRef", "'FooRef' is the name of a type and cannot be used as a name");
@@ -5306,12 +5309,13 @@ void unit_test_compile_object_types()
             function is_set() : bool return Secondary ~= nil end
             function same_object() : bool return Primary == Secondary end
             function via_local() : int
-                Foo f = Primary
+                FooRef f = Primary
                 f:SetValue(f:GetValue() + 1)
                 return f:GetValue()
             end
             function remember() : bool
-                return FooRef(Primary):Get() == Primary
+                FooRef r = Primary
+                return r == Primary
             end
             function pass_along() : int return ReadFoo(Secondary) end
         )";
@@ -5327,8 +5331,8 @@ void unit_test_compile_object_types()
         TEST_REQUIRE(primary != secondary);
 
         Slot table[2];
-        table[primary]   = O(&g_foos[0]);
-        table[secondary] = O(&g_foos[2]);
+        table[primary]   = Borrowed(&g_foos[0]);
+        table[secondary] = Borrowed(&g_foos[2]);
         // one table for both VMs
         a.vm.SetHostGlobals(table, 2);
         b.vm.SetHostGlobals(table, 2);
@@ -5342,7 +5346,7 @@ void unit_test_compile_object_types()
         TEST_REQUIRE(a.Call("via_local").i == 11);
         g_foos[0].value = 10;
         // the host changes the table between the calls and the VMs see it
-        table[primary] = O(&g_foos[1]);
+        table[primary] = Borrowed(&g_foos[1]);
         TEST_REQUIRE(a.Call("first").i == g_foos[1].value);
         TEST_REQUIRE(b.Call("first").i == g_foos[1].value);
         table[secondary] = table[primary];
@@ -5382,12 +5386,12 @@ void unit_test_compile_object_types()
     // where it happened.
     {
         ObjScript t(R"(
-            function method_of(Foo f) : int return f:GetValue() end
-            function field_of(Foo f) : int return f.readonly end
-            function set_field_of(Foo f) f.value = 1 end
-            function via_ref(FooRef r) : int return r:Get():GetValue() end
+            function method_of(FooRef f) : int return f:GetValue() end
+            function field_of(FooRef f) : int return f.readonly end
+            function set_field_of(FooRef f) f.value = 1 end
+            function via_ref(FooRef r) : int return r:GetNext():GetValue() end
             function nil_method() : int
-                Foo f = nil
+                FooRef f = nil
                 return f:GetValue()
             end
             function outer() : int return nil_method() end
@@ -5413,7 +5417,7 @@ void unit_test_compile_object_types()
         TEST_REQUIRE(Contains(output, "at nil_method"));
         TEST_REQUIRE(Contains(output, "at outer"));
         // and nothing happens when the object is there
-        TEST_REQUIRE(!Fails(&t.vm, method_of, {O(&g_foos[0])}, &output));
+        TEST_REQUIRE(!Fails(&t.vm, method_of, {Borrowed(&g_foos[0])}, &output));
     }
 
     // The scripts are content and they are wrong sometimes. A script error stops the
@@ -5426,16 +5430,16 @@ void unit_test_compile_object_types()
         // (the lines are counted in the text: the first one is line 1)
         const std::string source =
             "int calls = 0\n"                                      // 1
-            "function inner(Foo f) : int\n"                        // 2
+            "function inner(FooRef f) : int\n"                        // 2
             "    calls = calls + 1\n"                              // 3
             "    return f:GetValue()\n"                            // 4
             "end\n"                                                // 5
-            "function outer(Foo f) : int\n"                        // 6
+            "function outer(FooRef f) : int\n"                        // 6
             "    int x = 1\n"                                      // 7
             "    return inner(f) + x\n"                            // 8
             "end\n"                                                // 9
             "function get_calls() : int return calls end\n"        // 10
-            "function make_and_fail(Foo f) : int\n"                // 11
+            "function make_and_fail(FooRef f) : int\n"                // 11
             "    Bar b = Bar()\n"                                  // 12
             "    b.x = 1.0\n"                                      // 13
             "    return f:GetValue()\n"                            // 14
@@ -5445,7 +5449,7 @@ void unit_test_compile_object_types()
             "end\n"                                                // 18
             "function narrow(int n) : int return PickNarrow(n) end\n"
             "function narrow_u(unsigned n) : int return PickUnsignedNarrow(n) end\n"
-            "function by_ref(Foo f) : int return ReadFooRef(f) end\n"
+            "function by_ref(FooRef f) : int return ReadFooRef(f) end\n"
             "function recurse(int n) : int return recurse(n + 1) + 1 end\n"
             "function divide(int a, int b) : int return a / b end\n"
             "function grow() : unsigned\n"
@@ -5470,7 +5474,7 @@ void unit_test_compile_object_types()
         // the script is stopped but it went on until the error and the state is as it was left
         TEST_REQUIRE(CallOrFail(t.vm, find("get_calls")).i == 1);
         // the VM happens to work after the error (not guaranteed, see the note above)
-        TEST_REQUIRE(!Fails(&t.vm, find("outer"), {O(&g_foos[0])}, &error));
+        TEST_REQUIRE(!Fails(&t.vm, find("outer"), {Borrowed(&g_foos[0])}, &error));
         TEST_REQUIRE(CallOrFail(t.vm, find("get_calls")).i == 2);
         TEST_REQUIRE(CallOrFail(t.vm, find("ok")).i == 7);
 
@@ -5495,7 +5499,7 @@ void unit_test_compile_object_types()
         // an object that is passed by reference must be there. A pointer can be nil
         TEST_REQUIRE(Fails(&t.vm, find("by_ref"), {O(nullptr)}, &error));
         TEST_REQUIRE(Contains(error, "ReadFooRef: argument 1 is nil"));
-        TEST_REQUIRE(!Fails(&t.vm, find("by_ref"), {O(&g_foos[0])}, &error));
+        TEST_REQUIRE(!Fails(&t.vm, find("by_ref"), {Borrowed(&g_foos[0])}, &error));
 
         // the VM's own limits are the script's errors too
         TEST_REQUIRE(Fails(&t.vm, find("recurse"), {I(0)}, &error));
@@ -5516,7 +5520,7 @@ void unit_test_compile_object_types()
         TEST_REQUIRE(Bar::live == 0);
         {
             ObjScript t(R"(
-                function make_and_fail(Foo f) : int
+                function make_and_fail(FooRef f) : int
                     Bar a = Bar()
                     Bar b = Bar()
                     a.x = 1.0
@@ -5706,8 +5710,8 @@ void unit_test_compile_import_export()
                 return s .. '!'
             end
             export function Last() : string return last end
-            export function Describe(Foo f, string prefix) : string return prefix .. tostring(f:GetValue()) end
-            export function Touch(Foo f) f:SetValue(f:GetValue() + 1) end
+            export function Describe(FooRef f, string prefix) : string return prefix .. tostring(f:GetValue()) end
+            export function Touch(FooRef f) f:SetValue(f:GetValue() + 1) end
             export function Mixed(float x, double d, unsigned u, bool b, vec2 v) : double
                 if not b then return -1.0 end
                 return double(x) + d + double(u) + double(v.x) + double(v.y)
@@ -5730,8 +5734,8 @@ void unit_test_compile_import_export()
             function calls() : int return Beta.Calls() end
             function strings() : string return Beta.Echo('hi') .. Beta.Echo('yo') end
             function last() : string return Beta.Last() end
-            function describe(Foo f) : string return Beta.Describe(f, 'v=') end
-            function touch(Foo f)
+            function describe(FooRef f) : string return Beta.Describe(f, 'v=') end
+            function touch(FooRef f)
                 Beta.Touch(f)
                 Beta.Touch(f)
             end
@@ -5766,8 +5770,8 @@ void unit_test_compile_import_export()
         TEST_REQUIRE(Text(c.Call("Alpha", "strings")) == "hi!yo!");
         TEST_REQUIRE(Text(c.Call("Alpha", "last")) == "yo");
         // objects of the host and strings as arguments
-        TEST_REQUIRE(Text(c.Call("Alpha", "describe", {O(&g_foos[0])})) == "v=10");
-        c.Call("Alpha", "touch", {O(&g_foos[0])});
+        TEST_REQUIRE(Text(c.Call("Alpha", "describe", {Borrowed(&g_foos[0])})) == "v=10");
+        c.Call("Alpha", "touch", {Borrowed(&g_foos[0])});
         TEST_REQUIRE(g_foos[0].value == 12);
         TEST_REQUIRE(c.Call("Alpha", "mixed", {B(true)}).d == 1.5 + 0.25 + 4.0 + 1.0 + 2.0);
         TEST_REQUIRE(c.Call("Alpha", "mixed", {B(false)}).d == -1.0);
@@ -5850,7 +5854,7 @@ void unit_test_compile_import_export()
         Cluster c;
         c.sources["Beta"] = R"(
             export function Add(int a, int b) : int return a + b end
-            export function Obj(Foo f) : Foo return f end
+            export function Obj(FooRef f) : FooRef return f end
             function hidden() : int return 7 end
         )";
         const auto works = [&](const std::string& source) {
@@ -5862,7 +5866,7 @@ void unit_test_compile_import_export()
             c.parts.erase("Main");
         };
         works("import('Beta')\nfunction f() : int return Beta.Add(1, 2) end");
-        works("import('Beta') as B\nfunction f(Foo x) : Foo return B.Obj(x) end");
+        works("import('Beta') as B\nfunction f(FooRef x) : FooRef return B.Obj(x) end");
         // the calls can be anywhere that an expression can be
         works("import('Beta')\nfunction f(int a) : bool return Beta.Add(a, 1) > 2 and Beta.Add(a, 2) < 9 end");
     }
@@ -5870,7 +5874,7 @@ void unit_test_compile_import_export()
         Cluster c;
         c.sources["Beta"] = R"(
             export function Add(int a, int b) : int return a + b end
-            export function Obj(Foo f) : Foo return f end
+            export function Obj(FooRef f) : FooRef return f end
             function hidden() : int return 7 end
         )";
         const auto works = [&](const std::string& source) {
@@ -5882,7 +5886,7 @@ void unit_test_compile_import_export()
             c.parts.erase("Main");
         };
         works("import('Beta')\nfunction f() : int return Beta.Add(1, 2) end");
-        works("import('Beta') as B\nfunction f(Foo x) : Foo return B.Obj(x) end");
+        works("import('Beta') as B\nfunction f(FooRef x) : FooRef return B.Obj(x) end");
         // the calls can be anywhere that an expression can be
         works("import('Beta')\nfunction f(int a) : bool return Beta.Add(a, 1) > 2 and Beta.Add(a, 2) < 9 end");
     }
@@ -5890,7 +5894,7 @@ void unit_test_compile_import_export()
         Cluster c;
         c.sources["Beta"] = R"(
             export function Add(int a, int b) : int return a + b end
-            export function Obj(Foo f) : Foo return f end
+            export function Obj(FooRef f) : FooRef return f end
             function hidden() : int return 7 end
         )";
         const auto fails = [&](const std::string& source, const std::string& message) {
@@ -5908,7 +5912,7 @@ void unit_test_compile_import_export()
         fails("import('Beta')\nfunction f() : int return Beta.Add(1, 2, 3) end", "'Beta.Add' takes 2 arguments but 3 are given");
         fails("import('Beta')\nfunction f() : int return Beta.Add(1, 2.5) end", "argument 2 of 'Beta.Add' must be int but it is float");
         fails("import('Beta')\nfunction f() : float return Beta.Add(1, 2) end", "the returned value must be float but it is int");
-        fails("import('Beta')\nfunction f(Qux q) : Foo return Beta.Obj(q) end", "argument 1 of 'Beta.Obj' must be Foo but it is Qux");
+        fails("import('Beta')\nfunction f(QuxRef q) : FooRef return Beta.Obj(q) end", "argument 1 of 'Beta.Obj' must be FooRef but it is QuxRef");
         fails("import('Beta')\nfunction f() : int return Beta end", "'Beta' is an imported script, call its functions like Beta.Name(...)");
         fails("import('Beta')\nfunction f() : int return Beta.Add end", "'Beta' is an imported script, call its functions like Beta.Add(...)");
         fails("import('Beta')\nfunction f() Beta:Add(1, 2) end", "'Beta' is an imported script, call its functions like Beta.Name(...)");
@@ -5945,7 +5949,7 @@ void unit_test_compile_import_export()
         c.sources["BadType"] = "export function f(Nothing x) end";
         fails("import('BadType')", "BadType:1:19: unknown type 'Nothing'");
         // exported functions of the script itself
-        fails("export function f() : Bar return Bar() end", "an exported function cannot return a Bar, the object lives only for the call");
+        fails("export function f() : Bar return Bar() end", "an exported function cannot return a Bar, the value lives only for the call");
         c.sources["inc"] = "export function g() end";
         fails("include('inc')", "only the functions of the script itself can be exported, not the functions of an included script");
         // exporting is not a way to avoid the other rules
@@ -5999,13 +6003,13 @@ void unit_test_compile_import_export()
     // the class of an object parameter is part of the signature
     {
         Cluster c;
-        c.sources["Beta"] = "export function Use(Foo f) : int return f:GetValue() end";
-        c.sources["Main"] = "import('Beta')\nfunction f(Foo x) : int return Beta.Use(x) end";
+        c.sources["Beta"] = "export function Use(FooRef f) : int return f:GetValue() end";
+        c.sources["Main"] = "import('Beta')\nfunction f(FooRef x) : int return Beta.Use(x) end";
         TEST_REQUIRE(c.Compile("Beta"));
         TEST_REQUIRE(c.Compile("Main"));
         std::string error;
         TEST_REQUIRE(c.Link("Main", &error));
-        c.sources["Beta"] = "export function Use(Qux f) : int return 1 end";
+        c.sources["Beta"] = "export function Use(QuxRef f) : int return 1 end";
         c.parts.erase("Beta");
         TEST_REQUIRE(c.Compile("Beta"));
         TEST_REQUIRE(!c.Link("Main", &error));
@@ -6871,7 +6875,7 @@ void unit_test_host_libraries()
             return physics.Apply(m * m, q) + physics.Apply(physics.Place(q, 0.0), p)
         end
         function poke(int n) physics.Poke(n) physics.Poke(n * 2) end
-        function count_of(Foo f) : int return physics.CountOf(f) end
+        function count_of(FooRef f) : int return physics.CountOf(f) end
         function narrow(int n) : int return physics.Narrow(n) end
         function rotate1(float a) : float return physics.Rotate(a) end
         function rotate2(float a, float b) : float return physics.Rotate(a, b) end
@@ -6879,8 +6883,8 @@ void unit_test_host_libraries()
         function fail_deep(float v) : float return fail(v) end
         function add(float a, float b) : float return physics.Add(a, b) end
         function add_literals() : float return physics.Add(1.5, 2.0) end
-        function use_foo(Foo f) : int return physics.Use(f) end
-        function use_qux(Qux q) : int return physics.Use(q) end
+        function use_foo(FooRef f) : int return physics.Use(f) end
+        function use_qux(QuxRef q) : int return physics.Use(q) end
         function math_clamp(float v) : float return math.clamp(v, 1.0, 2.0) end
         function math_clamp_int(int v) : int return math.clamp(v, 1, 2) end
         function math_still(float v) : float return math.sin(v) + math.pi end
@@ -7021,9 +7025,10 @@ void unit_test_host_libraries_errors()
     ExpectPhysError("function f() : float return physics.Scale(true) end", "1:", "'physics.Scale' cannot be used with bool");
     ExpectPhysError("function f() : int return physics.Scale(2.5) end", "1:", "the returned value must be int but it is float");
     ExpectPhysError("function f() : float return physics.Poke(1) end", "1:", "this call doesn't return a value");
-    ExpectPhysError("function f(Foo a) : int return physics.CountOf(1) end", "1:", "argument 1 of 'physics.CountOf' must be Foo but it is int");
+    ExpectPhysError("function f(FooRef a) : int return physics.CountOf(1) end", "1:", "argument 1 of 'physics.CountOf' must be Foo but it is int");
     // a nil fits both of the overloads
-    ExpectPhysError("function f() : int return physics.Use(nil) end", "1:", "the call of 'physics.Use' is ambiguous");
+    // (a native that takes a value is never given nil)
+    ExpectPhysError("function f() : int return physics.Use(nil) end", "1:", "'physics.Use' cannot be used with nil");
 
     // the names of the libraries are not for the script's own use
     ExpectPhysError("physics = 1", "1:", "");
@@ -7238,7 +7243,7 @@ void unit_test_matrix_transform_errors()
     ExpectError("function f(mat4 m) : vec3 return math.decompose(m).nothing end", "1:", "the type 'Decomposition' has no field 'nothing'");
     ExpectError("function f(mat4 m) Decomposition d = math.decompose(m) d.ok = true end", "1:", "the field 'ok' of 'Decomposition' is read-only");
     ExpectError("function f(mat4 m) : vec3 return math.decompose(m):translation() end", "1:", "the type 'Decomposition' has no method 'translation'");
-    ExpectError("Decomposition kept", "1:", "a script variable cannot hold a Decomposition, the object lives only for the call");
+    ExpectError("Decomposition kept", "1:", "a script variable cannot hold a Decomposition, the value lives only for the call");
     ExpectError("function f() : mat4 return math.decompose(mat4()) end", "1:", "the returned value must be mat4 but it is Decomposition");
     ExpectError("function f() : Decomposition return Decomposition() end", "1:", "the host has not given 'Decomposition' a constructor");
     TEST_REQUIRE(g_error_mismatches == 0);
@@ -7405,12 +7410,13 @@ struct Entity {
     Node node;
     std::string GetName() const { return "entity"; }
     bool IsDying() const { return false; }
-    Node* GetNode(size_t) { return &node; }
+    borrowed_ptr<Node> GetNode(size_t) { return &node; }
 };
+bool NodeIsDead(const Node*) { return false; }
 bool EntityIsDead(const Entity*) { return false; }
 struct Scene {
     Entity entity;
-    Entity* FindEntityByInstanceName(const std::string&) { return &entity; }
+    borrowed_ptr<Entity> FindEntityByInstanceName(const std::string&) { return &entity; }
 };
 struct EntityArgs {
     std::string name;
@@ -7421,7 +7427,7 @@ struct EntityArgs {
     void SetPosition(const glm::vec2& p) { position = p; }
 };
 struct Game {
-    Entity* SpawnEntity(const EntityArgs&, const std::string&) { return nullptr; }
+    borrowed_ptr<Entity> SpawnEntity(const EntityArgs&, const std::string&) { return nullptr; }
     void DebugPrint(const std::string&) {}
 };
 } // namespace guide
@@ -7646,10 +7652,10 @@ void unit_test_compile_compound_assignment_and_continue()
     ExpectError("function f(string a) a -= 'x' end", "1:24:", "the operator '-' cannot be used with string and string");
     ExpectError("function f(int a, float b) a += b end", "1:30:", "cannot be used with int and float");
     ExpectError("function f(float a) a /= true end", "1:23:", "the operator '/' cannot be used with float and bool");
-    ExpectError("function f(Node n) n += n end", "1:22:", "cannot be used with Node and Node");
+    ExpectError("function f(NodeRef n) n += n end", "1:25:", "cannot be used with NodeRef and NodeRef");
     // the target is written twice so it cannot have a call in it
-    ExpectError("function f(Node n) n:GetTranslation().x += 1.0 end", "1:", "cannot be a call");
-    ExpectError("function f(Node n) n:Self().x += 1.0 end", "1:", "cannot be a call");
+    ExpectError("function f(NodeRef n) n:GetTranslation().x += 1.0 end", "1:", "cannot be a call");
+    ExpectError("function f(NodeRef n) n:Self().x += 1.0 end", "1:", "cannot be a call");
     ExpectError("function f() Twice(1.0) += 1.0 end", "1:", "cannot be a call");
     ExpectError("function f() 5 += 1 end", "1:14:", "cannot be a call");
     // a loop variable cannot be assigned
@@ -7676,23 +7682,22 @@ void unit_test_compile_user_guide()
 
     Registry registry;
     BindMathLibrary(registry);
-    registry.BindClass<guide::Node>("EntityNode");
+    registry.BindClass<guide::Node, &guide::NodeIsDead>("EntityNode", Usage::Ref);
     registry.BindMethod<&guide::Node::GetTranslation>("EntityNode.GetTranslation");
     registry.BindMethod<&guide::Node::SetTranslation>("EntityNode.SetTranslation");
     registry.BindMethod<&guide::Node::SetRotation>("EntityNode.SetRotation");
-    registry.BindClass<guide::Entity>("Entity");
+    registry.BindClass<guide::Entity, &guide::EntityIsDead>("Entity", Usage::Ref);
     registry.BindMethod<&guide::Entity::GetName>("Entity.GetName");
     registry.BindMethod<&guide::Entity::IsDying>("Entity.IsDying");
     registry.BindMethod<&guide::Entity::GetNode>("Entity.GetNode");
-    registry.BindWeakClass<guide::Entity, &guide::EntityIsDead>("EntityRef");
-    registry.BindClass<guide::Scene>("Scene");
+    registry.BindClass<guide::Scene>("Scene", Usage::Ref);
     registry.BindMethod<&guide::Scene::FindEntityByInstanceName>("Scene.FindEntityByInstanceName");
     registry.BindGlobal<guide::Scene>("Scene");
-    registry.BindOwnedClass<guide::EntityArgs>("EntityArgs", Allocation::Arena);
+    registry.BindClass<guide::EntityArgs>("EntityArgs", Usage::Value);
     registry.BindConstructor<guide::EntityArgs>();
     registry.BindField<&guide::EntityArgs::GetName, &guide::EntityArgs::SetName>("EntityArgs.name");
     registry.BindField<&guide::EntityArgs::GetPosition, &guide::EntityArgs::SetPosition>("EntityArgs.position");
-    registry.BindClass<guide::Game>("Game");
+    registry.BindClass<guide::Game>("Game", Usage::Ref);
     registry.BindMethod<&guide::Game::SpawnEntity>("Game.SpawnEntity");
     registry.BindMethod<&guide::Game::DebugPrint>("Game.DebugPrint");
     registry.BindGlobal<guide::Game>("Game");
@@ -7944,15 +7949,15 @@ void unit_test_compile_errors()
     ExpectError("function f() : float\n  float x = 1.0\n  return x.y\nend", "3:11:", "the type 'float' has no field 'y'");
     ExpectError("function f(vec2 v) : float return v.z end", "1:36:", "the type 'vec2' has no field 'z'");
     ExpectError("function f(vec2 v) : float return v.q end", "1:36:", "the type 'vec2' has no field 'q'");
-    ExpectError("function f(Foo x) end", "1:12:", "unknown type 'Foo'");
-    ExpectError("function f(Node n) n:Nope() end", "1:21:", "the type 'Node' has no method 'Nope'");
+    ExpectError("function f(FooRef x) end", "1:12:", "unknown type 'FooRef'");
+    ExpectError("function f(NodeRef n) n:Nope() end", "1:24:", "the type 'NodeRef' has no method 'Nope'");
     ExpectError("function f(float x) x:Nope() end", "1:22:", "the type 'float' has no methods");
-    ExpectError("function f(Node n) n:SetX(1) end", "1:27:", "argument 1 of 'Node.SetX' must be float but it is int (convert it with float(...))");
-    ExpectError("function f(Node n) n:SetX() end", "1:21:", "'Node.SetX' takes 1 argument but 0 are given");
-    ExpectError("function f(Node n) : int return n:GetX() end", "1:34:", "the returned value must be int but it is float");
-    ExpectError("function f(Node n) float x = n:SetX(1.0) end", "1:31:", "this call doesn't return a value");
-    ExpectError("function f(Node n) : float return n.x end", "1:36:", "the type 'Node' has no field 'x'");
-    ExpectError("function f(Node n) n.x = 1.0 end", "1:21:", "the type 'Node' has no field 'x'");
+    ExpectError("function f(NodeRef n) n:SetX(1) end", "1:30:", "argument 1 of 'Node.SetX' must be float but it is int (convert it with float(...))");
+    ExpectError("function f(NodeRef n) n:SetX() end", "1:24:", "'Node.SetX' takes 1 argument but 0 are given");
+    ExpectError("function f(NodeRef n) : int return n:GetX() end", "1:37:", "the returned value must be int but it is float");
+    ExpectError("function f(NodeRef n) float x = n:SetX(1.0) end", "1:34:", "this call doesn't return a value");
+    ExpectError("function f(NodeRef n) : float return n.x end", "1:39:", "the type 'NodeRef' has no field 'x'");
+    ExpectError("function f(NodeRef n) n.x = 1.0 end", "1:24:", "the type 'NodeRef' has no field 'x'");
     ExpectError("function f() : int return 5 / 0 end", "1:29:", "division by zero");
     ExpectError("function f() : int return 5 % 0 end", "1:29:", "division by zero");
     ExpectError("function f() : int return 2147483648 end", "1:27:", "the value 2147483648 does not fit in an int");
@@ -7961,7 +7966,9 @@ void unit_test_compile_errors()
     ExpectError("function f() for int i = 0, 3, 1.0 do end end", "1:32:", "the step of the loop must be int but it is float");
     ExpectError("function f() for bool i = 0, 3 do end end", "1:18:", "a for loop counts with an int, an unsigned, a float or a double");
     ExpectError("function f() for int i = 0.5, 3 do end end", "1:26:", "the first value of the loop must be int");
-    ExpectError("Node n", "1:1:", "a script variable cannot hold Node, the object belongs to the engine");
+    // a reference can be kept in a variable, the object is not a value
+    TEST_REQUIRE(CompileError("NodeRef n").empty());
+    ExpectError("Node n", "1:1:", "'Node' objects belong to the engine and are not values, use NodeRef");
     ExpectError("function f() end\nfunction f() end", "2:1:", "already the name of a function");
     ExpectError("int a\nfunction a() end", "2:1:", "already the name of a script variable");
     ExpectError("int a\nint a", "2:1:", "already the name of a script variable");
@@ -7977,7 +7984,7 @@ void unit_test_compile_errors()
     ExpectError("function f(vec2 a, vec3 b) : float return math.dot(a, b) end", "1:55:", "argument 2 of 'math.dot' must be vec2 but it is vec3");
     ExpectError("function f() : int\n  int x = f\n  return x\nend", "2:11:", "'f' is a function, call it with parentheses");
     ExpectError("function f() 1(2) end", "1:15:", "this expression cannot be called");
-    ExpectError("function f(Node n) Node m end", "1:20:", "a variable of the type 'Node' needs a value");
+    ExpectError("function f(NodeRef n) NodeRef m end", "1:23:", "a variable of the type 'NodeRef' needs a value");
     ExpectError("function f() int a = 1 a = 2.0 end", "1:28:", "the value assigned to 'a' must be int but it is float");
     ExpectError("function f() int a = 1.5 end", "1:22:", "the value of 'a' must be int but it is float");
     ExpectError("int g = 1.5", "1:9:", "the initial value of 'g' must be int but it is float");
@@ -8503,7 +8510,7 @@ float OtherSpeed(Thing* t)                { return t->values[0].f; }
 
 void BindThing(Registry& registry, bool with_vec2 = true)
 {
-    registry.BindClass<Thing>("Thing");
+    registry.BindClass<Thing>("Thing", Usage::Ref);
     registry.BindMethod<&ThingId>("Thing.Id");
     registry.BindMethod<&Describe>("Describe");
     registry.BindMethod<&OtherSpeed>("Thing.OtherSpeed");
@@ -8604,7 +8611,7 @@ void unit_test_compile_self_properties()
     TEST_CASE(test::Type::Feature)
 
     ThingScript s(R"(
-        function Update(Thing t, float game_time, float dt)
+        function Update(ThingRef t, float game_time, float dt)
             t.speed = t.speed + dt * 2.0 + t.limit
             t.count = t.count * 2 + 1
             t.on = not t.on
@@ -8693,45 +8700,45 @@ void unit_test_compile_self_properties()
 
     // Self can be used as the host's type, but the host's type
     // isn't the script's own
-    TEST_REQUIRE(ThingError("function Update(Thing t, float a, float b) Thing other = t\n Describe(other)\n Describe(t) end").empty());
-    TEST_REQUIRE(Contains(ThingError("function F(Self s) end\nfunction Update(Thing t, float a, float b)\n  Thing other = t\n  F(other)\nend"),
-                          "argument 1 of 'F' must be Self but it is Thing"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b)\n  Thing other = t\n  other.speed = 1.0\nend"),
-                          "the type 'Thing' has no field 'speed'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b)\n  Thing other = t\n  float x = other.speed\nend"),
-                          "the type 'Thing' has no field 'speed'"));
+    TEST_REQUIRE(ThingError("function Update(ThingRef t, float a, float b) ThingRef other = t\n Describe(other)\n Describe(t) end").empty());
+    TEST_REQUIRE(Contains(ThingError("function F(Self s) end\nfunction Update(ThingRef t, float a, float b)\n  ThingRef other = t\n  F(other)\nend"),
+                          "argument 1 of 'F' must be Self but it is ThingRef"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b)\n  ThingRef other = t\n  other.speed = 1.0\nend"),
+                          "the type 'ThingRef' has no field 'speed'"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b)\n  ThingRef other = t\n  float x = other.speed\nend"),
+                          "the type 'ThingRef' has no field 'speed'"));
     TEST_REQUIRE(Contains(ThingError("function Get() : Self return nothing end"), "unknown name 'nothing'"));
     // there is no Self when the script has no object.
     TEST_REQUIRE(Contains(CompileError("function F(Self s) end"), "unknown type 'Self'"));
 
     // problems with the properties
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.limit = 1.0 end"), "the property 'limit' is read-only"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.speed = 1 end"), "the value assigned to 'speed' must be float but it is int"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.count = 1.0 end"), "the value assigned to 'count' must be int but it is float"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.on = 1 end"), "the value assigned to 'on' must be bool but it is int"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.pos = vec3(1.0, 1.0, 1.0) end"), "must be vec2 but it is vec3"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.nope = 1 end"), "there is no property 'nope'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) float x = t.nope end"), "there is no property 'nope'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) int x = t.speed end"), "the value of 'x' must be int but it is float"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.speed.x = 1.0 end"), "the type 'float' has no field 'x'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.pos.z = 1.0 end"), "the type 'vec2' has no field 'z'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.pos.x = 1 end"), "the value assigned to 'x' must be float but it is int"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.limit.x = 1.0 end"), "the type 'float' has no field 'x'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.nope.x = 1.0 end"), "there is no property 'nope'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.origin.x = 1.0 end"), "the property 'origin' is read-only"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.origin = vec2(1.0, 1.0) end"), "the property 'origin' is read-only"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.limit = 1.0 end"), "the property 'limit' is read-only"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.speed = 1 end"), "the value assigned to 'speed' must be float but it is int"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.count = 1.0 end"), "the value assigned to 'count' must be int but it is float"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.on = 1 end"), "the value assigned to 'on' must be bool but it is int"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.pos = vec3(1.0, 1.0, 1.0) end"), "must be vec2 but it is vec3"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.nope = 1 end"), "there is no property 'nope'"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) float x = t.nope end"), "there is no property 'nope'"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) int x = t.speed end"), "the value of 'x' must be int but it is float"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.speed.x = 1.0 end"), "the type 'float' has no field 'x'"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.pos.z = 1.0 end"), "the type 'vec2' has no field 'z'"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.pos.x = 1 end"), "the value assigned to 'x' must be float but it is int"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.limit.x = 1.0 end"), "the type 'float' has no field 'x'"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.nope.x = 1.0 end"), "there is no property 'nope'"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.origin.x = 1.0 end"), "the property 'origin' is read-only"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.origin = vec2(1.0, 1.0) end"), "the property 'origin' is read-only"));
     // but it can be read
-    TEST_REQUIRE(ThingError("function Update(Thing t, float a, float b) t.speed = t.origin.x + t.origin.y end").empty());
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.label = 'x' end"), "the property 'label' has the type 'string' which is not supported yet"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) float x = t.label end"), "the property 'label' has the type 'string' which is not supported yet"));
+    TEST_REQUIRE(ThingError("function Update(ThingRef t, float a, float b) t.speed = t.origin.x + t.origin.y end").empty());
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.label = 'x' end"), "the property 'label' has the type 'string' which is not supported yet"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) float x = t.label end"), "the property 'label' has the type 'string' which is not supported yet"));
     // an unused property of an unsupported type is not a problem
-    TEST_REQUIRE(ThingError("function Update(Thing t, float a, float b) t.speed = 1.0 end").empty());
+    TEST_REQUIRE(ThingError("function Update(ThingRef t, float a, float b) t.speed = 1.0 end").empty());
     // the host must have the accessor for the type of the property
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) vec2 p = t.pos end", false),
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) vec2 p = t.pos end", false),
                           "the host does not provide 'Thing.GetProperty_vec2'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) t.pos = vec2(1.0, 1.0) end", false),
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.pos = vec2(1.0, 1.0) end", false),
                           "the host does not provide 'Thing.SetProperty_vec2'"));
-    TEST_REQUIRE(ThingError("function Update(Thing t, float a, float b) t.speed = 1.0 end", false).empty());
+    TEST_REQUIRE(ThingError("function Update(ThingRef t, float a, float b) t.speed = 1.0 end", false).empty());
 
     // the host's accessors must have the right parameters. Here the getter
     // for floats takes a float as the index.
@@ -8743,7 +8750,7 @@ void unit_test_compile_self_properties()
             static float Get(Thing* t, int i) { return t->values[0].f + i; }
         };
         Registry broken;
-        broken.BindClass<Thing>("Thing");
+        broken.BindClass<Thing>("Thing", Usage::Ref);
         broken.BindMethod<&Wrong::Get>("Thing.GetProperty_float");
         SelfDesc desc = MakeThingDesc();
         CompileOptions options;
@@ -8751,20 +8758,20 @@ void unit_test_compile_self_properties()
         options.self = &desc;
         Program program;
         Error error;
-        TEST_REQUIRE(!Compile("function Update(Thing t, float a, float b) float x = t.speed end", options, &program, &error));
+        TEST_REQUIRE(!Compile("function Update(ThingRef t, float a, float b) float x = t.speed end", options, &program, &error));
         TEST_REQUIRE(Contains(error.Format(), "the host's 'Thing.GetProperty_float' has the wrong parameters"));
     }
 
     // the callbacks
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t) end"), "must be declared as Update(Thing, float, float)"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, int b) end"), "must be declared as Update(Thing, float, float)"));
-    TEST_REQUIRE(Contains(ThingError("function Update(int t, float a, float b) end"), "must be declared as Update(Thing, float, float)"));
-    TEST_REQUIRE(Contains(ThingError("function Update(Thing t, float a, float b) : int return 1 end"), "must be declared as Update(Thing, float, float)"));
-    TEST_REQUIRE(Contains(ThingError("function Begin(Thing t, float a) end"), "must be declared as Begin(Thing)"));
-    TEST_REQUIRE(ThingError("function Begin(Thing t) end\nfunction Update(Self t, float a, float b) end").empty());
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t) end"), "must be declared as Update(ThingRef, float, float)"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, int b) end"), "must be declared as Update(ThingRef, float, float)"));
+    TEST_REQUIRE(Contains(ThingError("function Update(int t, float a, float b) end"), "must be declared as Update(ThingRef, float, float)"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) : int return 1 end"), "must be declared as Update(ThingRef, float, float)"));
+    TEST_REQUIRE(Contains(ThingError("function Begin(ThingRef t, float a) end"), "must be declared as Begin(ThingRef)"));
+    TEST_REQUIRE(ThingError("function Begin(ThingRef t) end\nfunction Update(Self t, float a, float b) end").empty());
     // the functions that are not callbacks are free to have any parameters
     TEST_REQUIRE(ThingError("function Other(int a) end").empty());
-    TEST_REQUIRE(ThingError("function Other(Thing t, float a) end").empty());
+    TEST_REQUIRE(ThingError("function Other(ThingRef t, float a) end").empty());
 }
 
 // The methods of a class can have overloads: the same name with other parameter types. The
@@ -8792,7 +8799,7 @@ void unit_test_compile_method_overloads()
 
     using overloads::Pad;
     Registry registry;
-    registry.BindClass<Pad>("Pad");
+    registry.BindClass<Pad>("Pad", Usage::Ref);
     registry.BindMethod<Overload<void(const glm::vec2&)>(&Pad::Move)>("Pad.Move");
     registry.BindMethod<Overload<void(float, float)>(&Pad::Move)>("Pad.Move");
     registry.BindMethod<Overload<void()>(&Pad::Step)>("Pad.Step");
@@ -8808,7 +8815,7 @@ void unit_test_compile_method_overloads()
     Program program;
     Error error;
     const std::string source = R"(
-        function f(Pad p, float x)
+        function f(PadRef p, float x)
             p:Move(vec2(1.0, 2.0))
             p:Move(10.0, 20.0)
             p:Move(x, x)
@@ -8821,7 +8828,7 @@ void unit_test_compile_method_overloads()
             float scaled = 2.0
             p:Scale(scaled)
         end
-        function g(Pad p) : vec2 return p:Pos() end
+        function g(PadRef p) : vec2 return p:Pos() end
     )";
     if (!Compile(source, options, &program, &error))
     {
@@ -8851,7 +8858,7 @@ void unit_test_compile_method_overloads()
     const auto expect = [&](const std::string& body, const std::string& message) {
         Program p;
         Error e;
-        const auto source = "function f(Pad p) " + body + " end";
+        const auto source = "function f(PadRef p) " + body + " end";
         TEST_REQUIRE(!Compile(source, options, &p, &e));
         if (e.Format().find(message) == std::string::npos)
         {
@@ -8862,6 +8869,582 @@ void unit_test_compile_method_overloads()
     expect("p:Move(1.0, 2.0, 3.0)", "'Pad.Move' takes 1 or 2 arguments but 3 are given");
     expect("p:Move(true)", "argument 1 of 'Pad.Move' cannot be bool");
     expect("p:Move(\"a\", 1.0)", "argument 1 of 'Pad.Move' cannot be string");
+}
+
+// --- the references to the objects of the host: what keeps the object valid ---
+namespace refs {
+
+struct Widget {
+    static int live;
+    int value = 0;
+    bool dead = false;
+    explicit Widget(int v = 0) : value(v) { ++live; }
+    Widget(const Widget& other) : value(other.value) { ++live; }
+    ~Widget() { --live; }
+    int Get() const { return value; }
+    void Set(int v) { value = v; }
+};
+int Widget::live = 0;
+bool WidgetIsDead(const Widget* widget)
+{ return widget->dead; }
+
+// a class that is both a value and a reference
+struct Gadget {
+    int n = 0;
+    int Get() const { return n; }
+    void Set(int v) { n = v; }
+};
+
+// a class that is only a value
+struct Chip {
+    int n = 0;
+    int Get() const { return n; }
+    void Set(int v) { n = v; }
+};
+Chip g_chip;
+
+// a class whose objects are only valid in the function that gets them (Usage::Scoped)
+struct Probe {
+    int n = 0;
+    int Get() const { return n; }
+    void Set(int v) { n = v; }
+};
+Probe g_probe;
+
+Widget g_perma(100);
+Widget g_borrowed[2] = {Widget(1), Widget(2)};
+std::shared_ptr<Widget> g_shared;
+Gadget g_gadget;
+
+perma_ptr<Widget> PermaWidget()
+{ return &g_perma; }
+scoped_ptr<Probe> PeekProbe(bool there)
+{ return there ? &g_probe : nullptr; }
+int ReadProbe(const Probe* probe)
+{ return probe->n + 5000; }
+// the objects that the engine gives are pointers that say how long they live, or copies
+Chip ChipCopy()
+{ return g_chip; }
+borrowed_ptr<Widget> BorrowedWidget(unsigned i)
+{ return i < 2 ? &g_borrowed[i] : nullptr; }
+std::shared_ptr<Widget> HostShared(int v)
+{
+    g_shared = std::make_shared<Widget>(v);
+    return g_shared;
+}
+std::unique_ptr<Widget> GiveWidget(int v)
+{ return v < 0 ? nullptr : std::make_unique<Widget>(v); }
+
+int ReadPtr(const Widget* widget)
+{ return widget->value; }
+int ReadRef(const Widget& widget)
+{ return widget.value; }
+int ReadNullable(nullable_ptr<Widget> widget)
+{ return widget ? widget->value : -1; }
+int ReadShared(std::shared_ptr<Widget> widget)
+{ return widget->value; }
+int ReadCopy(Widget widget)
+{ return widget.value; }
+
+// A class whose objects are immutable: the scripts only get references to const objects (std::shared_ptr<const T>)
+// and nothing that changes the object is bound.
+struct Blueprint {
+    int value = 0;
+    explicit Blueprint(int v) : value(v) { ++Widget::live; }
+    ~Blueprint() { --Widget::live; }
+    int Get() const { return value; }
+    void Mutate() { ++value; }
+};
+std::shared_ptr<const Blueprint> g_const_shared;
+std::shared_ptr<const Blueprint> HostConstShared(int v)
+{
+    g_const_shared = std::make_shared<const Blueprint>(v);
+    return g_const_shared;
+}
+int ReadConstShared(std::shared_ptr<const Blueprint> blueprint)
+{ return blueprint->value + 1000; }
+int ReadConstSharedRef(const std::shared_ptr<const Blueprint>& blueprint)
+{ return blueprint->value + 2000; }
+int ReadConstPtr(const Blueprint* blueprint)
+{ return blueprint->value + 3000; }
+std::unique_ptr<const Blueprint> GiveConstBlueprint(int v)
+{ return std::make_unique<const Blueprint>(v); }
+
+Gadget MakeGadget(int n)
+{
+    Gadget g;
+    g.n = n;
+    return g;
+}
+perma_ptr<Gadget> TheGadget()
+{ return &g_gadget; }
+int GadgetConstRef(const Gadget& g)
+{ return g.n + 1000; }
+int GadgetCopy(Gadget g)
+{
+    g.n += 1;
+    return g.n + 2000;
+}
+int GadgetPtr(const Gadget* g)
+{ return g->n + 3000; }
+
+void BindRefs(Registry& registry)
+{
+    registry.BindClass<Widget, &WidgetIsDead>("Widget", Usage::Ref);
+    registry.BindMethod<&Widget::Get>("Widget.Get");
+    registry.BindMethod<&Widget::Set>("Widget.Set");
+    registry.BindClass<Gadget>("Gadget", Usage::Ref | Usage::Value);
+    registry.BindConstructor<Gadget>();
+    registry.BindMethod<&Gadget::Get>("Gadget.Get");
+    registry.BindMethod<&Gadget::Set>("Gadget.Set");
+    registry.BindClass<Chip>("Chip", Usage::Value);
+    registry.BindMethod<&Chip::Get>("Chip.Get");
+    registry.BindMethod<&Chip::Set>("Chip.Set");
+    registry.BindMethod<&ChipCopy>("ChipCopy");
+    registry.BindClass<Probe>("Probe", Usage::Ref | Usage::Scoped);
+    registry.BindMethod<&Probe::Get>("Probe.Get");
+    registry.BindMethod<&Probe::Set>("Probe.Set");
+    registry.BindMethod<&PeekProbe>("PeekProbe");
+    registry.BindMethod<&ReadProbe>("ReadProbe");
+    registry.BindMethod<&PermaWidget>("PermaWidget");
+    registry.BindMethod<&BorrowedWidget>("BorrowedWidget");
+    registry.BindMethod<&HostShared>("HostShared");
+    registry.BindMethod<&GiveWidget>("GiveWidget");
+    registry.BindMethod<&ReadPtr>("ReadPtr");
+    registry.BindMethod<&ReadRef>("ReadRef");
+    registry.BindMethod<&ReadNullable>("ReadNullable");
+    registry.BindMethod<&ReadShared>("ReadShared");
+    registry.BindMethod<&ReadCopy>("ReadCopy");
+    registry.BindClass<const Blueprint>("Blueprint", Usage::Ref);
+    registry.BindMethod<&Blueprint::Get>("Blueprint.Get");
+    registry.BindMethod<&HostConstShared>("HostConstShared");
+    registry.BindMethod<&ReadConstShared>("ReadConstShared");
+    registry.BindMethod<&ReadConstSharedRef>("ReadConstSharedRef");
+    registry.BindMethod<&ReadConstPtr>("ReadConstPtr");
+    registry.BindMethod<&GiveConstBlueprint>("GiveConstBlueprint");
+    registry.BindMethod<&MakeGadget>("MakeGadget");
+    registry.BindMethod<&TheGadget>("TheGadget");
+    registry.BindMethod<&GadgetConstRef>("GadgetConstRef");
+    registry.BindMethod<&GadgetCopy>("GadgetCopy");
+    registry.BindMethod<&GadgetPtr>("GadgetPtr");
+}
+
+struct RefScript {
+    Registry registry;
+    Program program;
+    std::unique_ptr<VM> vm;
+
+    explicit RefScript(const std::string& source)
+      : vm(new VM(64 * 1024, 256))
+    {
+        BindRefs(registry);
+        CompileOptions options;
+        options.registry = &registry;
+        script::Error error;
+        if (!Compile(source, options, &program, &error))
+        {
+            std::fprintf(stderr, "unexpected compile error: %s\nsource:\n%s\n", error.Format().c_str(), source.c_str());
+            TEST_REQUIRE(!"compile failed");
+        }
+        std::string verify_error;
+        TEST_REQUIRE(vm->Load(&program, &verify_error));
+        vm->Initialize();
+    }
+    uint32_t Find(const std::string& name) const
+    {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return index;
+    }
+    Slot Call(const std::string& name, std::initializer_list<Slot> args = {})
+    { return CallOrFail(*vm, Find(name), args); }
+    std::string FailureOf(const std::string& name, std::initializer_list<Slot> args = {})
+    {
+        std::string error;
+        Slot result {};
+        TEST_REQUIRE(!vm->Call(Find(name), args.begin(), args.size(), &result, &error));
+        return error;
+    }
+};
+
+std::string RefError(const std::string& source)
+{
+    Registry registry;
+    BindRefs(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (Compile(source, options, &program, &error))
+        return "";
+    return error.Format();
+}
+
+} // namespace refs
+
+void unit_test_compile_reference_kinds()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using namespace refs;
+    g_perma.dead = false;
+    for (auto& w : g_borrowed)
+        w.dead = false;
+
+    // the references that the engine owns: the ones that outlive the scripts and the ones that can go away
+    {
+        RefScript s(R"(
+            WidgetRef forever
+            WidgetRef first
+            WidgetRef second
+            function keep()
+                forever = PermaWidget()
+                first = BorrowedWidget(0)
+                second = BorrowedWidget(1)
+            end
+            function sum() : int
+                int total = 0
+                if forever ~= nil then total += forever:Get() end
+                if first ~= nil then total += first:Get() end
+                if second ~= nil then total += second:Get() end
+                return total
+            end
+            function nothing() : bool return BorrowedWidget(5) == nil end
+            function through_local() : int
+                WidgetRef w = PermaWidget()
+                w:Set(7)
+                return w:Get() + PermaWidget():Get()
+            end
+        )");
+        TEST_REQUIRE(s.Call("sum").i == 0);
+        s.Call("keep");
+        TEST_REQUIRE(s.Call("sum").i == 100 + 1 + 2);
+        TEST_REQUIRE(s.Call("nothing").i == 1);
+        // nothing is gone
+        TEST_REQUIRE(s.vm->ClearDeadReferences() == 0);
+        // the objects that are marked dead are not nil until the host clears the references: they are valid objects
+        g_borrowed[1].dead = true;
+        g_perma.dead = true;
+        TEST_REQUIRE(s.Call("sum").i == 100 + 1 + 2);
+        // only the references to objects that can go away are cleared, not the ones of the objects that live forever
+        TEST_REQUIRE(s.vm->ClearDeadReferences() == 1);
+        TEST_REQUIRE(s.Call("sum").i == 100 + 1);
+        TEST_REQUIRE(s.vm->ClearDeadReferences() == 0);
+        g_perma.dead = false;
+        g_borrowed[1].dead = false;
+        TEST_REQUIRE(s.Call("through_local").i == 7 + 7);
+        TEST_REQUIRE(g_perma.value == 7);
+        g_perma.value = 100;
+    }
+
+    // the objects that the VM owns for the script: a shared pointer and a unique pointer
+    TEST_REQUIRE(Widget::live == 2 + 1);
+    {
+        RefScript s(R"(
+            WidgetRef kept
+            function keep_shared(int v) kept = HostShared(v) end
+            function keep_unique(int v) kept = GiveWidget(v) end
+            function value() : int
+                if kept == nil then return -1 end
+                return kept:Get()
+            end
+            function drop() kept = nil end
+            function use_and_forget(int v) : int
+                WidgetRef w = GiveWidget(v)
+                return w:Get() * 2
+            end
+            function nil_unique() : bool return GiveWidget(-1) == nil end
+            function swap(int v)
+                kept = GiveWidget(v)
+                kept = GiveWidget(v + 1)
+            end
+            function read_shared_param() : int
+                WidgetRef w = HostShared(4)
+                return ReadShared(w)
+            end
+            function read_with(WidgetRef w) : int return ReadShared(w) end
+        )");
+        const int base = Widget::live;
+        // an object that is not kept lives until the call that made it is over, and the next call begins
+        TEST_REQUIRE(s.Call("use_and_forget", {I(21)}).i == 42);
+        TEST_REQUIRE(Widget::live == base + 1);
+        TEST_REQUIRE(s.Call("nil_unique").i == 1);
+        TEST_REQUIRE(Widget::live == base);
+
+        // an object that a variable refers to lives for as long as it does
+        s.Call("keep_unique", {I(11)});
+        TEST_REQUIRE(Widget::live == base + 1);
+        TEST_REQUIRE(s.Call("value").i == 11);
+        TEST_REQUIRE(s.Call("value").i == 11);
+        TEST_REQUIRE(Widget::live == base + 1);
+        s.Call("drop");
+        // (the call that drops it is over, nothing refers to it any more)
+        TEST_REQUIRE(Widget::live == base);
+        TEST_REQUIRE(s.Call("value").i == -1);
+
+        // the variable is assigned again and again in one call: all of them live to the end of the call and then only one stays
+        s.Call("swap", {I(30)});
+        TEST_REQUIRE(Widget::live == base + 2);
+        TEST_REQUIRE(s.Call("value").i == 31);
+        TEST_REQUIRE(Widget::live == base + 1);
+
+        // a shared pointer: the host's pointer and the VM's both count
+        // (the unique one that the variable held is replaced and destroyed)
+        s.Call("keep_shared", {I(5)});
+        TEST_REQUIRE(Widget::live == base + 1);
+        TEST_REQUIRE(g_shared.use_count() == 2);
+        TEST_REQUIRE(s.Call("value").i == 5);
+        TEST_REQUIRE(g_shared.use_count() == 2);
+        // the host gives its pointer up, the script still has the object
+        const auto weak = std::weak_ptr<Widget>(g_shared);
+        g_shared.reset();
+        TEST_REQUIRE(!weak.expired());
+        TEST_REQUIRE(s.Call("value").i == 5);
+        s.Call("drop");
+        TEST_REQUIRE(weak.expired());
+        TEST_REQUIRE(Widget::live == base);
+
+        // a native that takes a shared pointer takes the one of the VM: the objects that are not shared are an error
+        TEST_REQUIRE(s.Call("read_shared_param").i == 4);
+        TEST_REQUIRE(Contains(s.FailureOf("read_with", {O(&g_perma)}), "argument 1 is not a shared object"));
+        TEST_REQUIRE(Contains(s.FailureOf("read_with", {Borrowed(&g_borrowed[0])}), "argument 1 is not a shared object"));
+        TEST_REQUIRE(Contains(s.FailureOf("read_with", {O(nullptr)}), "argument 1 is nil"));
+    }
+    // the VM is gone, so is what it kept (the host still has the last shared pointer that it gave)
+    TEST_REQUIRE(Widget::live == 2 + 1 + 1);
+    g_shared.reset();
+    TEST_REQUIRE(Widget::live == 2 + 1);
+
+    // an object that the script variable holds is destroyed with the VM
+    {
+        RefScript s(R"(
+            WidgetRef kept
+            function keep(int v) kept = GiveWidget(v) end
+        )");
+        s.Call("keep", {I(1)});
+        TEST_REQUIRE(Widget::live == 2 + 1 + 1);
+    }
+    TEST_REQUIRE(Widget::live == 2 + 1);
+
+    // Objects that are immutable (a class bound as const): the references are to const objects,
+    // std::shared_ptr<const T> is the same reference type as std::shared_ptr<T>
+    {
+        TEST_REQUIRE(detail::ReturnClassOf<std::shared_ptr<const Blueprint>>() == RefClassTag<Blueprint>());
+        TEST_REQUIRE(detail::ParamClassOf<std::shared_ptr<const Blueprint>>() == RefClassTag<Blueprint>());
+        TEST_REQUIRE(detail::ParamClassOf<const std::shared_ptr<const Blueprint>&>() == RefClassTag<Blueprint>());
+        TEST_REQUIRE(detail::ReturnClassOf<std::unique_ptr<const Blueprint>>() == RefClassTag<Blueprint>());
+        // what can change the object
+        static_assert(detail::IsMutableParam<Widget*>() && detail::IsMutableParam<Widget&>());
+        static_assert(detail::IsMutableParam<std::shared_ptr<Widget>>() && detail::IsMutableParam<nullable_ptr<Widget>>());
+        static_assert(!detail::IsMutableParam<const Widget*>() && !detail::IsMutableParam<const Widget&>());
+        static_assert(!detail::IsMutableParam<std::shared_ptr<const Widget>>() && !detail::IsMutableParam<Widget>());
+        static_assert(!detail::IsMutableParam<int>() && !detail::IsMutableParam<const std::string&>());
+        static_assert(detail::ReturnsConstObject<std::shared_ptr<const Widget>>() && detail::ReturnsConstObject<borrowed_ptr<const Widget>>());
+        static_assert(!detail::ReturnsConstObject<std::shared_ptr<Widget>>() && !detail::ReturnsConstObject<perma_ptr<Widget>>());
+        static_assert(!detail::ReturnsConstObject<int>());
+        Registry registry;
+        BindRefs(registry);
+        TEST_REQUIRE(registry.GetClass(ClassTag<Blueprint>())->immutable);
+        TEST_REQUIRE(!registry.GetClass(ClassTag<Widget>())->immutable);
+        RefScript s(R"(
+            BlueprintRef kept
+            function keep(int v) kept = HostConstShared(v) end
+            function read() : int
+                if kept == nil then return -1 end
+                return ReadConstShared(kept)
+            end
+            function read_ref() : int return ReadConstSharedRef(kept) end
+            function read_ptr() : int return ReadConstPtr(kept) end
+            function get() : int return kept:Get() end
+            function drop() kept = nil end
+            function unique() : int
+                BlueprintRef b = GiveConstBlueprint(6)
+                return b:Get() * 10 + ReadConstPtr(b) - 3000
+            end
+            function unique_as_shared() : int return ReadConstShared(GiveConstBlueprint(6)) end
+            function read_nil() : int return ReadConstShared(nil) end
+        )");
+        const int base = Widget::live;
+        TEST_REQUIRE(s.Call("read").i == -1);
+        s.Call("keep", {I(8)});
+        TEST_REQUIRE(Widget::live == base + 1);
+        TEST_REQUIRE(g_const_shared.use_count() == 2);
+        TEST_REQUIRE(s.Call("read").i == 1008);
+        TEST_REQUIRE(s.Call("read_ref").i == 2008);
+        TEST_REQUIRE(s.Call("read_ptr").i == 3008);
+        TEST_REQUIRE(s.Call("get").i == 8);
+        // the host gives its pointer up, the script keeps the object until the variable lets go
+        const auto weak = std::weak_ptr<const Blueprint>(g_const_shared);
+        g_const_shared.reset();
+        TEST_REQUIRE(!weak.expired());
+        TEST_REQUIRE(s.Call("get").i == 8);
+        s.Call("drop");
+        TEST_REQUIRE(weak.expired());
+        TEST_REQUIRE(Widget::live == base);
+        TEST_REQUIRE(s.Call("unique").i == 60 + 6);
+        // a unique pointer to a const object is the VM's, and it is not a shared object
+        TEST_REQUIRE(Contains(s.FailureOf("unique_as_shared"), "argument 1 is not a shared object"));
+        TEST_REQUIRE(Contains(s.FailureOf("read_nil"), "argument 1 is nil"));
+        // (the object of the call before is gone when the next call begins)
+        TEST_REQUIRE(Widget::live == base);
+        // the object of the immutable class is not a Widget and the other way around
+        TEST_REQUIRE(Contains(RefError("function f(BlueprintRef b) : int return ReadShared(b) end"),
+                              "argument 1 of 'ReadShared' must be WidgetRef but it is BlueprintRef"));
+        TEST_REQUIRE(Contains(RefError("function f(BlueprintRef b) b:Mutate() end"), "the type 'BlueprintRef' has no method 'Mutate'"));
+    }
+    TEST_REQUIRE(Widget::live == 2 + 1);
+
+    // The objects of a scoped class are only valid in the function: the script can have the reference in a local variable, as a parameter
+    // and a result of its functions, but not in a script variable
+    {
+        RefScript s(R"(
+            function use(ProbeRef p) : int
+                if p == nil then return -1 end
+                p:Set(p:Get() + 1)
+                return p:Get()
+            end
+            function pass_on() : int
+                ProbeRef local = PeekProbe(true)
+                return use(local) * 10 + ReadProbe(local) - 5000
+            end
+            function pick() : ProbeRef return PeekProbe(true) end
+            function through_function() : int
+                ProbeRef p = pick()
+                return p:Get()
+            end
+            function nothing() : int return use(PeekProbe(false)) end
+            export function from_host(ProbeRef p) : int return use(p) end
+        )");
+        g_probe.n = 1;
+        TEST_REQUIRE(s.Call("pass_on").i == 2 * 10 + 2);
+        TEST_REQUIRE(s.Call("through_function").i == 2);
+        TEST_REQUIRE(s.Call("nothing").i == -1);
+        TEST_REQUIRE(s.Call("from_host", {O(&g_probe)}).i == 3);
+    }
+
+    // what the natives are given: nothing is nil unless the function says so
+    {
+        RefScript s(R"(
+            function ptr(WidgetRef w) : int return ReadPtr(w) end
+            function by_ref(WidgetRef w) : int return ReadRef(w) end
+            function by_copy(WidgetRef w) : int return ReadCopy(w) end
+            function nullable(WidgetRef w) : int return ReadNullable(w) end
+            function nullable_nil() : int return ReadNullable(nil) end
+            function method(WidgetRef w) : int return w:Get() end
+        )");
+        Widget w(9);
+        const auto before = Widget::live;
+        for (const auto& name : {"ptr", "by_ref", "by_copy", "method"})
+        {
+            TEST_REQUIRE(s.Call(name, {O(&w)}).i == 9);
+            TEST_REQUIRE(Contains(s.FailureOf(name, {O(nullptr)}), name == std::string("method") ? "the object is nil" : "argument 1 is nil"));
+        }
+        // the copy is gone when the call ends
+        TEST_REQUIRE(Widget::live == before);
+        TEST_REQUIRE(s.Call("nullable", {O(&w)}).i == 9);
+        TEST_REQUIRE(s.Call("nullable", {O(nullptr)}).i == -1);
+        TEST_REQUIRE(s.Call("nullable_nil").i == -1);
+    }
+
+    // a class that is a value and a reference: the natives that take a value take both
+    {
+        RefScript s(R"(
+            function value_to_const() : int
+                Gadget g = MakeGadget(5)
+                return GadgetConstRef(g)
+            end
+            function ref_to_const() : int
+                GadgetRef r = TheGadget()
+                return GadgetConstRef(r)
+            end
+            function value_to_copy() : int
+                Gadget g = Gadget()
+                g:Set(8)
+                return GadgetCopy(g) * 10 + g:Get()
+            end
+            function ref_to_copy() : int
+                GadgetRef r = TheGadget()
+                return GadgetCopy(r) * 10 + r:Get()
+            end
+            function ref_to_ptr() : int return GadgetPtr(TheGadget()) end
+            function methods() : int
+                Gadget g = MakeGadget(3)
+                GadgetRef r = TheGadget()
+                r:Set(g:Get() + 1)
+                return r:Get()
+            end
+        )");
+        g_gadget.n = 40;
+        TEST_REQUIRE(s.Call("value_to_const").i == 1005);
+        TEST_REQUIRE(s.Call("ref_to_const").i == 1040);
+        // (a copy: the script's gadget does not change)
+        TEST_REQUIRE(s.Call("value_to_copy").i == 2009 * 10 + 8);
+        TEST_REQUIRE(s.Call("ref_to_copy").i == 2041 * 10 + 40);
+        TEST_REQUIRE(g_gadget.n == 40);
+        TEST_REQUIRE(s.Call("ref_to_ptr").i == 3040);
+        TEST_REQUIRE(s.Call("methods").i == 4);
+        TEST_REQUIRE(g_gadget.n == 4);
+    }
+
+    // an object of a value class that a native returns by value is a copy of the script
+    {
+        RefScript s(R"(
+            function copy() : int
+                Chip c = ChipCopy()
+                c:Set(c:Get() + 5)
+                return c:Get()
+            end
+        )");
+        g_chip.n = 10;
+        TEST_REQUIRE(s.Call("copy").i == 15);
+        TEST_REQUIRE(g_chip.n == 10);
+    }
+    // What a native can return: the values of the language, a value of a class (a copy) and the pointers that say how
+    // long the object lives. A reference to an object (T&, const T&) doesn't say it, so it does not compile (the
+    // check is the static_assert in StoreReturn).
+    static_assert(detail::IsObjectClass<Widget&> && detail::IsObjectClass<const Widget&>);
+    static_assert(!detail::IsObjectClass<std::string&> && !detail::IsObjectClass<perma_ptr<Widget>>);
+
+    // the errors
+    const auto expect = [](const std::string& source, const std::string& message) {
+        const auto error = RefError(source);
+        if (error.find(message) == std::string::npos)
+            std::fprintf(stderr, "expected '%s' got '%s'\nsource:\n%s\n", message.c_str(), error.c_str(), source.c_str());
+        TEST_REQUIRE(error.find(message) != std::string::npos);
+    };
+    // a reference is not a value and the value is not a reference
+    expect("function f(GadgetRef r) Gadget g = r end", "the value of 'g' must be Gadget but it is GadgetRef");
+    expect("function f(Gadget g) GadgetRef r = g end", "the value of 'r' must be GadgetRef but it is Gadget");
+    // the natives that take a pointer take a reference only
+    expect("function f(Gadget g) : int return GadgetPtr(g) end", "argument 1 of 'GadgetPtr' must be GadgetRef but it is Gadget");
+    expect("function f(WidgetRef w) : int return ReadPtr(5) end", "argument 1 of 'ReadPtr' must be WidgetRef but it is int");
+    // a reference of another class
+    expect("function f(WidgetRef w) : int return GadgetConstRef(w) end", "argument 1 of 'GadgetConstRef' must be Gadget but it is WidgetRef");
+    // a class that is only a reference has no value type
+    expect("function f(Widget w) end", "'Widget' objects belong to the engine and are not values, use WidgetRef");
+    expect("function f() Widget w = Widget() end", "'Widget' objects belong to the engine and are not values, use WidgetRef");
+    expect("function f() WidgetRef w = WidgetRef() end", "'WidgetRef' cannot be made by a script");
+    // and the one that is a value too can be made
+    TEST_REQUIRE(RefError("function f() Gadget g = Gadget() end").empty());
+    // a value cannot be kept in a variable, a reference can
+    expect("Gadget g", "a script variable cannot hold a Gadget, the value lives only for the call, hold a GadgetRef instead");
+    TEST_REQUIRE(RefError("GadgetRef g").empty());
+    // a scoped class: the reference is not kept
+    expect("ProbeRef p", "a script variable cannot hold a ProbeRef, the object is only valid in the function that gets it");
+    expect("export function f() : ProbeRef return PeekProbe(true) end", "an exported function cannot return a ProbeRef, the object is only valid in the function that gets it");
+    TEST_REQUIRE(RefError("function f(ProbeRef p) ProbeRef q = p end").empty());
+    TEST_REQUIRE(RefError("export function f(ProbeRef p) : int return p:Get() end").empty());
+    expect("function f(ProbeRef p) WidgetRef w = p end", "the value of 'w' must be WidgetRef but it is ProbeRef");
+    // the types of the callbacks
+    TEST_REQUIRE(detail::ParamClassOf<const Widget*>() == RefClassTag<Widget>());
+    TEST_REQUIRE(detail::ParamClassOf<nullable_ptr<Widget>>() == RefClassTag<Widget>());
+    TEST_REQUIRE(detail::ParamClassOf<std::shared_ptr<Widget>>() == RefClassTag<Widget>());
+    TEST_REQUIRE(detail::ParamClassOf<const Widget&>() == ClassTag<Widget>());
+    TEST_REQUIRE(detail::ParamClassOf<Widget>() == ClassTag<Widget>());
+    TEST_REQUIRE(detail::ReturnClassOf<perma_ptr<Widget>>() == RefClassTag<Widget>());
+    TEST_REQUIRE(detail::ReturnClassOf<borrowed_ptr<const Widget>>() == RefClassTag<Widget>());
+    TEST_REQUIRE(detail::ReturnClassOf<std::unique_ptr<Widget>>() == RefClassTag<Widget>());
+    TEST_REQUIRE(detail::ReturnClassOf<Widget>() == ClassTag<Widget>());
 }
 
 EXPORT_TEST_MAIN(
@@ -8913,6 +9496,7 @@ int test_main(int argc, char* argv[])
     unit_test_host_libraries();
     unit_test_host_libraries_errors();
     unit_test_compile_method_overloads();
+    unit_test_compile_reference_kinds();
     unit_test_compile_utf8_strings();
     unit_test_math_round_lerp_min_max();
     unit_test_math_round_lerp_errors();

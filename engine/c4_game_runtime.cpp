@@ -62,7 +62,7 @@ namespace engine
 struct C4Runtime::GameApi {
     // Start playing the scene. The scene is created now and it's the engine's when
     // the action is taken. Returns nil when there's no such scene class.
-    game::Scene* Play(const std::string& name)
+    script::perma_ptr<game::Scene> Play(const std::string& name)
     {
         ASSERT(classlib);
         auto klass = classlib->FindSceneClassByName(name);
@@ -185,6 +185,11 @@ struct C4Runtime::GameApi {
     std::queue<Action> action_queue;
 };
 
+// The entity that a callback is given is a reference (EntityRef) to an object of the engine that can be killed. The runtime clears
+// the ones that the scripts keep when it is gone. (The scene and the map are given as they are, they live for as long as the scripts.)
+static script::Slot Borrowed(void* object)
+{ return object ? script::MakeRefSlot(object, script::BorrowedControl()) : script::MakeSlot(0); }
+
 // A compiled entity class script and the VM that runs it.
 struct C4Runtime::EntityScript {
     script::Program program;
@@ -228,7 +233,7 @@ C4Runtime::C4Runtime(const ClassLibrary* classlib, std::string script_path)
     BindC4Game(mRegistry, classlib);
 
     // The Game object is the runtime's, see GameApi.
-    mRegistry.BindClass<GameApi>("Game");
+    mRegistry.BindClass<GameApi>("Game", script::Usage::Ref);
     mRegistry.BindGlobal<GameApi>("Game");
     mRegistry.BindMethod<&GameApi::Play>("Game.Play");
     mRegistry.BindMethod<&GameApi::Suspend>("Game.Suspend");
@@ -280,7 +285,7 @@ void C4Runtime::BeginPlay(game::Scene* scene, game::Tilemap* map)
         auto* entity = &scene->GetEntity(i);
         if (auto* es = GetScript(entity->GetClass()))
         {
-            es->Call(es->begin_play, {script::MakeSlot(static_cast<void*>(entity)),
+            es->Call(es->begin_play, {Borrowed(entity),
                                               script::MakeSlot(static_cast<void*>(scene)),
                                               script::MakeSlot(static_cast<void*>(map))});
         }
@@ -318,7 +323,7 @@ void C4Runtime::Tick(double game_time, double dt)
             continue;
         if (auto* es = GetScript(entity->GetClass()))
         {
-            es->Call(es->tick, {script::MakeSlot(static_cast<void*>(entity)),
+            es->Call(es->tick, {Borrowed(entity),
                                         script::MakeSlot(game_time),
                                         script::MakeSlot(dt)});
         }
@@ -337,7 +342,7 @@ void C4Runtime::Update(double game_time, double dt)
             continue;
         if (auto* es = GetScript(entity->GetClass()))
         {
-            es->Call(es->update, {script::MakeSlot(static_cast<void*>(entity)),
+            es->Call(es->update, {Borrowed(entity),
                                           script::MakeSlot(game_time),
                                           script::MakeSlot(dt)});
         }
@@ -356,7 +361,7 @@ void C4Runtime::PostUpdate(double game_time)
             continue;
         if (auto* es = GetScript(entity->GetClass()))
         {
-            es->Call(es->post_update, {script::MakeSlot(static_cast<void*>(entity)),
+            es->Call(es->post_update, {Borrowed(entity),
                                                script::MakeSlot(game_time)});
         }
     }
@@ -375,7 +380,7 @@ void C4Runtime::BeginLoop()
             continue;
         if (auto* es = GetScript(entity->GetClass()))
         {
-            es->Call(es->begin_play, {script::MakeSlot(static_cast<void*>(entity)),
+            es->Call(es->begin_play, {Borrowed(entity),
                                               script::MakeSlot(static_cast<void*>(mScene)),
                                               script::MakeSlot(static_cast<void*>(mTilemap))});
         }
@@ -396,7 +401,7 @@ void C4Runtime::EndLoop()
             continue;
         if (auto* es = GetScript(entity->GetClass()))
         {
-            es->Call(es->end_play, {script::MakeSlot(static_cast<void*>(entity)),
+            es->Call(es->end_play, {Borrowed(entity),
                                             script::MakeSlot(static_cast<void*>(mScene)),
                                             script::MakeSlot(static_cast<void*>(mTilemap))});
         }

@@ -128,6 +128,54 @@ VM::VM(size_t stack_slots, size_t max_frames, size_t arena_limit)
 VM::~VM()
 {
     ReleaseGlobalContainers();
+    ReleaseHeld();
+}
+
+void VM::ReleaseHeld()
+{
+    for (auto& held : mHeld)
+        held.first->Release();
+    mHeld.clear();
+}
+
+// The call is over. The objects that the call got from the host (the shared and the unique
+// pointers that natives returned) are held by the call, which gives them back when the next one begins.
+// The ones that the script variables refer to now have to stay: the VM takes a count of them, and gives back
+// the counts of the objects that no variable refers to any more.
+void VM::KeepGlobalReferences()
+{
+    if (mProgram->ref_globals.empty() && mHeld.empty())
+        return;
+    for (auto& held : mHeld)
+        held.second = false;
+    for (const auto& ref : mProgram->ref_globals)
+    {
+        const auto& slot = mGlobals[ref.index];
+        // (a control is only valid when there is an object)
+        auto* holder = slot.p ? HolderOf(slot.r.control) : nullptr;
+        if (!holder)
+            continue;
+        const auto it = mHeld.find(holder);
+        if (it == mHeld.end())
+        {
+            holder->AddRef();
+            mHeld.emplace(holder, true);
+        }
+        else
+        {
+            it->second = true;
+        }
+    }
+    for (auto it = mHeld.begin(); it != mHeld.end();)
+    {
+        if (it->second)
+        {
+            ++it;
+            continue;
+        }
+        it->first->Release();
+        it = mHeld.erase(it);
+    }
 }
 
 // The memory that the containers of the script variables own is given back: the buffers of the vectors and
@@ -171,6 +219,7 @@ bool VM::Load(const Program* program, std::string* error)
     if (!Verify(*program, error))
         return false;
     mProgram = program;
+    ReleaseHeld();
     mGlobals.assign(program->num_globals, MakeSlot(0));
     ResetGlobalArrays();
     mGlobalStrings.clear();
@@ -254,6 +303,7 @@ bool VM::Initialize(std::string* error)
 {
     ASSERT(mProgram);
     ASSERT(!mRunning);
+    ReleaseHeld();
     mGlobals.assign(mProgram->num_globals, MakeSlot(0));
     ResetGlobalArrays();
     mGlobalStrings.clear();
@@ -289,6 +339,7 @@ bool VM::Call(uint32_t function, const Slot* args, size_t num_args, Slot* result
     {
         const Slot ret = Run(fn);
         mRunning = false;
+        KeepGlobalReferences();
         if (result)
         {
             *result = ret;
@@ -301,6 +352,7 @@ bool VM::Call(uint32_t function, const Slot* args, size_t num_args, Slot* result
     catch (const Failure& failure)
     {
         mRunning = false;
+        KeepGlobalReferences();
         if (error)
             *error = failure.text;
         return false;
@@ -319,13 +371,16 @@ size_t VM::ClearDeadReferences()
     if (!mProgram || !mProgram->registry)
         return 0;
     size_t cleared = 0;
-    for (const auto& weak : mProgram->weak_globals)
+    for (const auto& ref : mProgram->ref_globals)
     {
-        auto& slot = mGlobals[weak.index];
-        if (!slot.p)
+        auto& slot = mGlobals[ref.index];
+        if (!slot.p || !slot.r.control)
             continue;
-        const auto* cls = mProgram->registry->GetClass(weak.cls);
-        ASSERT(cls && cls->kind == Kind::Weak && cls->dead);
+        // only the references to the objects that the engine owns can have gone away
+        if (static_cast<const RefControl*>(slot.r.control)->kind != RefControl::Kind::Borrowed)
+            continue;
+        const auto* cls = mProgram->registry->GetClass(ref.cls);
+        ASSERT(cls && cls->dead);
         if (cls->dead(slot.p))
         {
             slot = MakeSlot(0);

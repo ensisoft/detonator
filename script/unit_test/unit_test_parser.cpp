@@ -898,7 +898,7 @@ void unit_test_parse_examples()
         TEST_REQUIRE(update.name == "Update");
         TEST_REQUIRE(update.params.size() == 3);
         TEST_REQUIRE(!update.params[0].type.builtin);
-        TEST_REQUIRE(update.params[0].type.name == "Entity");
+        TEST_REQUIRE(update.params[0].type.name == "EntityRef");
         TEST_REQUIRE(update.params[1].type.type == Type::Double);
     }
 }

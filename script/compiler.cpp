@@ -446,21 +446,37 @@ private:
 
     // The description of the class of an object type. Null for nil. The
     // type of the script's own object is the host's class.
+    // (the class of the type FooRef is Foo)
     const ClassDesc* ClassOfType(const TypeRef& type) const
     {
         if (type.type != Type::Object || IsNil(type))
             return nullptr;
-        return mRegistry->GetClass(HostClassOf(type));
+        return mRegistry->GetClass(mRegistry->BaseClass(HostClassOf(type)));
     }
 
-    // A method or a field of a borrowed object needs the object to be there.
-    // The script's own object is always there.
+    // Is the type a reference to an object (FooRef)? The script's own object is one that is always there.
+    bool IsRefType(const TypeRef& type) const
+    {
+        if (type.type != Type::Object || IsNil(type))
+            return false;
+        if (IsSelf(type))
+            return true;
+        const auto* cls = mRegistry->GetClass(type.cls);
+        return cls && cls->kind == Kind::Ref;
+    }
+
+    // Is the type the reference to the objects of a scoped class (Usage::Scoped)? They are only valid in the function.
+    bool IsScoped(const TypeRef& type) const
+    {
+        const auto* cls = ClassOfType(type);
+        return cls && IsRefType(type) && Has(cls->usage, Usage::Scoped);
+    }
+
+    // A method or a field of a reference needs the object to be there. The script's own
+    // object is always there.
     bool NeedsNilCheck(const TypeRef& type) const
     {
-        if (IsSelf(type))
-            return false;
-        const auto* cls = ClassOfType(type);
-        return cls && cls->kind == Kind::Borrowed;
+        return !IsSelf(type) && IsRefType(type);
     }
 
     // --- the object that the script runs for ---
@@ -481,12 +497,21 @@ private:
         // nil is an object that isn't there. The objects that the script makes
         // are always there.
         if (IsNil(from) && to.type == Type::Object && !IsNil(to))
-        {
-            const auto* cls = mRegistry->GetClass(to.cls);
-            return cls && cls->kind != Kind::Owned;
-        }
-        // the script's object is an object of the host's type
-        return IsSelf(from) && to.type == Type::Object && to.cls == mSelfClass;
+            return IsRefType(to);
+        // the script's object is a reference to the host's type
+        return IsSelf(from) && to.type == Type::Object && !IsSelf(to) && IsRefType(to) && mRegistry->BaseClass(to.cls) == mSelfClass;
+    }
+
+    // The argument can be given to the parameter of a native. In addition to what can be assigned a native
+    // that takes a value (a const Foo& or a Foo) can be given a reference to a Foo too. Nothing else is
+    // converted: a reference only takes a reference.
+    bool ArgFits(const TypeRef& from, const TypeRef& to) const
+    {
+        if (Assignable(from, to))
+            return true;
+        if (to.type != Type::Object || IsNil(to) || IsRefType(to) || !IsRefType(from) || IsNil(from))
+            return false;
+        return mRegistry->BaseClass(HostClassOf(from)) == to.cls;
     }
 
     // The name of the host's class of the object.
@@ -494,7 +519,7 @@ private:
     {
         if (IsSelf(type))
             return &mSelf->type_name;
-        return mRegistry->ClassName(type.cls);
+        return mRegistry->ClassName(mRegistry->BaseClass(type.cls));
     }
 
     const void* HostClassOf(const TypeRef& type) const
@@ -1671,11 +1696,15 @@ private:
             ret.cls  = en->tag;
             return ret;
         }
-        const auto* cls = mRegistry->FindClass(spec.name);
-        if (!cls)
+        const auto* tag = mRegistry->FindClass(spec.name);
+        if (!tag)
             Fail(spec.loc, "unknown type '" + spec.name + "'");
+        const auto* cls = mRegistry->GetClass(tag);
+        ASSERT(cls);
+        if (cls->kind == Kind::Class && !Has(cls->usage, Usage::Value))
+            Fail(spec.loc, "'" + spec.name + "' objects belong to the engine and are not values, use " + spec.name + "Ref");
         ret.type = Type::Object;
-        ret.cls  = cls;
+        ret.cls  = tag;
         return ret;
     }
 
@@ -1716,24 +1745,20 @@ private:
         if (var.type.type == Type::Void)
             Fail(stmt.type.loc, "a variable needs a type");
         CheckValueType(stmt.type.loc, var.type);
-        const ClassDesc* weak = nullptr;
+        const ClassDesc* ref = nullptr;
         if (var.type.type == Type::Object)
         {
-            const auto* cls = ClassOfType(var.type);
-            if (cls && cls->kind == Kind::Weak)
-                weak = cls;
-            else if (cls && cls->kind == Kind::Owned)
-                Fail(stmt.type.loc, "a script variable cannot hold a " + cls->name + ", the object lives only for the call");
-            else
+            const auto* cls = mRegistry->GetClass(var.type.cls);
+            if (cls && cls->kind == Kind::Ref && IsScoped(var.type))
+                Fail(stmt.type.loc, "a script variable cannot hold a " + cls->name + ", the object is only valid in the function that gets it");
+            else if (cls && cls->kind == Kind::Ref)
+                ref = cls;
+            else if (cls)
             {
-                std::string hint = ", look the object up when you need it";
-                if (cls)
-                {
-                    if (const auto* ref = mRegistry->FindWeakClass(cls->tag))
-                        hint = ", hold a " + ref->name + " instead";
-                }
-                Fail(stmt.type.loc, "a script variable cannot hold " + Describe(var.type) +
-                     ", the object belongs to the engine and is only valid for the call" + hint);
+                std::string hint;
+                if (const auto* ref_class = mRegistry->FindRefClass(cls->tag))
+                    hint = ", hold a " + ref_class->name + " instead";
+                Fail(stmt.type.loc, "a script variable cannot hold a " + cls->name + ", the value lives only for the call" + hint);
             }
         }
         if (var.type.type == Type::Array)
@@ -1776,8 +1801,8 @@ private:
         mNumGlobalSlots += Slots(var.type);
         if (mNumGlobalSlots > 0xffff)
             Fail(stmt.loc, "too many script variables");
-        if (weak)
-            mProgram.weak_globals.push_back(Program::WeakGlobal {var.index, weak->tag});
+        if (ref)
+            mProgram.ref_globals.push_back(Program::RefGlobal {var.index, ref->target});
         mGlobals.push_back(std::move(var));
     }
 
@@ -1821,7 +1846,7 @@ private:
             for (size_t i=0; i<info.params.size(); ++i)
             {
                 if (IsSelf(info.params[i]))
-                    Fail(fn.params[i].loc, "an exported function cannot use Self, use " + mSelf->type_name);
+                    Fail(fn.params[i].loc, "an exported function cannot use Self, use " + mSelf->type_name + "Ref");
                 if (IsMatrix(info.params[i].type))
                     Fail(fn.params[i].loc, "an exported function cannot take a matrix yet");
                 if (info.params[i].type == Type::Struct)
@@ -1844,9 +1869,11 @@ private:
             if (info.ret.type == Type::Dict)
                 Fail(fn.ret.loc, "an exported function cannot return a dict yet");
             if (IsSelf(info.ret))
-                Fail(fn.ret.loc, "an exported function cannot use Self, use " + mSelf->type_name);
-            if (const auto* cls = ClassOfType(info.ret); cls && cls->kind == Kind::Owned)
-                Fail(fn.ret.loc, "an exported function cannot return a " + cls->name + ", the object lives only for the call");
+                Fail(fn.ret.loc, "an exported function cannot use Self, use " + mSelf->type_name + "Ref");
+            if (IsScoped(info.ret))
+                Fail(fn.ret.loc, "an exported function cannot return a " + Describe(info.ret) + ", the object is only valid in the function that gets it");
+            if (const auto* cls = ClassOfType(info.ret); cls && !IsRefType(info.ret))
+                Fail(fn.ret.loc, "an exported function cannot return a " + cls->name + ", the value lives only for the call");
             info.exported = true;
         }
         mFunctions.push_back(std::move(info));
@@ -1887,7 +1914,7 @@ private:
             const auto& param = callback.params[i];
             signature += i ? ", " : "";
             if (i == 0)
-                signature += mSelf->type_name;
+                signature += mSelf->type_name + "Ref";
             else if (param.type == Type::Object)
                 signature += param.class_name;
             else signature += TypeName(param.type);
@@ -1902,8 +1929,8 @@ private:
             const auto& spec = fn.params[i].type;
             if (i == 0)
             {
-                // The object is written with the name of the host's type, or as Self.
-                if (spec.builtin || (spec.name != mSelf->type_name && spec.name != "Self"))
+                // The object is written with the reference type of the host's class (EntityRef), or as Self.
+                if (spec.builtin || (spec.name != mSelf->type_name + "Ref" && spec.name != "Self"))
                     Fail(fn.params[i].loc, message);
                 continue;
             }
@@ -2334,6 +2361,14 @@ private:
     void ExpectType(SourceLoc loc, const TypeRef& got, const TypeRef& expected, const std::string& what)
     {
         if (!Assignable(got, expected))
+            Fail(loc, what + " must be " + Describe(expected) + " but it is " + Describe(got) +
+                 ConversionHint(got, expected));
+    }
+
+    // the argument of a native
+    void ExpectArg(SourceLoc loc, const TypeRef& got, const TypeRef& expected, const std::string& what)
+    {
+        if (!ArgFits(got, expected))
             Fail(loc, what + " must be " + Describe(expected) + " but it is " + Describe(got) +
                  ConversionHint(got, expected));
     }
@@ -3040,14 +3075,12 @@ private:
             Fail(stmt.value->loc, "a loop goes through an object that has Count() and Get(index), not " + Describe(list_type));
         const auto* cls = ClassOfType(list_type);
         ASSERT(cls);
-        if (cls->kind == Kind::Weak)
-            Fail(stmt.value->loc, "a " + cls->name + " only has the method Get(), the object has the others");
 
         const auto find = [&](const char* method) {
             uint32_t native = 0;
             if (!mRegistry->Find(cls->name + "." + method, &native) || mRegistry->Get(native).params.empty() ||
-                mRegistry->Get(native).param_classes[0] != cls->tag)
-                Fail(stmt.value->loc, "a loop goes through an object that has Count() and Get(index), but '" + cls->name +
+                mRegistry->BaseClass(mRegistry->Get(native).param_classes[0]) != cls->tag)
+                Fail(stmt.value->loc, "a loop goes through an object that has Count() and Get(index), but '" + Describe(list_type) +
                      "' has no " + method + "()");
             return native;
         };
@@ -3592,7 +3625,7 @@ private:
             Fail(loc, "the host does not provide '" + name + "'");
         const auto& desc = mRegistry->Get(index);
         const bool ok = desc.params.size() == (get ? 2u : 3u) &&
-                        desc.params[0] == Type::Object && desc.param_classes[0] == mSelfClass &&
+                        desc.params[0] == Type::Object && mRegistry->BaseClass(desc.param_classes[0]) == mSelfClass &&
                         desc.params[1] == Type::Unsigned &&
                         (get ? desc.ret == type : (desc.ret == Type::Void && desc.params[2] == type));
         if (!ok)
@@ -4341,8 +4374,11 @@ private:
             if (!cls)
                 Fail(expr.loc, "cannot tell the type of this '{ ... }', write the type before the brace, "
                                "for example EntityArgs{ ... }");
+            if (cls->kind == Kind::Ref)
+                Fail(expr.loc, "this '{ ... }' makes a value but " + Describe(*wanted) + " is needed here, a reference "
+                               "refers to an object that is somewhere else");
         }
-        if (cls->kind != Kind::Owned)
+        if (cls->kind != Kind::Class || !Has(cls->usage, Usage::Value))
             Fail(expr.loc, "'" + cls->name + "' objects cannot be made by a script, so '{ ... }' cannot make one");
 
         uint32_t constructor = 0;
@@ -4417,34 +4453,18 @@ private:
         return InReg(type, object);
     }
 
-    // Name(...) where the name is a class of the host: make an object of an
-    // Owned class, or a weak reference to an object.
+    // Name(...) where the name is a class of the host: make a value of the class.
     Value EvalClassCall(const ast::Expr& call, const ClassDesc& cls, int hint)
     {
-        switch (cls.kind)
-        {
-            case Kind::Borrowed:
-                Fail(CallLoc(call), "'" + cls.name + "' objects belong to the engine, a script cannot make one");
-            case Kind::Owned: {
-                uint32_t native = 0;
-                if (!mRegistry->Find(cls.name + ".new", &native))
-                    Fail(CallLoc(call), "the host has not given '" + cls.name + "' a constructor");
-                return EvalNativeCall(call, native, hint);
-            }
-            case Kind::Weak: {
-                ExpectArgCount(call, cls.name, 1);
-                const auto mark = mNextReg;
-                auto object = Eval(*call.operands[1]);
-                ExpectType(call.operands[1]->loc, object.type, TypeRef{Type::Object, cls.target},
-                           "the argument of '" + cls.name + "'");
-                const auto src  = Reg(object);
-                const auto dest = FinishDest(hint, mark);
-                if (dest != src)
-                    mAsm.Emit(Op::MOV, dest, src);
-                return InReg(TypeRef{Type::Object, cls.tag}, dest);
-            }
-        }
-        BUG("Unknown class kind.");
+        if (cls.kind == Kind::Ref)
+            Fail(CallLoc(call), "'" + cls.name + "' cannot be made by a script, a reference refers to an object that is "
+                                "somewhere else (the engine gives it to the script)");
+        if (!Has(cls.usage, Usage::Value))
+            Fail(CallLoc(call), "'" + cls.name + "' objects belong to the engine, a script cannot make one");
+        uint32_t native = 0;
+        if (!mRegistry->Find(cls.name + ".new", &native))
+            Fail(CallLoc(call), "the host has not given '" + cls.name + "' a constructor");
+        return EvalNativeCall(call, native, hint);
     }
 
     void ExpectArgCount(const ast::Expr& call, const std::string& name, size_t expected)
@@ -4489,7 +4509,10 @@ private:
             }
             return -1;
         }
-        return Assignable(arg.type, param) ? 0 : -1;
+        if (Assignable(arg.type, param))
+            return 0;
+        // a reference given where a value is taken is the worse fit
+        return ArgFits(arg.type, param) ? 1 : -1;
     }
 
     // library.function(...): a function that the host bound to a library. The overload is
@@ -4591,7 +4614,7 @@ private:
         {
             const auto param = param_of(desc, i);
             Adapt(args[i], param, call.operands[i+1]->loc);
-            ExpectType(call.operands[i+1]->loc, args[i].type, param, "argument " + std::to_string(i+1) + " of '" + full + "'");
+            ExpectArg(call.operands[i+1]->loc, args[i].type, param, "argument " + std::to_string(i+1) + " of '" + full + "'");
         }
 
         const TypeRef ret {desc.ret, desc.ret_class};
@@ -4874,7 +4897,8 @@ private:
             case Type::Object: {
                 if (IsNil(value.type))
                     return constant("nil");
-                const std::string name = IsSelf(value.type) ? mSelf->type_name : Describe(value.type);
+                const auto* class_name = ClassNameOf(value.type);
+                const std::string name = class_name ? *class_name : Describe(value.type);
                 return TextOfPointer(Intrinsic::ObjectToString, value, name, hint, mark);
             }
             case Type::Array:
@@ -5011,8 +5035,8 @@ private:
             mNextReg = reg;
             const TypeRef want {desc.params[slot + i], desc.param_classes[slot + i]};
             const auto got = EvalTo(*call.operands[first_arg + i], reg, &want);
-            ExpectType(call.operands[first_arg + i]->loc, got, want,
-                       "argument " + std::to_string(i+1) + " of '" + desc.name + "'");
+            ExpectArg(call.operands[first_arg + i]->loc, got, want,
+                      "argument " + std::to_string(i+1) + " of '" + desc.name + "'");
             offset += Slots(want);
             mNextReg = static_cast<uint16_t>(base + offset);
             NoteReg(mNextReg);
@@ -5098,22 +5122,11 @@ private:
             Fail(call.loc, "the type '" + Describe(self) + "' has no methods");
         if (IsNil(self))
             Fail(call.loc, "nil has no methods");
-        if (const auto* weak = ClassOfType(self); weak && weak->kind == Kind::Weak)
-        {
-            // the one thing that can be done with a weak reference is to get the object.
-            if (call.text != "Get")
-                Fail(call.loc, "a " + weak->name + " only has the method Get(), the object has the others");
-            ExpectArgCount(call, "Get", 0);
-            const auto dest = FinishDest(hint, base);
-            if (dest != base)
-                mAsm.Emit(Op::MOV, dest, base);
-            return InReg(TypeRef{Type::Object, weak->target}, dest);
-        }
         const auto* cls = ClassNameOf(self);
         ASSERT(cls);
         uint32_t native = 0;
         if (!mRegistry->Find(*cls + "." + call.text, &native))
-            Fail(call.loc, "the type '" + *cls + "' has no method '" + call.text + "'");
+            Fail(call.loc, "the type '" + Describe(self) + "' has no method '" + call.text + "'");
         // a method that has overloads: the types of the arguments select the one
         const auto overloads = mRegistry->FindAll(*cls + "." + call.text);
         if (overloads.size() > 1)
@@ -5124,8 +5137,9 @@ private:
             return EvalMethodOverload(call, *cls, overloads, base, hint);
         }
         // the object must be what the method works on
-        if (mRegistry->Get(native).params.empty() || mRegistry->Get(native).param_classes[0] != HostClassOf(self))
-            Fail(call.loc, "'" + *cls + "." + call.text + "' is not a method of the type '" + *cls + "'");
+        if (mRegistry->Get(native).params.empty() ||
+            mRegistry->BaseClass(mRegistry->Get(native).param_classes[0]) != mRegistry->BaseClass(HostClassOf(self)))
+            Fail(call.loc, "'" + *cls + "." + call.text + "' is not a method of the type '" + Describe(self) + "'");
         // using a nil object is a runtime error
         mLoc = call.loc;
         if (NeedsNilCheck(self))
@@ -5145,7 +5159,8 @@ private:
         for (const auto index : all)
         {
             const auto& desc = mRegistry->Get(index);
-            if (desc.params.size() == given + 1 && desc.param_classes[0] == mRegistry->Get(all[0]).param_classes[0])
+            if (desc.params.size() == given + 1 &&
+                mRegistry->BaseClass(desc.param_classes[0]) == mRegistry->BaseClass(mRegistry->Get(all[0]).param_classes[0]))
                 candidates.push_back(index);
         }
         if (candidates.empty())
@@ -5215,7 +5230,7 @@ private:
         {
             const auto param = param_of(desc, i);
             Adapt(args[i], param, call.operands[i+1]->loc);
-            ExpectType(call.operands[i+1]->loc, args[i].type, param, "argument " + std::to_string(i+1) + " of '" + full + "'");
+            ExpectArg(call.operands[i+1]->loc, args[i].type, param, "argument " + std::to_string(i+1) + " of '" + full + "'");
         }
 
         // the window of the call: the object and the arguments
@@ -5264,11 +5279,9 @@ private:
         const auto* cls = ClassOfType(object.type);
         if (!cls)
             Fail(expr.loc, "nil has no fields");
-        if (cls->kind == Kind::Weak)
-            Fail(expr.loc, "a " + cls->name + " only has the method Get(), the object has the fields");
         const auto* field = mRegistry->FindField(cls->tag, expr.text);
         if (!field)
-            Fail(expr.loc, "the type '" + cls->name + "' has no field '" + expr.text + "'");
+            Fail(expr.loc, "the type '" + Describe(object.type) + "' has no field '" + expr.text + "'");
         const auto obj  = Reg(object);
         const auto base = mNextReg;
         NoteReg(base + 1u);
@@ -5287,13 +5300,11 @@ private:
         const auto& target = *stmt.target;
         const auto* cls = ClassOfType(local.type);
         ASSERT(cls);
-        if (cls->kind == Kind::Weak)
-            Fail(target.loc, "a " + cls->name + " only has the method Get(), the object has the fields");
         const auto* field = mRegistry->FindField(cls->tag, target.text);
         if (!field)
-            Fail(target.loc, "the type '" + cls->name + "' has no field '" + target.text + "'");
+            Fail(target.loc, "the type '" + Describe(local.type) + "' has no field '" + target.text + "'");
         if (!field->has_setter)
-            Fail(target.loc, "the field '" + target.text + "' of '" + cls->name + "' is read-only");
+            Fail(target.loc, "the field '" + target.text + "' of '" + Describe(local.type) + "' is read-only");
         const auto base = mNextReg;
         NoteReg(base + 2u);
         mAsm.Emit(Op::MOV, base, local.reg);

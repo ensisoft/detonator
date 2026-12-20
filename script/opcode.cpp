@@ -75,7 +75,7 @@ uint32_t Registry::Add(NativeDesc desc)
     {
         const auto& other = mNatives[index];
         const bool method = !desc.params.empty() && desc.params[0] == Type::Object && desc.param_classes[0] &&
-                            !other.params.empty() && other.param_classes[0] == desc.param_classes[0];
+                            !other.params.empty() && BaseClass(other.param_classes[0]) == BaseClass(desc.param_classes[0]);
         if (!method)
         {
             std::fprintf(stderr, "the native '%s' is bound twice and it is not an overload of a method\n", desc.name.c_str());
@@ -88,15 +88,8 @@ uint32_t Registry::Add(NativeDesc desc)
         }
     }
 
-    // "Node.GetX" names the class Node
-    const auto dot = desc.name.find('.');
-    if (desc.self_class && dot != std::string::npos && !ClassName(desc.self_class))
-    {
-        ClassDesc cls;
-        cls.tag  = desc.self_class;
-        cls.name = desc.name.substr(0, dot);
-        AddClass(std::move(cls));
-    }
+    // the class of a method must have been bound (BindClass), it says how the scripts use the class
+    ASSERT(!desc.self_class || GetClass(desc.self_class));
 
     mNatives.push_back(std::move(desc));
     mTable.push_back(mNatives.back().fn);
@@ -184,11 +177,8 @@ void Registry::AddClass(ClassDesc desc)
     ASSERT(desc.tag);
     if (const auto* known = GetClass(desc.tag))
     {
-        // a class has one name and one kind. (A class that is only named by
-        // its first native is borrowed, binding it again as the same is fine.)
-        ASSERT(known->name == desc.name);
-        ASSERT(known->kind == desc.kind);
-        return;
+        // a class has one name, binding it twice is a mistake of the host
+        BUG("This class type has already been bound.");
     }
     // and a name is one class.
     ASSERT(!FindClass(desc.name));
@@ -253,7 +243,7 @@ uint32_t Registry::AddGlobal(HostGlobalDesc desc)
     // Scene is the type of the objects and the name of the one that the host gives.)
     ASSERT(!FindGlobal(desc.name, &existing));
     const auto* same_name = FindClass(desc.name);
-    ASSERT(!same_name || same_name == desc.cls);
+    ASSERT(!same_name || same_name == BaseClass(desc.cls));
     mGlobals.push_back(std::move(desc));
     return static_cast<uint32_t>(mGlobals.size() - 1);
 }
@@ -281,14 +271,20 @@ const ClassDesc* Registry::GetClass(const void* tag) const
     return nullptr;
 }
 
-const ClassDesc* Registry::FindWeakClass(const void* target) const
+const ClassDesc* Registry::FindRefClass(const void* target) const
 {
     for (const auto& info : mClasses)
     {
-        if (info.kind == Kind::Weak && info.target == target)
+        if (info.kind == Kind::Ref && info.target == target)
             return &info;
     }
     return nullptr;
+}
+
+const void* Registry::BaseClass(const void* tag) const
+{
+    const auto* cls = GetClass(tag);
+    return cls && cls->kind == Kind::Ref ? cls->target : tag;
 }
 
 const FieldDesc* Registry::FindField(const void* cls, const std::string& name) const

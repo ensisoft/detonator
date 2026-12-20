@@ -20,11 +20,13 @@
 #include <initializer_list>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "script/arena.h"
 #include "script/allocator.h"
 #include "script/program.h"
+#include "script/ref.h"
 
 namespace script
 {
@@ -77,11 +79,12 @@ namespace script
         // is needed longer must be copied.
         bool Call(uint32_t function, const Slot* args, size_t num_args, Slot* result, std::string* error);
 
-        // Clear the script variables that hold a weak reference to an object that
-        // is gone (nil is stored instead). The host calls this when the objects
-        // can have been deleted, for example for the entities at the end of the
-        // update loop, before the objects are really deleted. Returns the number of
-        // references that were cleared. Not while a call is running.
+        // Clear the script variables that hold a reference to an object that the engine owns
+        // and that is gone (borrowed_ptr, see Registry::BindClass), nil is stored instead. The
+        // host calls this when the objects can have been deleted, for example for the entities at the
+        // end of the update loop, before the objects are really deleted. An object that is
+        // gone but has not been cleared must still be there (it is a valid object for the script).
+        // Returns the number of references that were cleared. Not while a call is running.
         size_t ClearDeadReferences();
 
         // Connect an imported function of the program (its index in
@@ -112,6 +115,8 @@ namespace script
         // Clear the storage of the arrays that are script variables and set their headers.
         void ResetGlobalArrays();
         void ReleaseGlobalContainers();
+        void KeepGlobalReferences();
+        void ReleaseHeld();
         void CallExternal(uint32_t index, Slot* window, const Function* fn, const Instr* pc, const Frame* top);
         void CallNative(uint32_t index, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
         void CallIntrinsic(uint32_t id, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
@@ -165,6 +170,10 @@ namespace script
         // The memory comes from the Allocator with the tag Persistent.
         std::vector<MemoryBlock> mGlobalStrings;
         std::vector<MemoryBlock> mGraveyard;
+        // The objects that the VM owns for the script variables that hold a reference to them (a native gave the
+        // object to the script with a std::shared_ptr or a std::unique_ptr). The call has its own count of the object,
+        // when the call ends only what the script variables reach stays. (The flag is for finding the others.)
+        std::unordered_map<ObjectHolder*, bool> mHeld;
         std::unique_ptr<Frame[]> mFrames;
         size_t mStackSize = 0;
         size_t mMaxFrames = 0;

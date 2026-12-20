@@ -175,26 +175,26 @@ void unit_test_c4_entity_lifecycle()
     TEST_CASE(test::Type::Feature)
 
     WriteScript("c4_lifecycle", R"(
-        function BeginPlay(Entity e, Scene scene, Tilemap map)
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
             e.count = 100
         end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.velocity = e.velocity * (1.0 + float(dt))
             e.count = e.count + 1
             if e.enabled then
                 e.speed = e.speed + e.limit
             end
-            EntityNode node = e:GetNode(0u)
+            EntityNodeRef node = e:GetNode(0u)
             node:SetTranslation(e.velocity)
             node:SetRotation(float(game_time))
         end
-        function Tick(Entity e, double game_time, double dt)
+        function Tick(EntityRef e, double game_time, double dt)
             e.count = e.count + 1000
         end
-        function PostUpdate(Entity e, double game_time)
+        function PostUpdate(EntityRef e, double game_time)
             e.speed = e.speed * 2.0
         end
-        function EndPlay(Entity e, Scene scene, Tilemap map)
+        function EndPlay(EntityRef e, SceneRef scene, TilemapRef map)
             e.count = -1
         end
     )");
@@ -246,7 +246,7 @@ void unit_test_c4_shared_script_state()
     // own variables. The entities of another class have their own.
     const char* source = R"(
         int calls = 0
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             calls = calls + 1
             e.count = calls
         end
@@ -283,7 +283,7 @@ void unit_test_c4_property_types()
     TEST_CASE(test::Type::Feature)
 
     WriteScript("c4_props", R"(
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.enabled = not e.enabled
             e.count = e.count * 2 + 1
             e.speed = e.speed + 0.25
@@ -330,13 +330,13 @@ void unit_test_c4_self_and_other_entities()
         function Boost(Self e, float amount)
             e.speed = e.speed + amount
         end
-        function CountNodes(Entity other) : unsigned
+        function CountNodes(EntityRef other) : unsigned
             return other:GetNumNodes()
         end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             Boost(e, 2.0)
             e.count = int(CountNodes(e))
-            Entity same = e
+            EntityRef same = e
             same:Die()
         end
     )");
@@ -353,14 +353,14 @@ void unit_test_c4_self_and_other_entities()
 
     // the properties of the other entities are not known.
     const auto error = PlayError(R"(
-        function Look(Entity other) : float
+        function Look(EntityRef other) : float
             return other.speed
         end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.speed = Look(e)
         end
     )");
-    TEST_REQUIRE(Contains(error, "the type 'Entity' has no field 'speed'"));
+    TEST_REQUIRE(Contains(error, "the type 'EntityRef' has no field 'speed'"));
     TEST_REQUIRE(Contains(error, "c4_error_test.c4:3:"));
 }
 
@@ -369,7 +369,7 @@ void unit_test_c4_script_errors()
     TEST_CASE(test::Type::Feature)
 
     const auto body = [](const std::string& statements) {
-        return "function Update(Entity e, double game_time, double dt)\n" + statements + "\nend\n";
+        return "function Update(EntityRef e, double game_time, double dt)\n" + statements + "\nend\n";
     };
 
     // the whole program is fine
@@ -392,9 +392,9 @@ void unit_test_c4_script_errors()
         {"e.label = 1",             "the value assigned to 'label' must be string but it is int (convert it with tostring(...))"},
         {"float x = e.label",       "the value of 'x' must be float but it is string"},
         {"float x = e.speed.y",     "the type 'float' has no field 'y'"},
-        {"e:Nothing()",             "the type 'Entity' has no method 'Nothing'"},
+        {"e:Nothing()",             "the type 'Self' has no method 'Nothing'"},
         {"e:GetNode(1.5)",          "argument 1 of 'Entity.GetNode' must be unsigned but it is float (convert it with unsigned(int(...)))"},
-        {"EntityNode n = e:GetNumNodes()", "the value of 'n' must be EntityNode but it is unsigned"},
+        {"EntityNodeRef n = e:GetNumNodes()", "the value of 'n' must be EntityNodeRef but it is unsigned"},
     };
     for (const auto& c : cases)
     {
@@ -409,19 +409,19 @@ void unit_test_c4_script_errors()
     TEST_REQUIRE(Contains(PlayError(body("color c = e.tint")), "unknown type 'color'"));
 
     // the callbacks have to be declared the way the engine calls them.
-    TEST_REQUIRE(Contains(PlayError("function Update(Entity e, double dt) end"),
-                          "'Update' is called by the engine so it must be declared as Update(Entity, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function Update(EntityRef e, double dt) end"),
+                          "'Update' is called by the engine so it must be declared as Update(EntityRef, double, double)"));
     TEST_REQUIRE(Contains(PlayError("function Update(float e, double t, double dt) end"),
-                          "must be declared as Update(Entity, double, double)"));
-    TEST_REQUIRE(Contains(PlayError("function Update(Entity e, int t, double dt) end"),
-                          "must be declared as Update(Entity, double, double)"));
-    TEST_REQUIRE(Contains(PlayError("function Update(Entity e, double t, double dt) : int return 1 end"),
-                          "must be declared as Update(Entity, double, double)"));
-    TEST_REQUIRE(Contains(PlayError("function BeginPlay(Entity e, Scene s) end"),
-                          "must be declared as BeginPlay(Entity, Scene, Tilemap)"));
-    TEST_REQUIRE(Contains(PlayError("function PostUpdate(Entity e) end"),
-                          "must be declared as PostUpdate(Entity, double)"));
-    TEST_REQUIRE(PlayError("function BeginPlay(Self e, Scene s, Tilemap m) end") == "");
+                          "must be declared as Update(EntityRef, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function Update(EntityRef e, int t, double dt) end"),
+                          "must be declared as Update(EntityRef, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function Update(EntityRef e, double t, double dt) : int return 1 end"),
+                          "must be declared as Update(EntityRef, double, double)"));
+    TEST_REQUIRE(Contains(PlayError("function BeginPlay(EntityRef e, SceneRef s) end"),
+                          "must be declared as BeginPlay(EntityRef, SceneRef, TilemapRef)"));
+    TEST_REQUIRE(Contains(PlayError("function PostUpdate(EntityRef e) end"),
+                          "must be declared as PostUpdate(EntityRef, double)"));
+    TEST_REQUIRE(PlayError("function BeginPlay(Self e, SceneRef s, TilemapRef m) end") == "");
 
     // a script file that doesn't exist is not an error that is thrown.
     {
@@ -459,18 +459,18 @@ void unit_test_c4_include()
     // A script with a syntax error says in which file the error is.
     WriteScript("c4_common_test", "float Twice(float x) : float return x * 2.0 end\n");
     {
-        const auto error = PlayError("include('c4_common_test')\nfunction Update(Entity e, double t, double dt) end");
+        const auto error = PlayError("include('c4_common_test')\nfunction Update(EntityRef e, double t, double dt) end");
         TEST_REQUIRE(Contains(error, "c4_common_test:1:"));
     }
     // a script that doesn't exist
     {
-        const auto error = PlayError("include('c4_does_not_exist')\nfunction Update(Entity e, double t, double dt) end");
+        const auto error = PlayError("include('c4_does_not_exist')\nfunction Update(EntityRef e, double t, double dt) end");
         TEST_REQUIRE(Contains(error, "cannot load the script 'c4_does_not_exist'"));
     }
     WriteScript("c4_common_test", "function Twice(float x) : float return x * 2.0 end\nfloat bonus = 1.5\n");
     WriteScript("c4_include", R"(
         include('c4_common_test')
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.speed = Twice(e.speed) + bonus
         end
     )");
@@ -485,7 +485,7 @@ void unit_test_c4_include()
     // an include can be a URI that the data loader resolves (with or without the extension)
     WriteScript("c4_include_uri", R"(
         include('app://c4_common_test')
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.speed = Twice(e.speed) + bonus
         end
     )");
@@ -498,13 +498,13 @@ void unit_test_c4_include()
         TEST_REQUIRE(real::equals(uri_world.Get("a")->GetVar<float>("speed"), 9.5f));
     }
     {
-        const auto error = PlayError("include('app://c4_does_not_exist.c4')\nfunction Update(Entity e, double t, double dt) end");
+        const auto error = PlayError("include('app://c4_does_not_exist.c4')\nfunction Update(EntityRef e, double t, double dt) end");
         TEST_REQUIRE(Contains(error, "cannot load the script 'app://c4_does_not_exist.c4'"));
     }
 
     // an error in the included script says where it is.
     TEST_REQUIRE(base::OverwriteTextFile("c4_common_broken.c4", "function Bad() : int\n  return 1.5\nend\n"));
-    const auto error = PlayError("include('c4_common_broken')\nfunction Update(Entity e, double t, double dt) end");
+    const auto error = PlayError("include('c4_common_broken')\nfunction Update(EntityRef e, double t, double dt) end");
     TEST_REQUIRE(Contains(error, "c4_common_broken:2:10:"));
     TEST_REQUIRE(Contains(error, "the returned value must be int"));
 }
@@ -515,8 +515,8 @@ void unit_test_c4_nodes()
 
     // the methods of the nodes
     WriteScript("c4_nodes", R"(
-        function BeginPlay(Entity e, Scene scene, Tilemap map)
-            EntityNode node = e:GetNode(0u)
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
+            EntityNodeRef node = e:GetNode(0u)
             vec2 pos = node:GetTranslation()
             node:SetTranslation(pos + vec2(10.0, 20.0))
             node:SetScale(vec2(2.0, 3.0))
@@ -549,12 +549,12 @@ void unit_test_c4_text_item()
 
     // node 0 has no text item (nil), node 1 has.
     WriteScript("c4_text_item", R"(
-        function BeginPlay(Entity e, Scene scene, Tilemap map)
-            EntityNode body = e:GetNode(0u)
-            EntityNode label = e:GetNode(1u)
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
+            EntityNodeRef body = e:GetNode(0u)
+            EntityNodeRef label = e:GetNode(1u)
             if body:HasTextItem() or body:GetTextItem() ~= nil then e.enabled = false end
             if label:HasTextItem() then
-                TextItem text = label:GetTextItem()
+                TextItemRef text = label:GetTextItem()
                 e.label = text:GetText()
                 text:SetText('score ' .. tostring(42))
                 e.speed = text:GetLineHeight()
@@ -585,6 +585,13 @@ void unit_test_c4_text_item()
     TEST_REQUIRE(entity->GetVar<int>("count") == 24);
     TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 1.5f));
     TEST_REQUIRE(entity->GetNode(1).GetTextItem()->GetText() == "score 42");
+
+    // The text item can go away with no way to tell, so the script has it for the function only
+    // and cannot keep it in a variable.
+    TEST_REQUIRE(Contains(PlayError("TextItemRef kept\nfunction Update(EntityRef e, double t, double dt) end\n", "c4_text_scoped"),
+                          "a script variable cannot hold a TextItemRef, the object is only valid in the function that gets it"));
+    // (a node and an entity are fine)
+    TEST_REQUIRE(PlayError("EntityNodeRef node\nEntityRef other\nfunction Update(EntityRef e, double t, double dt) end\n", "c4_nodes_kept") == "");
 }
 
 void unit_test_c4_structs()
@@ -606,14 +613,14 @@ void unit_test_c4_structs()
             m.steps += 1
             return m
         end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             Motion m = { velocity = e.velocity }
             m = Advance(m, float(dt) * 10.0)
             e.velocity = m.velocity
             e.count = m.steps
             total.steps += m.steps
             total.speed = m.speed
-            EntityNode node = e:GetNode(0u)
+            EntityNodeRef node = e:GetNode(0u)
             node:SetTranslation(m.velocity)
             e.speed = total.speed + float(total.steps)
         end
@@ -717,8 +724,8 @@ void unit_test_c4_entity_ref()
     // a dangling pointer.
     WriteScript("c4_entity_ref", R"(
         EntityRef remembered
-        function Update(Entity e, double game_time, double dt)
-            Entity other = remembered:Get()
+        function Update(EntityRef e, double game_time, double dt)
+            EntityRef other = remembered
             if other == nil then
                 e.count = -1
             elseif other == e then
@@ -727,7 +734,7 @@ void unit_test_c4_entity_ref()
                 e.count = 10 + int(other:GetName():len())
             end
             if e:GetName() == 'a' then
-                remembered = EntityRef(e)
+                remembered = e
             end
         end
     )");
@@ -824,7 +831,7 @@ void unit_test_c4_game_object()
     // The script makes the arguments of a new entity and the event, the game
     // copies what it needs from them.
     WriteScript("c4_game_object", R"(
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             EntityArgs args = EntityArgs()
             args.name = 'spawned ' .. e:GetName()
             args.position = vec2(3.0, 4.0)
@@ -834,13 +841,13 @@ void unit_test_c4_game_object()
             args.async_spawn = false
             args:SetVarInt('count', 5)
             args:SetVarString('label', 'made by a script')
-            Entity spawned = Scene:SpawnEntity(args, 'spawn_target')
+            EntityRef spawned = Scene:SpawnEntity(args, 'spawn_target')
             if spawned == nil then
                 e.count = -1
             else
                 e.count = 1
             end
-            Entity missing = Scene:SpawnEntity(args, 'no_such_class')
+            EntityRef missing = Scene:SpawnEntity(args, 'no_such_class')
             if missing == nil then e.speed = 7.0 end
 
             GameEvent ev = GameEvent()
@@ -855,7 +862,7 @@ void unit_test_c4_game_object()
             Game:PostEvent(ev)
             Game:DebugPrint('hello ' .. ev.message .. ' ' .. ev.from)
         end
-        function BeginPlay(Entity e, Scene scene, Tilemap map)
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
             if scene == Scene and Game ~= nil then e.label = 'globals ok' end
             if Tilemap == map then e.speed = 1.0 end
         end
@@ -941,8 +948,8 @@ void unit_test_c4_object_literals()
     // The arguments of a new entity and the events are made with { name = value, ... }. The
     // type is the one that the parameter has, or it is written before the brace.
     WriteScript("c4_object_literals", R"(
-        function Update(Entity e, double game_time, double dt)
-            Entity spawned = Scene:SpawnEntity({
+        function Update(EntityRef e, double game_time, double dt)
+            EntityRef spawned = Scene:SpawnEntity({
                 name = 'spawned ' .. e:GetName(),
                 position = vec2(3.0, 4.0),
                 scale = vec2(2.0, 2.0),
@@ -958,7 +965,7 @@ void unit_test_c4_object_literals()
 
             EntityArgs args = EntityArgs{ name = 'second' }
             args:SetVarInt('count', 5)
-            Entity second = Scene:SpawnEntity(args, 'spawn_target')
+            EntityRef second = Scene:SpawnEntity(args, 'spawn_target')
 
             GameEvent ev = { from = 'tester', to = 'game', message = 'dead' }
             ev:SetInt('value', 42)
@@ -1016,8 +1023,8 @@ void unit_test_c4_object_literals()
     runtime.EndPlay(world.scene.get(), nullptr);
 
     // a field that the class doesn't have is an error of the script that tells which ones there are
-    const auto error = PlayError("function Update(Entity e, double t, double dt)\n"
-                                 "  Entity x = Scene:SpawnEntity({ nmae = 'x' }, 'any')\nend", "c4_literal_typo");
+    const auto error = PlayError("function Update(EntityRef e, double t, double dt)\n"
+                                 "  EntityRef x = Scene:SpawnEntity({ nmae = 'x' }, 'any')\nend", "c4_literal_typo");
     TEST_REQUIRE(Contains(error, "the type 'EntityArgs' has no field 'nmae' (the fields are: name, position, scale, rotation, delay, "
                                  "render_layer, async_spawn, enable_logging)"));
 }
@@ -1029,7 +1036,7 @@ void unit_test_c4_game_actions()
     // What the game asks of the engine are actions in a queue, in the order that
     // the script made them.
     WriteScript("c4_game_actions", R"(
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             Game:Suspend()
             Game:Resume()
             Game:Delay(1.5)
@@ -1042,7 +1049,7 @@ void unit_test_c4_game_actions()
             Game:DebugPause(true)
             Game:EnableTracing(true)
             Game:EndPlay()
-            Scene played = Game:Play('no_such_scene')
+            SceneRef played = Game:Play('no_such_scene')
             if played == nil then e.count = 1 end
         end
     )");
@@ -1103,24 +1110,24 @@ void unit_test_c4_entity_list()
     // The scene's functions give the script lists of entities, that the script
     // goes through with a for loop.
     WriteScript("c4_entity_list", R"(
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             int same = 0
-            for Entity other in Scene:ListEntitiesByClassName('list_entity') do
+            for EntityRef other in Scene:ListEntitiesByClassName('list_entity') do
                 if other == e then same = same + 1 end
             end
             int none = 0
-            for Entity other in Scene:ListEntitiesByClassName('no_such_class') do
+            for EntityRef other in Scene:ListEntitiesByClassName('no_such_class') do
                 none = none + 1
             end
             int total = 0
-            for Entity other in Scene:ListEntitiesByClassName('list_entity') do
+            for EntityRef other in Scene:ListEntitiesByClassName('list_entity') do
                 total = total + 1
                 if other:GetName() == 'b' then break end
             end
             e.count = same * 100 + none * 10 + total
-            Entity found = Scene:FindEntityByInstanceName('c')
+            EntityRef found = Scene:FindEntityByInstanceName('c')
             if found == nil then e.speed = 1.0 else e.speed = float(Scene:GetNumEntities()) end
-            Entity first = Scene:GetEntity(0u)
+            EntityRef first = Scene:GetEntity(0u)
             e.label = first:GetName()
         end
     )");
@@ -1159,21 +1166,21 @@ void unit_test_c4_import_export()
     WriteScript("c4_exporter", R"(
         import('importer_class') as Imp
         int total = 0
-        export function Add(Entity e, int amount) : int
+        export function Add(EntityRef e, int amount) : int
             total = total + amount
             return total
         end
-        export function Describe(Entity e) : string return 'seen by the exporter: ' .. e:GetName() end
+        export function Describe(EntityRef e) : string return 'seen by the exporter: ' .. e:GetName() end
         export function Total() : int return total end
         export function Pong(int n) : int return n + 1 end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.count = total
         end
     )");
     WriteScript("c4_importer", R"(
         import('exporter_class') as Ex
         export function Ping(int n) : int return n * 2 end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.count = Ex.Add(e, 5)
             e.label = Ex.Describe(e)
             e.speed = float(Ex.Total()) + float(Ex.Pong(1))
@@ -1234,11 +1241,11 @@ void unit_test_c4_import_export()
     };
     TEST_REQUIRE(Contains(play_error("c4_imp1", "import('nothing')", true), "cannot load the script of 'nothing' to import it"));
     TEST_REQUIRE(Contains(play_error("c4_imp2", "import('no_script_class')", true), "cannot load the script of 'no_script_class' to import it"));
-    TEST_REQUIRE(Contains(play_error("c4_imp3", "export function Update(Entity e, double t, double dt) end", true),
+    TEST_REQUIRE(Contains(play_error("c4_imp3", "export function Update(EntityRef e, double t, double dt) end", true),
                           "'Update' is called by the engine and cannot be exported"));
-    TEST_REQUIRE(Contains(play_error("c4_imp4", "export function F(Self s) end", true), "an exported function cannot use Self, use Entity"));
-    TEST_REQUIRE(Contains(play_error("c4_imp4b", "export function F(Entity e) : Self return e end", true),
-                          "an exported function cannot use Self, use Entity"));
+    TEST_REQUIRE(Contains(play_error("c4_imp4", "export function F(Self s) end", true), "an exported function cannot use Self, use EntityRef"));
+    TEST_REQUIRE(Contains(play_error("c4_imp4b", "export function F(EntityRef e) : Self return e end", true),
+                          "an exported function cannot use Self, use EntityRef"));
     TEST_REQUIRE(Contains(play_error("c4_imp5", "export function F() : EntityArgs return EntityArgs() end", true),
                           "an exported function cannot return a EntityArgs"));
     // without a class library no other script can be found
@@ -1273,19 +1280,19 @@ void unit_test_c4_script_errors_propagate_to_the_top()
     // window or the main app) where it is shown to the game programmer.
     // Same as the native application hitting a SIGSEGV and being killed.
     WriteScript("c4_failing", R"(
-        function BeginPlay(Entity e, Scene scene, Tilemap map)
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
             e.label = 'began'
         end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.count = e.count + 1
             if e:GetName() == 'a' then
-                EntityNode node = e:GetNode(7u)
+                EntityNodeRef node = e:GetNode(7u)
                 e.speed = 99.0
             end
             e.label = 'ran'
         end
-        function Tick(Entity e, double game_time, double dt)
-            Entity nothing = nil
+        function Tick(EntityRef e, double game_time, double dt)
+            EntityRef nothing = nil
             e.count = int(nothing:GetNumNodes())
         end
     )");
@@ -1344,7 +1351,7 @@ void unit_test_c4_script_errors_propagate_to_the_top()
     // a mistake in the initial values of the variables is an error when the script is
     // loaded, with the position in the script
     const auto init_error = PlayError("int one = 1\nint bad = 1 / zero()\nfunction zero() : int return 0 end\n"
-                                 "function Update(Entity e, double game_time, double dt) end", "c4_failing_init2");
+                                 "function Update(EntityRef e, double game_time, double dt) end", "c4_failing_init2");
     TEST_REQUIRE(Contains(init_error, "integer division by zero"));
     TEST_REQUIRE(Contains(init_error, "c4_failing_init2.c4:2"));
 }
@@ -1359,7 +1366,7 @@ void unit_test_c4_nil_arguments_of_game_are_faults()
     // them, so the engine never sees a nil there. (The natives take them by reference as well,
     // and the binder raises a script error for nil if that is ever not so.)
     const auto body = [](const std::string& statements) {
-        return "function Update(Entity e, double game_time, double dt)\n" + statements + "\nend\n";
+        return "function Update(EntityRef e, double game_time, double dt)\n" + statements + "\nend\n";
     };
     auto error = PlayError(body("EntityArgs args = nil\nEntity x = Scene:SpawnEntity(args, 'any')"), "c4_nil_args");
     TEST_REQUIRE(Contains(error, "c4_nil_args.c4:2:"));
@@ -1376,10 +1383,10 @@ void unit_test_c4_strings_and_doubles()
     // (properties) are copied when they are stored, the strings that the
     // script makes are only for the call.
     WriteScript("c4_strings", R"(
-        function BeginPlay(Entity e, Scene scene, Tilemap map)
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
             e.label = 'begin'
         end
-        function Update(Entity e, double game_time, double dt)
+        function Update(EntityRef e, double game_time, double dt)
             e.label = e.label .. '!'
             e.count = int(game_time * 1000.0)
             if e:GetClassName() == 'strings_entity' and e:GetName() == 'a' then
@@ -1387,7 +1394,7 @@ void unit_test_c4_strings_and_doubles()
             end
             e.velocity = vec2(float(dt * 1000.0), 0.0)
         end
-        function Tick(Entity e, double game_time, double dt)
+        function Tick(EntityRef e, double game_time, double dt)
             e.label = 'tick ' .. tostring(e.count) .. ' ' .. e:GetNode(0u):GetName() .. ' ' .. tostring(e:GetId():len())
         end
     )");

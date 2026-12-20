@@ -23,7 +23,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -35,6 +37,8 @@
 #include "base/assert.h"
 #include "script/arena.h"
 #include "script/opcode.h"
+#include "script/ptr.h"
+#include "script/ref.h"
 #include "script/value.h"
 
 namespace script
@@ -81,30 +85,43 @@ namespace script
         return &tag;
     }
 
-    // How scripts can use the objects of a C++ class that has been bound.
+    // How the scripts can use a C++ class that has been bound (Registry::BindClass). The flags can be combined.
+    //
+    // The scripts have two kinds of types for a class Foobar:
+    //   Foobar      a value, in the script's memory. The scripts make it (the class has a constructor) or a native
+    //               returns it by value. A native gets it as a const Foobar& or a Foobar. It is valid for the call
+    //               that the script is running in, so the script can't store it in a variable.
+    //   FoobarRef   a reference to an object that lives somewhere else (the engine, or the VM that holds it for
+    //               the script). It is the same type whatever the C++ pointer type is (perma_ptr, borrowed_ptr,
+    //               std::shared_ptr, std::unique_ptr). It can be stored in a script variable and it can be nil, so the
+    //               script checks that before it uses the object. A nil reference is a script error when the object is used.
+    enum class Usage : unsigned {
+        // only the reference type exists, the scripts can't make the object or have it as a value (Entity)
+        Ref   = 1,
+        // only the value type exists (EntityArgs)
+        Value = 2,
+        // (with Ref) the references are only valid in the function that gets them: an object that the engine gives
+        // for the call and that goes away when it likes, and that has no way to tell (TextItem). The scripts can have the
+        // reference in a local variable and a parameter, but not in a script variable: that is a compile error. The
+        // natives return it as scoped_ptr<T>, and as nothing else. The promise of the host: it does not delete the
+        // object while a call of the script is running (it is the same promise that borrowed_ptr needs, only for the
+        // duration of the call and not until the host asks the VM to clear the references).
+        Scoped = 4
+    };
+    constexpr Usage operator|(Usage a, Usage b) noexcept
+    { return static_cast<Usage>(static_cast<unsigned>(a) | static_cast<unsigned>(b)); }
+    constexpr bool Has(Usage usage, Usage flag) noexcept
+    { return (static_cast<unsigned>(usage) & static_cast<unsigned>(flag)) != 0; }
+
+    // What a class description describes.
     enum class Kind {
-        // A pointer to an object that the engine owns and manages. It's valid
-        // for the call that the script is running in. The script can't store
-        // it anywhere that lives longer (a script variable). It can be nil.
-        // Using a nil object is a runtime error.
-        Borrowed,
-        // An object that the script runtime made (the script constructs it
-        // with the name of the class, for example EntityArgs()) and owns. How the
-        // memory is allocated is the class's Allocation strategy. The object
-        // is destroyed when its memory is released, at the latest when the
-        // next call from the host begins, so the script can't keep it. A native
-        // that gets such an object must not keep it either, copy what is needed.
-        Owned,
-        // A safe reference to an object that the engine owns and that can be
-        // deleted at any time (EntityRef). The script can keep it in a script
-        // variable. The only thing that it can do is Get(), which gives the
-        // Borrowed object, or nil when the object is gone. The host tells the
-        // VM when to clear the references that have gone stale, see
-        // VM::ClearDeadReferences.
-        Weak
+        // the C++ class (the value type and the methods)
+        Class,
+        // the reference type of a class, FoobarRef
+        Ref
     };
 
-    // How the memory of the objects of an Owned class is allocated.
+    // How the memory of the values of a class is allocated.
     enum class Allocation {
         // In the VM's arena of the call (see Arena). Allocating is cheap and
         // all of it is released at once when the next call begins. The destructors
@@ -112,11 +129,16 @@ namespace script
         Arena
     };
 
-    // The class that is the type of a weak reference to a C++ class T. It's only
-    // a tag for the type, there are no objects of it. The slot of a weak
-    // reference holds the T pointer.
+    // The class that is the type of a reference to a C++ class T. It's only a tag for the type, there are no
+    // objects of it.
     template<typename T>
-    struct WeakRefTo {};
+    struct RefTo {};
+
+    // The tag of the reference type of the class T (FoobarRef) for the hosts that describe the types of the
+    // parameters of a callback.
+    template<typename T>
+    const void* RefClassTag()
+    { return ClassTag<RefTo<std::remove_cv_t<T>>>(); }
 
     namespace detail
     {
@@ -196,19 +218,65 @@ namespace script
                 static_assert(AlwaysFalse<U>::value, "unsupported type in native function signature");
         }
 
+        // The smart pointers and the pointer wrappers, see ptr.h
+        template<typename T> struct PointerKind { static constexpr bool kIs = false; };
+        template<typename T> struct PointerKind<perma_ptr<T>>      { static constexpr bool kIs = true; using Class = T; };
+        template<typename T> struct PointerKind<borrowed_ptr<T>>   { static constexpr bool kIs = true; using Class = T; };
+        template<typename T> struct PointerKind<scoped_ptr<T>>     { static constexpr bool kIs = true; using Class = T; };
+        template<typename T> struct PointerKind<nullable_ptr<T>>   { static constexpr bool kIs = true; using Class = T; };
+        template<typename T> struct PointerKind<std::shared_ptr<T>> { static constexpr bool kIs = true; using Class = T; };
+        template<typename T, typename D> struct PointerKind<std::unique_ptr<T, D>> { static constexpr bool kIs = true; using Class = T; };
+
+        template<typename T> constexpr bool IsPointerType = PointerKind<Plain<T>>::kIs;
+        template<typename T> struct IsNullablePointer : std::false_type {};
+        template<typename T> struct IsNullablePointer<nullable_ptr<T>> : std::true_type {};
+        template<typename T> struct IsSharedPointer : std::false_type {};
+        template<typename T> struct IsSharedPointer<std::shared_ptr<T>> : std::true_type {};
+        template<typename T> struct IsPermaPointer : std::false_type {};
+        template<typename T> struct IsPermaPointer<perma_ptr<T>> : std::true_type {};
+        template<typename T> struct IsBorrowedPointer : std::false_type {};
+        template<typename T> struct IsBorrowedPointer<borrowed_ptr<T>> : std::true_type {};
+        template<typename T> struct IsScopedPointer : std::false_type {};
+        template<typename T> struct IsScopedPointer<scoped_ptr<T>> : std::true_type {};
+        template<typename T> struct IsUniquePointer : std::false_type {};
+        template<typename T, typename D> struct IsUniquePointer<std::unique_ptr<T, D>> : std::true_type {};
+
+        // An object of a class that has been bound: a class, not a value type of the language
+        // and not a pointer wrapper.
+        template<typename T>
+        constexpr bool IsObjectClass = std::is_class_v<Plain<T>> && !IsValueType<Plain<T>>::value && !IsPointerType<T>;
+
         // A function that returns an object of a class by value (not a pointer or a
         // reference, and not one of the value types of the language).
         template<typename R>
-        constexpr bool IsObjectByValue = std::is_class_v<R> && !IsValueType<R>::value;
+        constexpr bool IsObjectByValue = IsObjectClass<R> && !std::is_reference_v<R>;
 
-        // The class tag of an object type, i.e. what T* and T& refer to.
-        // Value types and everything that isn't an object have no class.
+        // The tag of the class that a parameter has: the class itself for a value or a reference to the
+        // class that the script can pass a value or a reference to (const Foobar&, Foobar), the reference type for
+        // a pointer (Foobar*, nullable_ptr<Foobar>, std::shared_ptr<Foobar>): that takes a reference only.
         template<typename T>
-        const void* ClassOf()
+        const void* ParamClassOf()
         {
             using U = Plain<T>;
             if constexpr (std::is_pointer_v<U>)
-                return ClassTag<std::remove_cv_t<std::remove_pointer_t<U>>>();
+                return RefClassTag<std::remove_pointer_t<U>>();
+            else if constexpr (IsPointerType<U>)
+                return RefClassTag<typename PointerKind<U>::Class>();
+            else if constexpr (std::is_class_v<U> && !IsValueType<U>::value)
+                return ClassTag<U>();
+            else if constexpr (std::is_enum_v<U>)
+                return ClassTag<U>();
+            else
+                return nullptr;
+        }
+
+        // The tag of the class of a result: a pointer is the reference type, an object is the class.
+        template<typename T>
+        const void* ReturnClassOf()
+        {
+            using U = Plain<T>;
+            if constexpr (IsPointerType<U>)
+                return RefClassTag<typename PointerKind<U>::Class>();
             else if constexpr (std::is_class_v<U> && !IsValueType<U>::value)
                 return ClassTag<U>();
             else if constexpr (std::is_enum_v<U>)
@@ -320,24 +388,31 @@ namespace script
         inline void StoreValue(Slot& slot, const glm::mat4& value) { StoreMatrixValue(slot, value); }
 
         // Convert a parameter of the native function (as declared in C++)
-        // from a register. Value types are passed by value or by const
-        // reference, objects are passed as pointers or references. The
-        // object pointers come straight out of the register, they are not
-        // checked. Registers only ever hold the object pointers that the
-        // compiler guarantees are valid for the callback.
+        // from a register. A value type is passed by value or by const reference. An object
+        // of a class is passed by reference or by value (a copy) and takes a value or a reference of the
+        // script, or as a pointer or a smart pointer and takes only a reference.
+        // Nothing that the native gets is nil unless it says so with nullable_ptr: a nil that the
+        // script gives is a script error, so the C++ functions can assume that the caller is right.
         template<typename P>
         struct Param {
             using V = Plain<P>;
-            static constexpr bool kIsValue = IsValueType<V>::value;
-            static constexpr bool kIsPointer = std::is_pointer_v<V>;
+            static constexpr bool kIsValue    = IsValueType<V>::value;
+            static constexpr bool kIsPointer  = std::is_pointer_v<V>;
+            static constexpr bool kIsNullable = IsNullablePointer<V>::value;
+            static constexpr bool kIsShared   = IsSharedPointer<V>::value;
+            static constexpr bool kIsObject   = IsObjectClass<P>;
 
-            static_assert(kIsValue || kIsPointer || std::is_reference_v<P>,
-                          "objects must be passed to native functions by pointer or by reference");
+            static_assert(kIsValue || kIsPointer || kIsNullable || kIsShared || kIsObject,
+                          "unsupported parameter type in native function: use a value, a const reference, a pointer, "
+                          "nullable_ptr or std::shared_ptr (a std::unique_ptr cannot be given to C++, the VM owns the object)");
             static_assert(!(kIsValue && std::is_lvalue_reference_v<P> && !std::is_const_v<std::remove_reference_t<P>>),
                           "value types cannot be passed by a non-const reference");
+            static_assert(!std::is_rvalue_reference_v<P>, "a parameter cannot be an rvalue reference");
+            static_assert(!(kIsObject && !std::is_reference_v<P> && !std::is_copy_constructible_v<V>),
+                          "an object that is passed by value must be copyable, take it by const reference");
 
-            // What is read from the register: the value or a pointer.
-            using Holder = std::conditional_t<kIsValue || kIsPointer, V, V*>;
+            // What is read from the register: the value, the pointer or the smart pointer.
+            using Holder = std::conditional_t<kIsObject, V*, V>;
 
             // The number is the position of the argument (the first is 1) for
             // the error message.
@@ -345,12 +420,20 @@ namespace script
             {
                 if constexpr (kIsValue)
                     return LoadValue<V>(slot);
-                else if constexpr (kIsPointer)
-                    // a function that takes a pointer accepts nil
-                    return static_cast<Holder>(slot.p);
+                else if constexpr (kIsNullable)
+                    return V(static_cast<decltype(std::declval<V>().get())>(slot.p));
+                else if constexpr (kIsShared)
+                {
+                    if (!slot.p)
+                        RaiseError("argument " + std::to_string(position) + " is nil");
+                    const auto* holder = slot.r.control ? static_cast<const RefControl*>(slot.r.control) : nullptr;
+                    if (!holder || holder->kind != RefControl::Kind::Shared)
+                        RaiseError("argument " + std::to_string(position) + " is not a shared object, the function needs one that is shared");
+                    return std::static_pointer_cast<typename V::element_type>(static_cast<const SharedHolder*>(holder)->ptr);
+                }
                 else
                 {
-                    // An object that is passed by reference must be there.
+                    // An object that is passed to the function must be there.
                     if (!slot.p)
                         RaiseError("argument " + std::to_string(position) + " is nil");
                     return static_cast<Holder>(slot.p);
@@ -358,10 +441,10 @@ namespace script
             }
             static P Pass(Holder& holder)
             {
-                if constexpr (kIsValue || kIsPointer)
-                    return holder;
-                else
+                if constexpr (kIsObject)
                     return *holder;
+                else
+                    return holder;
             }
         };
 
@@ -377,6 +460,28 @@ namespace script
             slot = MakeSlot(copy);
         }
 
+        // A value of a class that a native made in the arena of the call and returns
+        // as it is (the constructor of a class).
+        template<typename T>
+        struct ArenaObject {
+            T* object = nullptr;
+        };
+        template<typename T> struct IsArenaObject : std::false_type {};
+        template<typename T> struct IsArenaObject<ArenaObject<T>> : std::true_type {};
+
+        // A reference to an object that the VM keeps for the script: the holder is counted, the memory of the call has
+        // one count and gives it back when the call has ended.
+        inline Slot MakeHeldRef(void* object, ObjectHolder* holder, Arena* arena)
+        {
+            if (!arena->RegisterFinalizer(holder, [](void* h) { static_cast<ObjectHolder*>(h)->Release(); }))
+            {
+                holder->Release();
+                RaiseError("the script made too many objects or used too much memory");
+            }
+            // (the control of a reference is the RefControl part of the holder)
+            return MakeRefSlot(object, static_cast<const RefControl*>(holder));
+        }
+
         template<typename R>
         inline void StoreReturn(Slot& slot, R&& value, Arena* arena)
         {
@@ -386,13 +491,58 @@ namespace script
             else if constexpr (IsValueType<U>::value)
                 StoreValue(slot, value);
             else if constexpr (std::is_pointer_v<U>)
-                slot = MakeSlot(static_cast<void*>(const_cast<std::remove_cv_t<std::remove_pointer_t<U>>*>(value)));
+                static_assert(AlwaysFalse<U>::value, "a native cannot return a raw pointer: it says nothing about how long the object lives. "
+                                                    "Return perma_ptr<T>, borrowed_ptr<T>, std::shared_ptr<T> or std::unique_ptr<T>");
+            else if constexpr (IsNullablePointer<U>::value)
+                static_assert(AlwaysFalse<U>::value, "nullable_ptr is for the parameters of a function");
+            else if constexpr (IsSharedPointer<U>::value)
+            {
+                // the pointer that the script has is the pointer to the object of the class, the others may be derived
+                using T = std::remove_cv_t<typename U::element_type>;
+                if (!value)
+                    slot = MakeSlot(0);
+                else
+                {
+                    T* object = const_cast<T*>(value.get());
+                    slot = MakeHeldRef(object, new SharedHolder(std::static_pointer_cast<void>(std::const_pointer_cast<T>(value))), arena);
+                }
+            }
+            else if constexpr (IsUniquePointer<U>::value)
+            {
+                // std::unique_ptr: the object is the VM's from now on
+                using T = std::remove_cv_t<typename PointerKind<U>::Class>;
+                static_assert(std::is_same_v<U, std::unique_ptr<typename PointerKind<U>::Class>>,
+                              "a std::unique_ptr with a deleter cannot be returned");
+                T* object = const_cast<T*>(value.get());
+                if (!object)
+                    slot = MakeSlot(0);
+                else
+                {
+                    value.release();
+                    slot = MakeHeldRef(object, new UniqueHolder(object, [](void* o) { delete static_cast<T*>(o); }), arena);
+                }
+            }
+            else if constexpr (IsPermaPointer<U>::value)
+                slot = MakeRefSlot(const_cast<void*>(static_cast<const void*>(value.get())), nullptr);
+            else if constexpr (IsScopedPointer<U>::value)
+                slot = MakeRefSlot(const_cast<void*>(static_cast<const void*>(value.get())), nullptr);
+            else if constexpr (IsBorrowedPointer<U>::value)
+            {
+                void* object = const_cast<void*>(static_cast<const void*>(value.get()));
+                slot = object ? MakeRefSlot(object, BorrowedControl()) : MakeSlot(0);
+            }
+            else if constexpr (std::is_lvalue_reference_v<R> && IsObjectClass<R>)
+                static_assert(AlwaysFalse<U>::value, "a native cannot return a reference to an object (T& or const T&): the "
+                              "signature does not say what the script gets. Return perma_ptr<T> or borrowed_ptr<T> (the address of "
+                              "the object, for as long as the engine keeps it), std::shared_ptr<T>, or a copy (T)");
             else if constexpr (std::is_lvalue_reference_v<R>)
-                slot = MakeSlot(static_cast<void*>(const_cast<U*>(&value)));
+                static_assert(AlwaysFalse<U>::value, "unsupported reference return type in native function");
+            else if constexpr (IsArenaObject<U>::value)
+                slot = MakeSlot(static_cast<void*>(value.object));
             else if constexpr (std::is_class_v<U>)
             {
                 // An object that is returned by value is made in the memory of the
-                // call (the class must be an Owned class with Allocation::Arena).
+                // call (the class must have the usage Value with Allocation::Arena).
                 U* object = arena->Create<U>(std::forward<R>(value));
                 if (!object)
                     RaiseError("the script made too many objects or used too much memory");
@@ -400,6 +550,33 @@ namespace script
             }
             else
                 static_assert(AlwaysFalse<U>::value, "unsupported return type in native function");
+        }
+
+        // Can the function change the object that the parameter is about? A pointer or a reference that is not
+        // const can (T*, T&, std::shared_ptr<T>). A value, a copy and everything that is const cannot.
+        template<typename P>
+        constexpr bool IsMutableParam()
+        {
+            using V = Plain<P>;
+            if constexpr (std::is_pointer_v<V>)
+                return !std::is_const_v<std::remove_pointer_t<V>>;
+            else if constexpr (IsPointerType<V>)
+                return !std::is_const_v<typename PointerKind<V>::Class>;
+            else if constexpr (IsObjectClass<P>)
+                return std::is_lvalue_reference_v<P> && !std::is_const_v<std::remove_reference_t<P>>;
+            else
+                return false;
+        }
+
+        // Is the result a pointer or a reference to an object that is const?
+        template<typename R>
+        constexpr bool ReturnsConstObject()
+        {
+            using U = Plain<R>;
+            if constexpr (IsPointerType<U>)
+                return std::is_const_v<typename PointerKind<U>::Class>;
+            else
+                return false;
         }
 
         // Where the arguments are: the offset of the slot of every one of them.
@@ -470,11 +647,15 @@ namespace script
         }
 
         template<typename... S>
+        std::vector<bool> MutablesOf(TypeList<S...>)
+        { return {IsMutableParam<S>()...}; }
+
+        template<typename... S>
         std::vector<Type> TypesOf(TypeList<S...>)
         { return {TypeOf<S>()...}; }
         template<typename... S>
         std::vector<const void*> ClassesOf(TypeList<S...>)
-        { return {ClassOf<S>()...}; }
+        { return {ParamClassOf<S>()...}; }
 
         // Describes a native function binding. The cookie is the type of the pointer
         // that the host gave or NoCookie.
@@ -517,8 +698,13 @@ namespace script
             static const void* Class() { return nullptr; }
             static Type Return() { return TypeOf<R>(); }
             static bool ReturnsObjectByValue() { return IsObjectByValue<R>; }
-            static const void* ReturnClass() { return ClassOf<R>(); }
+            static bool ReturnsBorrowed() { return IsBorrowedPointer<Plain<R>>::value; }
+            static bool ReturnsScoped() { return IsScopedPointer<Plain<R>>::value; }
+            static bool ReturnsKeptPointer() { return IsPermaPointer<Plain<R>>::value || IsBorrowedPointer<Plain<R>>::value || IsSharedPointer<Plain<R>>::value || IsUniquePointer<Plain<R>>::value; }
+            static const void* ReturnClass() { return ReturnClassOf<R>(); }
             static std::vector<Type> Params() { return TypesOf(Script{}); }
+            static std::vector<bool> ParamMutable() { return MutablesOf(Script{}); }
+            static bool ReturnConst() { return ReturnsConstObject<R>(); }
             static std::vector<const void*> ParamClasses() { return ClassesOf(Script{}); }
         };
 
@@ -546,13 +732,23 @@ namespace script
             static const void* Class() { return ClassTag<C>(); }
             static Type Return() { return TypeOf<R>(); }
             static bool ReturnsObjectByValue() { return IsObjectByValue<R>; }
-            static const void* ReturnClass() { return ClassOf<R>(); }
+            static bool ReturnsBorrowed() { return IsBorrowedPointer<Plain<R>>::value; }
+            static bool ReturnsScoped() { return IsScopedPointer<Plain<R>>::value; }
+            static bool ReturnsKeptPointer() { return IsPermaPointer<Plain<R>>::value || IsBorrowedPointer<Plain<R>>::value || IsSharedPointer<Plain<R>>::value || IsUniquePointer<Plain<R>>::value; }
+            static const void* ReturnClass() { return ReturnClassOf<R>(); }
             static std::vector<Type> Params()
             {
                 auto params = TypesOf(Script{});
                 params.insert(params.begin(), Type::Object);
                 return params;
             }
+            static std::vector<bool> ParamMutable()
+            {
+                auto mutables = MutablesOf(Script{});
+                mutables.insert(mutables.begin(), true);
+                return mutables;
+            }
+            static bool ReturnConst() { return ReturnsConstObject<R>(); }
             static std::vector<const void*> ParamClasses()
             {
                 auto classes = ClassesOf(Script{});
@@ -584,13 +780,23 @@ namespace script
             static const void* Class() { return ClassTag<C>(); }
             static Type Return() { return TypeOf<R>(); }
             static bool ReturnsObjectByValue() { return IsObjectByValue<R>; }
-            static const void* ReturnClass() { return ClassOf<R>(); }
+            static bool ReturnsBorrowed() { return IsBorrowedPointer<Plain<R>>::value; }
+            static bool ReturnsScoped() { return IsScopedPointer<Plain<R>>::value; }
+            static bool ReturnsKeptPointer() { return IsPermaPointer<Plain<R>>::value || IsBorrowedPointer<Plain<R>>::value || IsSharedPointer<Plain<R>>::value || IsUniquePointer<Plain<R>>::value; }
+            static const void* ReturnClass() { return ReturnClassOf<R>(); }
             static std::vector<Type> Params()
             {
                 auto params = TypesOf(Script{});
                 params.insert(params.begin(), Type::Object);
                 return params;
             }
+            static std::vector<bool> ParamMutable()
+            {
+                auto mutables = MutablesOf(Script{});
+                mutables.insert(mutables.begin(), false);
+                return mutables;
+            }
+            static bool ReturnConst() { return ReturnsConstObject<R>(); }
             static std::vector<const void*> ParamClasses()
             {
                 auto classes = ClassesOf(Script{});
@@ -599,7 +805,7 @@ namespace script
             }
         };
 
-        // Make an object of an Owned class with the class's allocation strategy.
+        // Make a value of a class with the class's allocation strategy.
         // The memory is released by the strategy, the script never frees an object.
         template<typename T, typename... P>
         T* MakeOwned(Allocation allocation, Arena* arena, P&&... params)
@@ -618,18 +824,18 @@ namespace script
             return nullptr;
         }
 
-        // The native that makes the objects of an Owned class: the constructor
+        // The native that makes the values of a class: the constructor
         // of T that takes the arguments A... (value types only). The strategy
         // is a template parameter so that the thunk needs no state.
         template<typename T, Allocation Strategy, typename... A>
         struct Constructor {
             static void Call(Slot* args, Slot* ret, Arena* arena, void*)
             {
-                Invoke<T*, A...>([arena](A... a) -> T* { return MakeOwned<T>(Strategy, arena, static_cast<A>(a)...); },
+                Invoke<ArenaObject<T>, A...>([arena](A... a) -> ArenaObject<T> { return ArenaObject<T> {MakeOwned<T>(Strategy, arena, static_cast<A>(a)...)}; },
                                  args, ret, arena, std::index_sequence_for<A...>{});
             }
             static std::vector<Type> Params() { return {TypeOf<A>()...}; }
-            static std::vector<const void*> ParamClasses() { return {ClassOf<A>()...}; }
+            static std::vector<const void*> ParamClasses() { return {ParamClassOf<A>()...}; }
         };
     } // detail
 
@@ -672,18 +878,24 @@ namespace script
         double value = 0.0;
     };
 
-    // What the registry knows about a class that is a type in the scripts.
+    // What the registry knows about a class that is a type in the scripts. A class that has been bound
+    // with Usage::Ref has two of these: the class and its reference type.
     struct ClassDesc {
         const void* tag = nullptr;
         std::string name;
-        Kind kind = Kind::Borrowed;
-        // Owned classes
+        Kind kind = Kind::Class;
+        // Class: how the scripts use it
+        Usage usage = Usage::Value;
+        // Class with Usage::Value: how the values are allocated
         Allocation allocation = Allocation::Arena;
-        // Weak classes: the class that Get() returns.
-        const void* target = nullptr;
-        // Weak classes: tells if the object that a reference points to is gone
-        // and the reference must be cleared.
+        // Class with Usage::Ref: the class was bound as BindClass<const T>. The scripts only get references to
+        // objects that are const, so nothing that can change the object can be bound to it.
+        bool immutable = false;
+        // Class with Usage::Ref: tells if the object that a borrowed reference points to is gone and the
+        // reference must be cleared. Null when the class has no such objects.
         bool (*dead)(const void* object) = nullptr;
+        // Ref: the class that the reference is a reference to
+        const void* target = nullptr;
     };
 
     // An enum of C++ that the host bound with Registry::BindEnum. The script uses it by the name
@@ -702,8 +914,8 @@ namespace script
     };
 
     // An object that the host provides to every script under a name, for
-    // example Scene. It is a Borrowed object: read only, valid for the call, not
-    // storable, can be nil.
+    // example Scene. It is a reference to the object (SceneRef) that is nil when the host hasn't set it. The
+    // host's object lives for as long as the scripts can run (perma).
     struct HostGlobalDesc {
         std::string name;
         const void* cls = nullptr;
@@ -801,47 +1013,49 @@ namespace script
         // The constant of a library or nullptr.
         const ConstantDesc* FindConstant(const std::string& library, const std::string& name) const;
 
-        // Give a C++ class the name that scripts use for it, for example
-        // as the type of a parameter. The class of a member function that is
-        // bound with a name like "Node.GetX" is named automatically ("Node").
-        // The objects are the engine's and the scripts borrow them, see Kind.
-        template<typename T>
-        void BindClass(std::string name)
-        {
-            ClassDesc desc;
-            desc.tag  = ClassTag<T>();
-            desc.name = std::move(name);
-            desc.kind = Kind::Borrowed;
-            AddClass(std::move(desc));
-        }
-
-        // A class whose objects the scripts make and own. The allocation is the
-        // strategy for the memory of the objects (the only one for now is the
-        // arena of the call). Give the class its constructor with BindConstructor.
+        // Give a C++ class the name that scripts use for it, for example as the type of a
+        // parameter. The usage says what the scripts can do with it, see Usage: the scripts have a value type
+        // (the name) and/or a reference type (the name and "Ref"). The methods and the fields are bound with the
+        // name of the class and are available to both. The class must be bound before the natives that use it.
         //
-        // registry.BindOwnedClass<EntityArgs>("EntityArgs", Allocation::Arena);
-        // registry.BindConstructor<EntityArgs>();
+        // registry.BindClass<Entity>("Entity", Usage::Ref);         // EntityRef
+        // registry.BindClass<EntityArgs>("EntityArgs", Usage::Value);  // EntityArgs
+        //
+        // A class that is bound as const (BindClass<const EntityClass>) is immutable in the scripts: the references
+        // that natives return for it must be to const objects (std::shared_ptr<const T>, const T&, ...) and nothing
+        // that can change the object can be bound for it (a member function that is not const, a parameter that is
+        // T*, T& or std::shared_ptr<T>). The scripts have no other way to change it, the binding is the constness. A
+        // class that is not bound as const can't be given as a reference to a const object.
         template<typename T>
-        void BindOwnedClass(std::string name, Allocation allocation)
+        void BindClass(std::string name, Usage usage, Allocation allocation = Allocation::Arena)
         {
-            ClassDesc desc;
-            desc.tag        = ClassTag<T>();
-            desc.name       = std::move(name);
-            desc.kind       = Kind::Owned;
-            desc.allocation = allocation;
-            AddClass(std::move(desc));
+            AddClassWithUsage<T>(std::move(name), usage, allocation, nullptr);
         }
 
-        // The constructor of an Owned class: scripts make the object by calling
+        // Bind a class that has objects that the engine owns and that can go away (the entities that are killed).
+        // The natives return the references to them with borrowed_ptr<T>. The predicate tells if the object is gone.
+        // The VM clears the script variables that hold a reference to such an object when the host asks
+        // for it (VM::ClearDeadReferences), the references are nil from then on. An object that is dead but has not
+        // been cleared is a valid object: the host must not delete it before it has asked.
+        //
+        // registry.BindClass<Entity, &EntityHasBeenKilled>("Entity", Usage::Ref);
+        template<typename T, bool (*Dead)(const T*)>
+        void BindClass(std::string name, Usage usage, Allocation allocation = Allocation::Arena)
+        {
+            AddClassWithUsage<T>(std::move(name), usage, allocation,
+                                 [](const void* object) { return Dead(static_cast<const T*>(object)); });
+        }
+
+        // The constructor of a class that has Usage::Value: scripts make the value by calling
         // the name of the class, for example EntityArgs(). The argument types are
         // the C++ types of the arguments that the constructor takes (value types
-        // only). The class must have been bound with BindOwnedClass.
+        // only).
         template<typename T, typename... A>
         uint32_t BindConstructor()
         {
-            const auto* cls = GetClass(ClassTag<T>());
-            // the class must be bound as an owned class before it gets a constructor.
-            ASSERT(cls && cls->kind == Kind::Owned);
+            const auto* cls = GetClass(ClassTag<std::remove_cv_t<T>>());
+            // the class must have been bound with Usage::Value before it gets a constructor.
+            ASSERT(cls && Has(cls->usage, Usage::Value));
             NativeDesc desc;
             desc.name       = cls->name + ".new";
             switch (cls->allocation)
@@ -852,33 +1066,10 @@ namespace script
             }
             ASSERT(desc.fn);
             desc.ret        = Type::Object;
-            desc.ret_class  = ClassTag<T>();
+            desc.ret_class  = ClassTag<std::remove_cv_t<T>>();
             desc.params     = detail::Constructor<T, Allocation::Arena, A...>::Params();
             desc.param_classes = detail::Constructor<T, Allocation::Arena, A...>::ParamClasses();
             return Add(std::move(desc));
-        }
-
-        // A weak reference type to the objects of the class T (for example
-        // EntityRef to Entity). The script holds the reference in a variable and
-        // the only thing it can do with it is Get(): the object or nil. The
-        // reference to an object is made with the name of the reference
-        // type: EntityRef(entity). The predicate tells if the object is
-        // gone, the VM clears the references to such objects when the host
-        // asks it to (VM::ClearDeadReferences). The class T must be bound.
-        //
-        // registry.BindWeakClass<Entity, &IsKilled>("EntityRef");
-        template<typename T, bool (*Dead)(const T*)>
-        void BindWeakClass(std::string name)
-        {
-            const auto* target = GetClass(ClassTag<T>());
-            ASSERT(target && target->kind == Kind::Borrowed);
-            ClassDesc desc;
-            desc.tag    = ClassTag<WeakRefTo<T>>();
-            desc.name   = std::move(name);
-            desc.kind   = Kind::Weak;
-            desc.target = ClassTag<T>();
-            desc.dead   = [](const void* object) { return Dead(static_cast<const T*>(object)); };
-            AddClass(std::move(desc));
         }
 
         // A field of the objects of a class, for example args.position. The
@@ -904,7 +1095,7 @@ namespace script
             field.getter = BindMethod<Getter>(name.substr(0, dot) + ".@get:" + field.name);
             const auto& get = Get(field.getter);
             // a getter is a function of the object and returns the value
-            ASSERT(get.params.size() == 1 && get.params[0] == Type::Object && get.param_classes[0] == cls);
+            ASSERT(get.params.size() == 1 && get.params[0] == Type::Object && BaseClass(get.param_classes[0]) == cls);
             ASSERT(get.ret != Type::Void);
             field.type       = get.ret;
             field.type_class = get.ret_class;
@@ -913,25 +1104,25 @@ namespace script
                 field.has_setter = true;
                 field.setter = BindMethod<Setter>(name.substr(0, dot) + ".@set:" + field.name);
                 const auto& set = Get(field.setter);
-                ASSERT(set.params.size() == 2 && set.params[0] == Type::Object && set.param_classes[0] == cls);
+                ASSERT(set.params.size() == 2 && set.params[0] == Type::Object && BaseClass(set.param_classes[0]) == cls);
                 ASSERT(set.ret == Type::Void && set.params[1] == field.type && set.param_classes[1] == field.type_class);
             }
             mFields.push_back(std::move(field));
         }
 
         // An object that every script can use by the name, for example Scene or
-        // Game: `Scene:SpawnEntity(args)`. The class T must be bound with
-        // BindClass. The host gives the VMs the objects with VM::SetHostGlobals,
+        // Game: `Scene:SpawnEntity(args)`. Its type in the scripts is the reference type, SceneRef. The class T must be
+        // bound with BindClass and Usage::Ref. The host gives the VMs the objects with VM::SetHostGlobals,
         // the table is indexed by the number that this returns. A global that
         // the host hasn't set is nil.
         template<typename T>
         uint32_t BindGlobal(std::string name)
         {
-            const auto* cls = GetClass(ClassTag<T>());
-            ASSERT(cls && cls->kind == Kind::Borrowed);
+            const auto* cls = GetClass(ClassTag<std::remove_cv_t<T>>());
+            ASSERT(cls && Has(cls->usage, Usage::Ref));
             HostGlobalDesc desc;
             desc.name = std::move(name);
-            desc.cls  = ClassTag<T>();
+            desc.cls  = RefClassTag<T>();
             return AddGlobal(std::move(desc));
         }
         bool FindGlobal(const std::string& name, uint32_t* index) const;
@@ -986,8 +1177,11 @@ namespace script
         const std::string* ClassName(const void* tag) const;
         // The description of the class or nullptr when the class isn't known.
         const ClassDesc* GetClass(const void* tag) const;
-        // The weak reference class of the class (EntityRef for Entity), or nullptr.
-        const ClassDesc* FindWeakClass(const void* target) const;
+        // The reference type of the class (EntityRef for Entity), or nullptr when the class has none.
+        const ClassDesc* FindRefClass(const void* target) const;
+        // The class that the tag is about: the class itself, or the class that the reference type refers to.
+        // Null when the class isn't known.
+        const void* BaseClass(const void* tag) const;
         // The field of the class or nullptr.
         const FieldDesc* FindField(const void* cls, const std::string& name) const;
         // The names of the fields of the class, in the order that they were bound.
@@ -1026,13 +1220,8 @@ namespace script
             desc.self_class = Fun::Class();
             desc.ret_class  = Fun::ReturnClass();
             desc.param_classes = Fun::ParamClasses();
-            if (Fun::ReturnsObjectByValue())
-            {
-                // the object is made by the binder in the memory of the call so
-                // the class must be bound for that already
-                const auto* cls = GetClass(desc.ret_class);
-                ASSERT(cls && cls->kind == Kind::Owned);
-            }
+            CheckReturn<Fun>(desc);
+            CheckConstness<Fun>(desc);
             return Add(std::move(desc));
         }
 
@@ -1052,12 +1241,97 @@ namespace script
             desc.ret_class  = Fun::ReturnClass();
             desc.param_classes = Fun::ParamClasses();
             desc.intrinsic  = intrinsic;
+            CheckReturn<Fun>(desc);
+            CheckConstness<Fun>(desc);
+            return AddLibraryFunction(std::move(desc));
+        }
+
+        // An object that is returned by value is made by the binder in the memory of the call so the class
+        // must have been bound for that. A borrowed reference needs the predicate of its class.
+        template<typename Fun>
+        void CheckReturn(const NativeDesc& desc) const
+        {
             if (Fun::ReturnsObjectByValue())
             {
                 const auto* cls = GetClass(desc.ret_class);
-                ASSERT(cls && cls->kind == Kind::Owned);
+                ASSERT(cls && cls->kind == Kind::Class && Has(cls->usage, Usage::Value));
             }
-            return AddLibraryFunction(std::move(desc));
+            if (Fun::ReturnsBorrowed())
+            {
+                const auto* cls = GetClass(BaseClass(desc.ret_class));
+                ASSERT(cls && Has(cls->usage, Usage::Ref) && cls->dead);
+            }
+            // The objects of a scoped class are only valid in the function, so they are only given as scoped_ptr, and
+            // scoped_ptr is only for such classes: anything else would let the script keep a reference that dangles.
+            if (Fun::ReturnsScoped() || Fun::ReturnsKeptPointer())
+            {
+                const auto* cls = GetClass(BaseClass(desc.ret_class));
+                const bool scoped = cls && Has(cls->usage, Usage::Scoped);
+                if (scoped != Fun::ReturnsScoped())
+                {
+                    std::fprintf(stderr, "the native '%s' returns '%s' as %s but the class is %s\n", desc.name.c_str(),
+                                 cls ? cls->name.c_str() : "?", Fun::ReturnsScoped() ? "scoped_ptr" : "a pointer that is kept",
+                                 scoped ? "scoped (Usage::Scoped), return scoped_ptr" : "not scoped, use a pointer that says how long the object lives");
+                    BUG("the pointer type doesn't match the scope of the class");
+                }
+            }
+        }
+
+        // A class that is immutable is not changed by a native, and the references that a class that is not
+        // immutable gets are not to const objects. (Natives are the engine's code: a mistake is a BUG.)
+        template<typename Fun>
+        void CheckConstness(const NativeDesc& desc) const
+        {
+            const auto mutables = Fun::ParamMutable();
+            ASSERT(mutables.size() == desc.params.size());
+            for (size_t i=0; i<mutables.size(); ++i)
+            {
+                if (desc.params[i] != Type::Object || !mutables[i])
+                    continue;
+                const auto* cls = GetClass(BaseClass(desc.param_classes[i]));
+                if (cls && cls->immutable)
+                {
+                    std::fprintf(stderr, "the native '%s' can change '%s' (parameter %zu is not const) but the class is bound as const\n",
+                                 desc.name.c_str(), cls->name.c_str(), i + 1);
+                    BUG("a native changes an immutable class");
+                }
+            }
+            if (desc.ret == Type::Object && Fun::ReturnConst())
+            {
+                const auto* cls = GetClass(BaseClass(desc.ret_class));
+                if (cls && Has(cls->usage, Usage::Ref) && !cls->immutable)
+                {
+                    std::fprintf(stderr, "the native '%s' returns a const '%s' but the class is not bound as const, "
+                                 "use BindClass<const %s>\n", desc.name.c_str(), cls->name.c_str(), cls->name.c_str());
+                    BUG("a const object is given to a class that is not const");
+                }
+            }
+        }
+
+        template<typename T>
+        void AddClassWithUsage(std::string name, Usage usage, Allocation allocation, bool (*dead)(const void*))
+        {
+            ASSERT(Has(usage, Usage::Ref) || Has(usage, Usage::Value));
+            // a scoped class is a reference type that has no predicate (nothing can be kept, so nothing is cleared)
+            ASSERT(!Has(usage, Usage::Scoped) || (Has(usage, Usage::Ref) && !Has(usage, Usage::Value) && !dead));
+            ClassDesc desc;
+            desc.tag        = ClassTag<std::remove_cv_t<T>>();
+            desc.name       = name;
+            desc.kind       = Kind::Class;
+            desc.usage      = usage;
+            desc.allocation = allocation;
+            desc.dead       = dead;
+            desc.immutable  = std::is_const_v<T>;
+            AddClass(std::move(desc));
+            if (Has(usage, Usage::Ref))
+            {
+                ClassDesc ref;
+                ref.tag    = RefClassTag<T>();
+                ref.name   = name + "Ref";
+                ref.kind   = Kind::Ref;
+                ref.target = ClassTag<std::remove_cv_t<T>>();
+                AddClass(std::move(ref));
+            }
         }
 
         uint32_t Add(NativeDesc desc);

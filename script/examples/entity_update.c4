@@ -2,7 +2,7 @@
 -- A script is a set of functions plus variables. The variables at the top
 -- level are the script's own state, shared by all the entities that use it.
 
-function Update(Node node, float game_time, float dt)
+function Update(NodeRef node, float game_time, float dt)
     float t = math.fmod(game_time, 20.0) / 20.0
     float x = math.sin(t * 6.2831853)
     float angle = node:GetAngle() + 2.0 * dt * x

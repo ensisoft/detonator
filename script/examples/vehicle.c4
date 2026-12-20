@@ -21,7 +21,7 @@ end
 -- The first parameter is the entity the callback runs for. Its properties
 -- are the variables that were declared for the entity in the editor: here
 -- heading, velocity, position, throttle, brake and steering.
-function Update(Entity car, double game_time, double dt)
+function Update(EntityRef car, double game_time, double dt)
     -- the time of the callbacks is a double, the vectors are floats
     float step = float(dt)
     vec2 forward = vec2(math.cos(car.heading), math.sin(car.heading))

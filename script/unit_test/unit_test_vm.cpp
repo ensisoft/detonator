@@ -1263,7 +1263,7 @@ struct Counter {
     void SetPos(const glm::vec2& p)      { pos = p; }
     glm::vec2 GetPos() const             { return pos; }
     glm::vec3 Scaled(glm::vec3 v, float s) const { return v * s * scale; }
-    Counter* Self()                      { return this; }
+    perma_ptr<Counter> Self()            { return this; }
     void Merge(Counter& other)           { value += other.value; other.value = 0; }
     void Combine(const Counter* other)   { value += other->value; }
     unsigned Mask(unsigned a, unsigned b) const { return a & b; }
@@ -1284,6 +1284,7 @@ void unit_test_natives()
     TEST_CASE(test::Type::Feature)
 
     Registry registry;
+    registry.BindClass<Counter>("Counter", Usage::Ref);
     const auto add     = registry.BindMethod<&Counter::Add>("Counter.Add");
     const auto get     = registry.BindMethod<&Counter::Get>("Counter.Get");
     const auto scale   = registry.BindMethod<&Counter::GetScale>("Counter.GetScale");
@@ -1600,7 +1601,7 @@ void unit_test_native_cookie()
 
     // a method of a class that has the cookie. The object is the first parameter in the script.
     Registry methods;
-    methods.BindClass<Offset>("Offset");
+    methods.BindClass<Offset>("Offset", Usage::Ref);
     methods.BindMethod<&Offset::Add>("Offset.Add", &hundred);
     uint32_t add_index = 0;
     TEST_REQUIRE(methods.Find("Offset.Add", &add_index));
@@ -2409,6 +2410,7 @@ void unit_test_verifier()
     // native call windows are checked against the native's parameters
     {
         Registry registry;
+        registry.BindClass<Counter>("Counter", Usage::Ref);
         registry.BindMethod<&Counter::Mask>("Counter.Mask");    // 3 parameters
         auto program = Single({Ins(Op::CALL_NATIVE, 0, 0, 2), Ins(Op::RET0)}, 4);
         program.registry = &registry;

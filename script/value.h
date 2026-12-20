@@ -37,7 +37,8 @@ namespace script
         Mat3,
         Mat4,
         String,
-        // pointer to an engine owned object. Never stored in script state.
+        // an object of the host: a value of a class (Foo) or a reference to an object (FooRef), see Usage in
+        // native.h. TypeRef::cls tells which. A value lives only for the call, a reference can be in a script variable.
         Object,
         // a type that the script defines (struct). A value of it is a number of consecutive
         // registers, one for each of the slots of its fields. Which struct it is, is known to the compiler only.
@@ -224,6 +225,14 @@ namespace script
         return {0, 1};
     }
 
+    // A reference to an object of the host (a FoobarRef in the scripts) is two pointers, one in the first
+    // 8 bytes of the register: the object, and what keeps it valid (see RefControl in ref.h). The object is
+    // nil when the pointer is null. The control is null for the objects that outlive the scripts and for nil.
+    struct ObjectWords {
+        void* p;
+        const void* control;
+    };
+
     // A VM register. All registers have the same size so that vectors can
     // be moved and operated on as a unit. The slot is untagged, the static
     // types decide which member is in use.
@@ -246,6 +255,7 @@ namespace script
         double    d;
         void*     p;
         StringRef s;
+        ObjectWords r;
     };
     static_assert(sizeof(Slot) == 16);
     static_assert(alignof(Slot) == 16);
@@ -314,6 +324,15 @@ namespace script
         Slot slot;
         ZeroSlot(slot);
         slot.p = ptr;
+        return slot;
+    }
+    // A reference to an object that something keeps valid, see RefControl.
+    inline Slot MakeRefSlot(void* ptr, const void* control) noexcept
+    {
+        Slot slot;
+        ZeroSlot(slot);
+        slot.r.p       = ptr;
+        slot.r.control = control;
         return slot;
     }
 

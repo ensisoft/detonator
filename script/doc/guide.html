@@ -106,11 +106,9 @@
   <a href="#structs">Structs</a>
   <a class="sub" href="#structinit">Object initialization</a>
   <a href="#hosttypes">Host defined types</a>
-  <a class="sub" href="#borrowed">Borrowed objects</a>
-  <a class="sub" href="#weakrefs">Weak references to objects</a>
-  <a class="sub" href="#shared">Owned objects</a>
+  <a class="sub" href="#reftypes">Reference types</a>
+  <a class="sub" href="#shared">Value types</a>
   <a class="sub" href="#enums">Enums</a>
-  <a class="sub" href="#literals">Object literals</a>
   <a href="#include">Including code</a>
   <a href="#import">Import and export</a>
   <a href="#errors">When things go wrong</a>
@@ -822,93 +820,75 @@ function Fire(vec2 origin) : float
     return c.power
 end</code></pre>
 
-<h2 id="hosttypes">Host defined types</h2>
-<p>The application that embeds C4 can add its own types to the language: the types of the objects that it manages.
-For each type it's possible to define an ownership policy that defines how the lifetime of any object of such type is managed.
-With different lifetime policies it's possible to let the engine completely manage the lifetime of some objects, or let
-the script also allocate some types of objects. When a type is registered it's also possible to bind any number of methods
-and fields (properties) to its type interface.<br><br>
-
-Once registered the types become part of the compiler's type information and all static code compilation rules apply.
-For example trying to call a method that doesn't exist on the type will produce a compile error.<br><br>
-
-A script uses these types like the built-in ones: a variable has the type, the methods are called with
-a colon (<code>e:GetName()</code>) and the fields are read and written with a dot.</p>
-
-<table>
-  <tr><th>Ownership</th><th>Who owns it</th><th>What a script can do</th></tr>
-  <tr><td>Borrowed</td><td>The application</td><td>The script can receive a pointer to the object. It is good for the call only, it cannot be kept in a variable of the script, and it can be <code>nil</code>.</td></tr>
-  <tr><td>Weak reference</td><td>The application</td><td>A safe handle to an object that may go away. It can be kept in a variable. The only thing to do with it is <code>Get()</code> which will return the actual object or nil if it has been deleted.</td></tr>
-  <tr><td>Owned</td><td>The script</td><td>The script makes the object and it lives until the call ends. See <a href="#shared">Owned objects</a>.</td></tr>
-</table>
-
-<h3 id="borrowed">Borrowed objects</h3>
-<p>Let's say our host application has a type 'Entity' that is registered as a type in the type system.
-  All entity objects are managed by the host application and the script cannot create any such objects directly.
-  Then what can we do with this type?<br><br>
-
-The application can give the script an object of this type. A typical example might be the <code>Update</code> method
-in the script that the application calls for each 'entity' object. The script can receive an entity object but it
-cannot:</p>
-<ul>
-  <li>Allocate one itself</li>
-  <li>Keep a reference to any such object</li>
-  <li>Assume lifetime or validity of the object beyond current method call.</li>
-</ul>
-
-<p>This design allows the
-host application to completely manage the lifetime of any such object and delete it at certain points without having
-to inform the scripting environment.</p>
-
-<pre class="c4"><code>function Update(Entity e, double game_time, double dt)
-    if e:IsDying() then
-        return
-    end
-    EntityNode body = e:GetNode(0)
-    body:SetRotation(float(game_time))
+<p>The braces make an object of the type that is needed in that place: the type of the parameter of a call, or of a variable
+  that is declared. Where there is nothing to tell the type, write it before the brace.</p>
+<pre class="c4"><code>function Shoot(EntityRef e, vec2 where)
+    EntityArgs args = EntityArgs{ name = 'bullet' }
+    args.position = where
+    EntityRef bullet = Game:SpawnEntity(args, 'Bullet')
+    EntityRef other = Game:SpawnEntity({
+        name = 'other',
+        position = where + vec2(1.0, 0.0),
+    }, 'Bullet')
 end</code></pre>
 
-<h3 id="weakrefs">Weak references to objects</h3>
+<ul>
+  <li>The fields are set in the order that they are written, and each one is a value of any kind that the field takes.
+      The fields that are not listed keep what the host gave them to start with.</li>
+  <li>A name that the type doesn't have, a field that is read only and a field that is given twice are compile errors.
+      The error for a wrong name lists the fields that the type has.</li>
+  <li>A comma after the last field is fine, and so are new lines anywhere.</li>
+</ul>
 
-<p>To remember an entity from one call to the next the script must use an <code>EntityRef</code>. The application clears the
-reference when it removes the entity, so a script never uses an object that is gone. You ask the reference for the entity with
-<code>Get()</code>. The result is the entity, or <code>nil</code> when it is gone, and using a <code>nil</code>
-is an error of the script, so check it first.</p>
-<pre class="c4"><code>EntityRef target = nil
+<h2 id="hosttypes">Host defined types</h2>
+<p>The application that embeds C4 can add its own types to the language: the types of the objects that it manages.
+The types can be passed either as a reference or as a value type and the semantics are decided by the host application
+when the types are registered in the C4 type system. </p>
 
-function Choose(Entity e)
-    target = EntityRef(e)
+<h3 id="reftypes">Reference types</h3>
+<p>Types registered as reference types are typically objects that are managed by the host application and only
+used and manipulated by the C4 scripts. </p>
+
+<p>Each reference type appears in the C4 code with a <code>Ref</code>postfix. </p>
+
+<p>The C4 script can use these objects with the understanding that they may be <code>nil</code>.</p>
+
+<p>Some reference types may only be available at function scope level. <br>
+  See your host applications documentation to see which types can be used as script variables and which are only available in function scopes.</p>
+
+
+<pre class="c4"><code>
+-- this is safe, lifetime is managed and target will become
+-- nil when the object is deleted.
+EntityRef target = nil
+
+function Choose()
+ -- some entity ref chosen as the target to follow
 end
 
-function Follow(Entity e, double game_time, double dt)
-    Entity chosen = target:Get()
+function Follow(EntityRef e, double game_time, double dt)
+    EntityRef chosen = target
     if chosen == nil then
         return                        -- the entity is gone
     end
-    EntityNode dst_node = e:GetNode(0)
-    EntityNode src_node = chosen:GetNode(0)
+    EntityNodeRef dst_node = e:GetNode(0)
+    EntityNodeRef src_node = chosen:GetNode(0)
     dst_node:SetTranslation(src_node:GetTranslation())
 end</code></pre>
 
-<h3 id="shared">Owned objects</h3>
-<p>Sometimes there is a need to let the script produce instances of some types of objects. This is enabled by 'Owned' ownership policy
-  which basically means that the script runtime owns the object.<br><br>
+<h3 id="shared">Value types</h3>
+<p>Types registered as value types behave like other value types; built-ins and user defined structs. They're copied when passed around
+  from the host application to C4 and also when passing them around in the script.</p>
 
-  Any such object can be interfaced with the host application and passed around but the host application may not hold on to it because
-  the lifetime of the object is unspecified and managed and decided by the script runtime.<br>
+<p>Types registered as value types are normally types that the script can also instantiate in order to either use them in the
+  script or to pass them to the engine.</p>
 
-  This however is enough for the typical case where the script creates an object of some value type and passes that as an
-  argument struct to the host application. The application should then copy it if needed.
-
-  Let's say our host application has registered the type 'EntityArgs' as an 'Owned' type.</p>
-<pre class="c4"><code>function Shoot(Entity e)
+<pre class="c4"><code>function Shoot(EntityRef e)
+    -- EntityArgs is a host defined value type.
     EntityArgs args = EntityArgs()
     args.name = 'bullet'
     args.position = vec2(3.0, 4.0)
-    Entity bullet = Game:SpawnEntity(args, 'Bullet')
-    if bullet == nil then
-        Game:DebugPrint('there is no entity class Bullet')
-    end
+    EntityRef bullet = Game:SpawnEntity(args, 'Bullet')
 end</code></pre>
 
 <h3 id="enums">Enums</h3>
@@ -937,34 +917,6 @@ counts[Fruits.Banana] = 3</code></pre>
   <li>The name of an enum cannot be used for a variable, a function or a struct. A value that the enum does not have is an error that lists the ones that it has.</li>
 </ul>
 
-<h3 id="literals">Object literals</h3>
-<p>This is essentially the same as the <a href="#structinit">object initialization</a> of <a href="#structs">structs</a>: the same braces and the same rules, here they make an owned object of the application.</p>
-<p>An owned object is made and filled in so often that there is a shorter way: list the fields in braces.
-  The script above is the same as this one.</p>
-<pre class="c4"><code>function Shoot(Entity e)
-    Entity bullet = Game:SpawnEntity({ name = 'bullet', position = vec2(3.0, 4.0) }, 'Bullet')
-end</code></pre>
-<p>The braces make an object of the type that is needed in that place: the type of the parameter of a call, or of a variable
-  that is declared. Where there is nothing to tell the type, write it before the brace.</p>
-<pre class="c4"><code>function Shoot(Entity e, vec2 where)
-    EntityArgs args = EntityArgs{ name = 'bullet' }
-    args.position = where
-    Entity bullet = Game:SpawnEntity(args, 'Bullet')
-    Entity other = Game:SpawnEntity({
-        name = 'other',
-        position = where + vec2(1.0, 0.0),
-    }, 'Bullet')
-end</code></pre>
-<ul>
-  <li>The fields are set in the order that they are written, and each one is a value of any kind that the field takes.
-      The fields that are not listed keep what the host gave them to start with.</li>
-  <li>A name that the type doesn't have, a field that is read only and a field that is given twice are compile errors.
-      The error for a wrong name lists the fields that the type has.</li>
-  <li>A comma after the last field is fine, and so are new lines anywhere.</li>
-  <li>Only the types that the script is allowed to make (the owned ones) can be made with braces, and only the ones
-      that need no arguments to be made. There are no tables like in Lua: the type and the names of the fields are known
-      when the script is compiled.</li>
-</ul>
 
 <h2 id="include">Including code</h2>
 <p><code>include('common')</code> copies the functions and the variables of the script <code>common</code> into the

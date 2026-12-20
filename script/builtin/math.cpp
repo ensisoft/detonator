@@ -216,7 +216,7 @@ void BindMathLibrary(Registry& registry)
     registry.BindFunction<&Perspective>("math", "perspective");
 
     // taking a transform apart
-    registry.BindOwnedClass<Decomposition>("Decomposition", Allocation::Arena);
+    registry.BindClass<Decomposition>("Decomposition", Usage::Value, Allocation::Arena);
     registry.BindField<&Decomposition::GetTranslation>("Decomposition.translation");
     registry.BindField<&Decomposition::GetScaling>("Decomposition.scaling");
     registry.BindField<&Decomposition::GetRotation>("Decomposition.rotation");

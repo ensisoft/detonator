@@ -41,7 +41,9 @@ namespace script
     struct CallbackDesc {
         std::string name;
         // The first parameter is the object that the script runs for. Its
-        // class_name is the SelfDesc's type_name.
+        // class_name is the SelfDesc's type_name. (The script writes it as the reference type
+        // of the class, EntityRef, or as Self.) The class_name of the other parameters that are objects is
+        // the name of their type in the scripts: Foo for a value, FooRef for a reference.
         std::vector<TypeDesc> params;
     };
 

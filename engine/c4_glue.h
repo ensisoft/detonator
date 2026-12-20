@@ -31,8 +31,9 @@
 namespace engine
 {
     // Make the game's API available for the scripts by binding it to the
-    // registry. The classes are Entity, EntityNode, TextItem, Scene and Tilemap,
-    // and the data types that the scripts give to the game (EntityArgs, GameEvent).
+    // registry. The classes are Entity, EntityNode, TextItem, Scene and Tilemap (the
+    // scripts have them as references: EntityRef ...) and the data types that the scripts give to the game
+    // (EntityArgs, GameEvent, the lists), which are values.
     // The Game object is not here, the runtime owns it.
     //
     // Entity has the natives that the compiler uses for the properties, i.e.

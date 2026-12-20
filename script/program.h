@@ -192,13 +192,14 @@ namespace script
         // The number of script variables. They are stored in the VM and
         // they are zero until the initializer has been run.
         uint32_t num_globals = 0;
-        // The script variables that hold a weak reference to an object, with the
-        // class of the reference. The VM clears them when the object is gone.
-        struct WeakGlobal {
+        // The script variables that hold a reference to an object (FoobarRef), with the class
+        // that the reference is for (Foobar). The VM clears the ones that refer to an object that is gone, and
+        // keeps the objects that it owns for the references.
+        struct RefGlobal {
             uint32_t index = 0;
             const void* cls = nullptr;
         };
-        std::vector<WeakGlobal> weak_globals;
+        std::vector<RefGlobal> ref_globals;
         // The function that sets the initial values of the script variables.
         bool has_init = false;
         uint32_t init_function = 0;
