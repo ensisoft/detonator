@@ -707,7 +707,7 @@ private:
         for (size_t i=0; i<fn->params.size(); ++i)
         {
             mNextReg = static_cast<uint16_t>(base + i);
-            const auto got = EvalTo(*call.operands[i+1], static_cast<uint16_t>(base + i), &fn->params[i]);
+            const auto got = EvalToValue(*call.operands[i+1], static_cast<uint16_t>(base + i), &fn->params[i]);
             ExpectType(call.operands[i+1]->loc, got, fn->params[i], "argument " + std::to_string(i+1) + " of '" + qualified + "'");
             mNextReg = static_cast<uint16_t>(base + i + 1);
             NoteReg(mNextReg);
@@ -1748,6 +1748,7 @@ private:
             Fail(stmt.type.loc, "a variable needs a type");
         CheckValueType(stmt.type.loc, var.type);
         const ClassDesc* ref = nullptr;
+        const ClassDesc* value_class = nullptr;
         if (var.type.type == Type::Object)
         {
             const auto* cls = mRegistry->GetClass(var.type.cls);
@@ -1757,10 +1758,23 @@ private:
                 ref = cls;
             else if (cls)
             {
-                std::string hint;
-                if (const auto* ref_class = mRegistry->FindRefClass(cls->tag))
-                    hint = ", hold a " + ref_class->name + " instead";
-                Fail(stmt.type.loc, "a script variable cannot hold a " + cls->name + ", the value lives only for the call" + hint);
+                // the object of a value class is kept by the VM, the class needs the natives that make it
+                uint32_t hold = 0;
+                if (cls->kind == Kind::Class && Has(cls->usage, Usage::Value) && mRegistry->FindHold(cls->tag, &hold))
+                {
+                    if (!stmt.value)
+                        Fail(stmt.loc, "a script variable of the type '" + cls->name + "' needs a value");
+                    value_class = cls;
+                }
+                else
+                {
+                    std::string hint;
+                    if (const auto* ref_class = mRegistry->FindRefClass(cls->tag))
+                        hint = ", hold a " + ref_class->name + " instead";
+                    else if (cls->kind == Kind::Class && Has(cls->usage, Usage::Value))
+                        hint = ", the class cannot be copied";
+                    Fail(stmt.type.loc, "a script variable cannot hold a " + cls->name + ", the value lives only for the call" + hint);
+                }
             }
         }
         if (var.type.type == Type::Array)
@@ -1805,6 +1819,9 @@ private:
             Fail(stmt.loc, "too many script variables");
         if (ref)
             mProgram.ref_globals.push_back(Program::RefGlobal {var.index, ref->target});
+        // (the object of a value class is held like the objects that the VM owns for the references)
+        if (value_class)
+            mProgram.ref_globals.push_back(Program::RefGlobal {var.index, value_class->tag});
         mGlobals.push_back(std::move(var));
     }
 
@@ -2112,6 +2129,17 @@ private:
             EmitCopyContainer(var.type, addr, reg);
             return;
         }
+        if (const auto* cls = ClassOfType(var.type); cls && var.type.type == Type::Object && !IsRefType(var.type) &&
+                                                       Has(cls->usage, Usage::Value))
+        {
+            // the variable keeps its own object, a copy that the VM owns
+            uint32_t hold = 0;
+            const auto found = mRegistry->FindHold(cls->tag, &hold);
+            ASSERT(found);
+            mAsm.Emit(Op::CALL_NATIVE, reg, hold, reg);
+            mAsm.Emit(Op::STOREG, var.index, reg);
+            return;
+        }
         EmitStoreSlots(var.index, var.type, reg);
     }
 
@@ -2360,6 +2388,39 @@ private:
         return value.type;
     }
 
+    // Like EvalTo for a value that a variable or a parameter takes. The objects of a value class are values: when
+    // the source is another variable the object is copied, so that changing one does not change the other.
+    // (What a call or a constructor gives is a new object already.)
+    TypeRef EvalToValue(const ast::Expr& expr, uint16_t dest, const TypeRef* wanted = nullptr)
+    {
+        const auto type = EvalTo(expr, dest, wanted);
+        if (expr.kind != ast::ExprKind::Name || type.type != Type::Object || IsNil(type) || IsRefType(type))
+            return type;
+        // (a value of the wrong type is a mistake that the caller reports)
+        if (wanted && !Assignable(type, *wanted))
+            return type;
+        const auto* cls = ClassOfType(type);
+        if (!cls || !Has(cls->usage, Usage::Value))
+            return type;
+        CopyValueObject(expr.loc, type, dest);
+        return type;
+    }
+
+    // The object of a value class that is in the register is replaced by a copy of it (in the same register). The
+    // register is the result.
+    uint16_t CopyValueObject(SourceLoc loc, const TypeRef& type, uint16_t reg)
+    {
+        const auto* cls = ClassOfType(type);
+        if (!cls || type.type != Type::Object || IsRefType(type) || !Has(cls->usage, Usage::Value))
+            return reg;
+        uint32_t copy = 0;
+        if (!mRegistry->FindCopy(cls->tag, &copy))
+            Fail(loc, "'" + cls->name + "' cannot be copied, the objects of the class cannot be assigned or passed to a function");
+        mLoc = loc;
+        mAsm.Emit(Op::CALL_NATIVE, reg, copy, reg);
+        return reg;
+    }
+
     void ExpectType(SourceLoc loc, const TypeRef& got, const TypeRef& expected, const std::string& what)
     {
         if (!Assignable(got, expected))
@@ -2546,7 +2607,7 @@ private:
         }
         else if (stmt.value)
         {
-            const auto got = EvalTo(*stmt.value, reg, &type);
+            const auto got = EvalToValue(*stmt.value, reg, &type);
             ExpectType(stmt.value->loc, got, type, "the value of '" + stmt.name + "'");
         }
         else
@@ -2649,7 +2710,7 @@ private:
                     EmitCopyContainer(type, array, source);
                     return;
                 }
-                const auto got = EvalTo(*stmt.value, local->reg, &local->type);
+                const auto got = EvalToValue(*stmt.value, local->reg, &local->type);
                 ExpectType(stmt.value->loc, got, local->type, "the value assigned to '" + local->name + "'");
                 return;
             }
@@ -2699,7 +2760,7 @@ private:
                 if (local->type.type == Type::Object)
                 {
                     if (!IsSelf(local->type))
-                        CompileSetObjectField(stmt, *local);
+                        CompileSetObjectField(stmt, local->type, local->reg, nullptr);
                     else
                         CompileSetProperty(stmt, *local);
                     return;
@@ -2716,6 +2777,12 @@ private:
         const auto type = local ? local->type : global->type;
         if (!IsVector(type.type))
         {
+            if (type.type == Type::Object && global && !IsSelf(type))
+            {
+                // global.field = value
+                CompileSetObjectField(stmt, type, 0, global);
+                return;
+            }
             if (type.type == Type::Object)
                 Fail(target.loc, "properties of objects are not supported yet");
             Fail(target.loc, "the type '" + Describe(type) + "' has no field '" + target.text + "'");
@@ -3230,7 +3297,12 @@ private:
         auto value = Eval(*stmt.value);
         Adapt(value, mReturnType, stmt.value->loc);
         ExpectType(stmt.value->loc, value.type, mReturnType, "the returned value");
-        const auto reg = Reg(value);
+        auto reg = Reg(value);
+        // the object that a script variable keeps is not given away: the caller gets a copy
+        if (stmt.value->kind == ast::ExprKind::Name && !FindLocal(stmt.value->text) && FindGlobal(stmt.value->text))
+        {
+            reg = CopyValueObject(stmt.value->loc, value.type, reg);
+        }
         const auto width = Slots(value.type);
         if (width > 1)
         {
@@ -5267,7 +5339,7 @@ private:
         {
             const auto reg = static_cast<uint16_t>(base + offset);
             mNextReg = reg;
-            const auto got = EvalTo(*call.operands[i+1], reg, &fn.params[i]);
+            const auto got = EvalToValue(*call.operands[i+1], reg, &fn.params[i]);
             ExpectType(call.operands[i+1]->loc, got, fn.params[i],
                        "argument " + std::to_string(i+1) + " of '" + fn.name + "'");
             offset += Slots(fn.params[i]);
@@ -5569,20 +5641,24 @@ private:
     }
 
     // local.field = value
-    void CompileSetObjectField(const ast::Stmt& stmt, const Local& local)
+    // object.field = value. The object is a local (in the register) or a script variable (the global).
+    void CompileSetObjectField(const ast::Stmt& stmt, const TypeRef& type, uint16_t object_reg, const GlobalVar* global)
     {
         const auto& target = *stmt.target;
-        const auto* cls = ClassOfType(local.type);
+        const auto* cls = ClassOfType(type);
         ASSERT(cls);
         const auto* field = mRegistry->FindField(cls->tag, target.text);
         if (!field)
-            Fail(target.loc, "the type '" + Describe(local.type) + "' has no field '" + target.text + "'");
+            Fail(target.loc, "the type '" + Describe(type) + "' has no field '" + target.text + "'");
         if (!field->has_setter)
-            Fail(target.loc, "the field '" + target.text + "' of '" + Describe(local.type) + "' is read-only");
+            Fail(target.loc, "the field '" + target.text + "' of '" + Describe(type) + "' is read-only");
         const auto base = mNextReg;
         NoteReg(base + 2u);
-        mAsm.Emit(Op::MOV, base, local.reg);
-        if (NeedsNilCheck(local.type))
+        if (global)
+            mAsm.Emit(Op::LOADG, base, global->index);
+        else
+            mAsm.Emit(Op::MOV, base, object_reg);
+        if (NeedsNilCheck(type))
             mAsm.Emit(Op::NILCHECK, base);
         mNextReg = static_cast<uint16_t>(base + 1);
         const TypeRef want {field->type, field->type_class};

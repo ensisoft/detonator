@@ -406,6 +406,18 @@ std::vector<uint32_t> Registry::FindMethods(const void* cls, const std::string& 
     return {};
 }
 
+bool Registry::FindCopy(const void* cls, uint32_t* index) const
+{
+    const auto* desc = GetClass(cls);
+    return desc && desc->kind == Kind::Class && Has(desc->usage, Usage::Value) && Find("copy " + desc->name, index);
+}
+
+bool Registry::FindHold(const void* cls, uint32_t* index) const
+{
+    const auto* desc = GetClass(cls);
+    return desc && desc->kind == Kind::Class && Has(desc->usage, Usage::Value) && Find("hold " + desc->name, index);
+}
+
 bool Registry::FindCast(const void* cls, uint32_t* index) const
 {
     const auto* desc = GetClass(BaseClass(cls));

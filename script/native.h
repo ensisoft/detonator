@@ -958,6 +958,31 @@ namespace script
             static std::vector<const void*> ParamClasses() { return {ParamClassOf<A>()...}; }
         };
 
+        // The native that copies an object of a value class (the C++ copy constructor) into the memory of the call. The
+        // scripts assign and pass the objects of a value class by value: the compiler copies the object when a
+        // variable of the script is the source, see Registry::FindCopy.
+        template<typename T>
+        struct CopyObject {
+            static void Call(Slot* args, Slot* ret, Arena* arena, void*)
+            {
+                const T* source = static_cast<const T*>(args[0].p);
+                *ret = MakeSlot(static_cast<void*>(MakeOwned<T>(Allocation::Arena, arena, *source)));
+            }
+        };
+
+        // The native that makes a copy of an object of a value class that a script variable keeps: the copy is on the heap and
+        // the VM owns it, like the objects that the natives give as std::unique_ptr (the result is a reference that holds
+        // the object). The memory of a call is released when the next one begins, a variable has to live longer.
+        template<typename T>
+        struct HoldObject {
+            static void Call(Slot* args, Slot* ret, Arena* arena, void*)
+            {
+                const T* source = static_cast<const T*>(args[0].p);
+                T* object = new T(*source);
+                *ret = MakeHeldRef(object, new UniqueHolder(object, [](void* o) { delete static_cast<T*>(o); }), arena);
+            }
+        };
+
         // The cast of a reference to a class that derives from the class of the reference (widget as PushButton): the
         // result is the same reference when the object is of the class, and nil when it is not or when it was nil.
         // The pointers in the registers are the same for all the classes of the hierarchy, nothing is converted.
@@ -1264,6 +1289,41 @@ namespace script
             Add(std::move(cast));
         }
 
+        // The copy of a class that has Usage::Value (the C++ copy constructor). The objects of such a class are values:
+        // a script that assigns one to a variable or passes it to a function of the script gets a copy, so changing one
+        // does not change the other. BindConstructor binds the copy of a class that can be copied. This is for a class that
+        // the scripts don't make but get from the natives (a list of entities). A class that is not copyable can't be
+        // assigned or passed, the compiler says so. Binding it twice is fine.
+        template<typename T>
+        void BindCopy()
+        {
+            using C = std::remove_cv_t<T>;
+            static_assert(std::is_copy_constructible_v<C>, "the class cannot be copied");
+            const auto* cls = GetClass(ClassTag<C>());
+            ASSERT(cls && Has(cls->usage, Usage::Value));
+            uint32_t existing = 0;
+            if (FindCopy(ClassTag<C>(), &existing))
+                return;
+            NativeDesc copy;
+            copy.name          = "copy " + cls->name;
+            copy.fn            = &detail::CopyObject<C>::Call;
+            copy.ret           = Type::Object;
+            copy.params        = {Type::Object};
+            copy.ret_class     = ClassTag<C>();
+            copy.param_classes = {ClassTag<C>()};
+            Add(std::move(copy));
+
+            // the objects that the script variables keep
+            NativeDesc hold;
+            hold.name          = "hold " + cls->name;
+            hold.fn            = &detail::HoldObject<C>::Call;
+            hold.ret           = Type::Object;
+            hold.params        = {Type::Object};
+            hold.ret_class     = ClassTag<C>();
+            hold.param_classes = {ClassTag<C>()};
+            Add(std::move(hold));
+        }
+
         // The constructor of a class that has Usage::Value: scripts make the value by calling
         // the name of the class, for example EntityArgs(). The argument types are
         // the C++ types of the arguments that the constructor takes (value types
@@ -1274,6 +1334,9 @@ namespace script
             const auto* cls = GetClass(ClassTag<std::remove_cv_t<T>>());
             // the class must have been bound with Usage::Value before it gets a constructor.
             ASSERT(cls && Has(cls->usage, Usage::Value));
+            // (the objects of the class are copied when the scripts assign them, a class that can be copied has that)
+            if constexpr (std::is_copy_constructible_v<std::remove_cv_t<T>>)
+                BindCopy<T>();
             NativeDesc desc;
             desc.name       = cls->name + ".new";
             switch (cls->allocation)
@@ -1407,6 +1470,11 @@ namespace script
         bool IsA(const void* tag, const void* ancestor) const;
         // The natives that have the name of a method of the class or of the closest class above it that has such a method.
         std::vector<uint32_t> FindMethods(const void* cls, const std::string& name) const;
+        // The native that copies an object of the value class. False when the class has no copy constructor, the scripts
+        // cannot assign its objects then.
+        bool FindCopy(const void* cls, uint32_t* index) const;
+        // The native that makes the object that a script variable keeps (the VM owns it). The same classes have it.
+        bool FindHold(const void* cls, uint32_t* index) const;
         // The native that casts a reference to the class (the class has been bound with BindDerived).
         bool FindCast(const void* cls, uint32_t* index) const;
         // The field of the class or nullptr.

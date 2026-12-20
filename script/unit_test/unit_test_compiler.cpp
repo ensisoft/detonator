@@ -2002,7 +2002,7 @@ struct Bar {
     std::string text;
     int number = 7;
     Bar() { ++live; }
-    Bar(const Bar&) = delete;
+    Bar(const Bar& other) : x(other.x), text(other.text), number(other.number) { ++live; }
     ~Bar() { --live; }
     float GetX() const { return x; }
     void SetX(float v) { x = v; }
@@ -5185,7 +5185,8 @@ void unit_test_compile_object_types()
     TEST_REQUIRE(Bar::live == 0);
     TEST_REQUIRE(s.Call("use_bar").f == 8.0f);
     TEST_REQUIRE(s.Call("bar_method").f == 8.0f);
-    TEST_REQUIRE(s.Call("owned_roundtrip").f == 2.0f + 2.0f);
+    // (the function gets a copy: the object of the caller keeps its value)
+    TEST_REQUIRE(s.Call("owned_roundtrip").f == 2.0f + 1.0f);
     TEST_REQUIRE(s.Call("return_owned").f == 9.0f);
     s.Call("make_nothing");
     TEST_REQUIRE(Bar::live == 0);
@@ -5253,7 +5254,9 @@ void unit_test_compile_object_types()
     expect("function f() int x = nil end", "the value of 'x' must be int but it is nil");
     expect("function f() FooRef x = 5 end", "the value of 'x' must be FooRef but it is int");
     // owned
-    expect("Bar b", "a script variable cannot hold a Bar, the value lives only for the call");
+    expect("Bar b", "a script variable of the type 'Bar' needs a value");
+    // (a class that cannot be copied can't be kept)
+    expect("FooList l = FooList()", "a script variable cannot hold a FooList");
     expect("function f() Bar b = nil end", "the value of 'b' must be Bar but it is nil");
     expect("function f(Bar b) : bool return b == nil end", "the operator '==' cannot be used with Bar and nil");
     expect("function f() Bar b = Bar(1.0) end", "'Bar.new' takes 0 arguments but 1 is given");
@@ -9427,7 +9430,8 @@ void unit_test_compile_reference_kinds()
     // and the one that is a value too can be made
     TEST_REQUIRE(RefError("function f() Gadget g = Gadget() end").empty());
     // a value cannot be kept in a variable, a reference can
-    expect("Gadget g", "a script variable cannot hold a Gadget, the value lives only for the call, hold a GadgetRef instead");
+    // (a class that is both a value and a reference: the variable of the value type keeps its own copy)
+    expect("Gadget g", "a script variable of the type 'Gadget' needs a value");
     TEST_REQUIRE(RefError("GadgetRef g").empty());
     // a scoped class: the reference is not kept
     expect("ProbeRef p", "a script variable cannot hold a ProbeRef, the object is only valid in the function that gets it");
@@ -9768,6 +9772,113 @@ std::string CtorError(const std::string& source)
 
 } // namespace ctors
 
+// The objects of the classes that the host defines (the value classes) can be the variables of the script. A variable
+// at the top level keeps its object from one call to the next, and it is a value like any other: the others get copies.
+void unit_test_compile_value_class_variables()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using namespace ctors;
+    Registry registry;
+    BindCtors(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (!Compile(R"(
+        Box saved = Box(1.0, 2.0)
+        Box other = Box()
+        Box shape = Box(1.0, 2.0, 3.0, 4.0)
+        float calls = 0.0
+
+        function bump() : float
+            saved.x = saved.x + 1.0
+            return saved.x
+        end
+        function read() : float
+            return saved.x
+        end
+        function area() : float
+            return shape:Area()
+        end
+        function snapshot() : float
+            Box copy = saved
+            copy.x = 100.0
+            return saved.x
+        end
+        function replace(float v)
+            saved = Box(v, 0.0)
+        end
+        function store_local(float v)
+            Box local = Box(v, 0.0)
+            saved = local
+            local.x = -1.0
+        end
+        function store_global_to_global()
+            other = saved
+            saved.x = 55.0
+        end
+        function read_other() : float
+            return other.x
+        end
+        function pass_global() : float
+            change(saved)
+            return saved.x
+        end
+        function change(Box b)
+            b.x = 77.0
+        end
+        function returned() : float
+            Box b = give()
+            b.x = 5.0
+            return saved.x
+        end
+        function give() : Box
+            return saved
+        end
+    )", options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return CallOrFail(vm, index, args);
+    };
+
+    // the variables keep their objects between the calls
+    TEST_REQUIRE(call("read").f == 1.0f);
+    TEST_REQUIRE(call("bump").f == 2.0f);
+    TEST_REQUIRE(call("bump").f == 3.0f);
+    TEST_REQUIRE(call("read").f == 3.0f);
+    TEST_REQUIRE(call("area").f == 12.0f);
+
+    // copies are not the variable
+    TEST_REQUIRE(call("snapshot").f == 3.0f);
+    TEST_REQUIRE(call("pass_global").f == 3.0f);
+    TEST_REQUIRE(call("returned").f == 3.0f);
+
+    // assigning a variable
+    call("replace", {MakeSlot(10.0f)});
+    TEST_REQUIRE(call("read").f == 10.0f);
+    call("store_local", {MakeSlot(20.0f)});
+    TEST_REQUIRE(call("read").f == 20.0f);
+    call("store_global_to_global");
+    TEST_REQUIRE(call("read").f == 55.0f);
+    TEST_REQUIRE(call("read_other").f == 20.0f);
+
+    // and the objects were not lost when the memory of the calls was released
+    for (int i=0; i<10; ++i)
+        call("bump");
+    TEST_REQUIRE(call("read").f == 65.0f);
+    TEST_REQUIRE(call("area").f == 12.0f);
+}
+
 void unit_test_compile_constructors()
 {
     TEST_CASE(test::Type::Feature)
@@ -9811,6 +9922,35 @@ void unit_test_compile_constructors()
         function nested() : float
             return argument(Box(9.0, 1.0))
         end
+        function assigned() : float
+            Box a = Box(1.0, 2.0)
+            Box b = a
+            b.x = 9.0
+            return a.x * 100.0 + b.x
+        end
+        function reassigned() : float
+            Box a = Box(1.0, 2.0)
+            Box b = Box(5.0, 6.0)
+            b = a
+            a.x = 7.0
+            return b.x
+        end
+        function passed() : float
+            Box a = Box(1.0, 2.0)
+            change(a)
+            return a.x
+        end
+        function change(Box b)
+            b.x = 9.0
+        end
+        function chained() : float
+            Box a = Box(1.0, 2.0)
+            Box b = a
+            Box c = b
+            c.x = 3.0
+            b.x = 2.0
+            return a.x * 100.0 + b.x * 10.0 + c.x
+        end
         function seg() : float
             Seg a = Seg(1.0, 2.0)
             Seg b = Seg(10.0)
@@ -9838,6 +9978,11 @@ void unit_test_compile_constructors()
     TEST_REQUIRE(call("initializer").f == 7.0f);
     TEST_REQUIRE(call("nested").f == 9.0f);
     TEST_REQUIRE(call("seg").f == 13.0f);
+    // the objects of a class are values: changing a copy does not change the original
+    TEST_REQUIRE(call("assigned").f == 100.0f + 9.0f);
+    TEST_REQUIRE(call("reassigned").f == 1.0f);
+    TEST_REQUIRE(call("passed").f == 1.0f);
+    TEST_REQUIRE(call("chained").f == 100.0f + 20.0f + 3.0f);
 
     const auto Err = [](const std::string& body) { return CtorError("function f() " + body + " end"); };
     TEST_REQUIRE(Contains(Err("Box b = Box(1.0, 2.0, 3.0) return"), "takes 0 or 2 or 4 or 1 arguments but 3 are given"));
@@ -10138,6 +10283,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_tuples();
     unit_test_compile_casts();
     unit_test_compile_constructors();
+    unit_test_compile_value_class_variables();
     unit_test_compile_utf8_strings();
     unit_test_math_round_lerp_min_max();
     unit_test_math_round_lerp_errors();

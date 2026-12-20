@@ -171,7 +171,7 @@ Legitimate absence (a lookup that finds nothing, a dead ref) is expressed as
 | **Variable initializer error** | `int bad = 1 / zero()` | Content | `VM::TryInitialize` returns the text, `C4Runtime` logs it and throws | Load fails with the trace, e.g. `c4_failing_init2.c4:2`. |
 | **Script runtime error in the VM** | Division by zero, nil method call or field access, stack or recursion limit, arena exhausted, too many objects | Content | `VM::Fail` throws an internal `Failure`; `Call` catches it and returns false plus the text | The call stops. The VM stays reusable. The objects the call made are destroyed. |
 | **Script error raised by a native** | Index out of range, nil passed by reference, value that doesn't fit the C++ narrow int | Content | The native calls `script::RaiseError(msg)` (`RuntimeError`); `CallNative` turns it into `Fail("<Native>: msg")` | Same as above. |
-| **Binder checks** | Narrow-int range, nil for a `const T&` argument, arena exhaustion in `MakeOwned`/`StoreString` | Content | Done once in the binder, so every native gets them. Pointer arguments still accept nil. | Same as above. |
+| **Binder checks** | Narrow-int range, nil for a `const T&` argument, arena exhaustion in `MakeOwned`/`StoreString` | Content | Done once in the binder, so every native gets them. A nil for any pointer or reference argument is a script error too, except for a `nullable_ptr` parameter. | Same as above. |
 | **Glue validation** | `GetNode(i)`, `EntityList.Get(i)`, `Scene.GetEntity(i)` out of range | Content | `RaiseError` (these used to be `ASSERT`) | Same as above. |
 | **Failed operation (valid request, content missing)** | `FindEntityByInstanceName` finds nothing, `SpawnEntity` of a class that is not in the content | Game content | The native returns `nil` (and the engine logs an `ERROR` where useful) | **Not an error.** The script ran correctly and decides what to do with the `nil`. Like `open()` of a missing file. |
 | **Out of bounds** | `GetEntity(i)`, `GetNode(i)`, `EntityList.Get(i)` with a bad index | Content | Any indexed access has the contract that the index is valid, so `RaiseError`. There is nothing sensible to return. | Fault: the script halts with a trace. Never a nil or a clamped value. |
@@ -250,28 +250,120 @@ Same model as the Lua runtime today:
 - Once dictionaries exist, scripts can also keep per-instance data in a
   `dict<id, ...>` held in script-level state.
 
-### Engine object references
+### Value and reference semantics (decided 2026-12-17, reworked 2026-12-20)
 
-Scripts mostly work on the object passed into the callback (e.g.
-`Update(Entity e, ...)`). Anything else comes from a lookup that may return
-`nil`.
+This is the model that the whole binder is built on, so it comes first. Every C++ class that the host binds
+(`Registry::BindClass<T>(name, Usage)`) is a type of the language in one or two forms, and the two forms behave
+differently on purpose.
 
-Two kinds of reference type:
-
-| | Raw (`Entity`) | Safe (`EntityRef`, name TBD) |
+| | `Foo`, a **value** | `FooRef`, a **reference** |
 |---|---|---|
-| Representation | raw pointer | index (+ generation) into the script runtime's ref table |
-| Comes from | callback parameters, engine lookups | explicit conversion from a raw reference |
-| Where it may live | locals, parameters, return values only | anywhere (fields, structs, ...) |
-| Use | method calls directly, no checks | `Get()` returns a nullable raw reference |
+| What it is | an object that the script owns: a copy of its own | a pointer to an object that lives somewhere else (the engine, or the VM that holds it for the script) |
+| `Usage` | `Value` | `Ref` (a class can be `Ref | Value` and then has both) |
+| Made by | `Foo(args)`, `Foo{ field = v }` or a native that returns it by value | never by a script, a native gives it (`Scene:FindEntityByInstanceName`) |
+| Assignment, passing | **copied** (`Foo b = a`, `f(a)`): changing one never changes the other | the pointer is copied, both names are the same object |
+| nil | never nil | can be nil, using a nil is a script error ("the object is nil") |
+| Lives | in the memory of the call (an arena), or on the heap when a script variable keeps it | as long as the host or the VM keeps the object, see below |
+| Script variable | yes (the VM keeps a copy that it owns) | yes (the VM keeps the object alive or clears the variable when the object dies) |
 
-- The **compiler enforces** that raw engine object types are never stored in
-  fields/structs/arrays/etc. Violations are compile errors.
-- `Get()` returns a nullable type and the compiler requires a null check
-  before use. Resolve once per callback, then use the raw pointer.
-- The ref table lives in the script runtime, not the engine. It is expected to
-  be small.
-- Refs to *entities* only for now. Nodes always go through their entity.
+**The rule.** `Foo` is a value like an `int`, a `vec2` or a struct of the script: copying it gives an independent
+object. `FooRef` is a reference like a pointer: copying it shares the object. Nothing else is needed to know whether a
+change is seen by the others: it is when the type ends with `Ref`. (The language values, the structs and the arrays were
+always values. The classes of the host got there on 2026-12-20: before that an arena object was shared by an assignment,
+which was a mistake of the first implementation, see "Value classes" below.)
+
+#### Value classes (`Usage::Value`)
+
+- **Made by** the constructors that the host bound with `BindConstructor<T, Args...>()`. A class can have many, the
+  types of the arguments select the overload exactly like the overloads of a method or a library function (an untyped
+  number takes the type that the constructor wants, an ambiguous call is an error). `Foo(args)` calls the one that fits.
+  `Foo{ field = value, ... }` and the bare `{ ... }` make an object with the constructor that has **no parameters** and then
+  call the setter of each field in the written order, so a class that has only constructors with arguments cannot be
+  written with braces (and the error says so).
+- **Memory.** `Allocation::Arena`: the object is in the arena of the call, which is released (the destructors run, in
+  the reverse order) when the next outermost call begins. A call can make at most 65536 objects that have destructors and
+  the byte limit of the arena applies, otherwise it is a script error. A native that returns a class by value gets its object
+  moved into the arena (`Scene:ListEntitiesByClassName` returns an `EntityList`).
+- **Copying.** Assigning to a variable (`Foo b = a`, `b = a`) and passing to a function of the script (or an imported one)
+  copies the object when the source is a variable. What a call, a constructor or an operator gives is a new object already and is
+  not copied again. The copy is the C++ copy constructor, bound as the native `copy Foo` (made by `BindConstructor` for a class that can be
+  copied, `BindCopy<T>()` for a class that the scripts do not construct, like `EntityList`). A class that cannot be copied
+  cannot be assigned or passed, the compiler says "'Foo' cannot be copied". Natives get the object of the caller, by
+  `const Foo&` or by value (a copy of the C++ side): the natives that take a non-const `Foo&` change the object of the
+  caller, which is what the methods of a class do (`rect:Move(...)`).
+- **Returning.** A function returns its own local without a copy (nothing else can see it), and a script variable
+  that is returned is copied, so the caller never gets the object that the variable keeps.
+- **Script variables.** A variable at the top level can hold a value (`Box saved = Box(1.0, 2.0)`, it needs a value). The object must
+  outlive the call, so the VM keeps its own heap copy (the native `hold Foo`), owned by the same holder that
+  owns the objects that a native returned as `std::unique_ptr`. The variable keeps the object from call to call, `saved.x = 1.0` and
+  `saved:Method()` change that object, and a copy of it (`Box c = saved`, `f(saved)`, `return saved`) is independent. The holder is counted by
+  `VM::KeepGlobalReferences` at the end of every outermost call and released when the variable is overwritten or the VM goes.
+- **Fields and methods.** `BindField<&Getter, &Setter>("Foo.field")` are natives (`Foo.@get:field`), the compiler calls them, nothing is special in the
+  VM. Methods work on the object itself (the variable's own object).
+- **Operators** (`BindOperator<&fn>(Operator::Add)`) are for the value classes: the binary `+ - * / %` and the unary minus, overloaded by the types of the
+  operands (the first does not have to be the class: `float * Pt`). The comparisons are not bindable, the objects have no `==`.
+- **Several values.** A method can return a `std::tuple<...>` (the elements are values of the language, enums or classes
+  by value) and the script takes it apart in a declaration with the type of every variable: `bool ok, float mass = Physics:FindMass(node)`,
+  `_` skips a value. A tuple is not a value of the language, it only exists as the right side of that declaration.
+
+#### References (`Usage::Ref`)
+
+A reference is a pointer to the object and a control that says how the object is kept. The script has one type for all of them,
+`FooRef`, whatever C++ pointer the native used, and the binder decides from the C++ type of the result:
+
+| The native returns | Who owns the object | In the script |
+|---|---|---|
+| `perma_ptr<T>` | the host, for as long as the scripts can run (`Scene`, the class library) | a plain pointer |
+| `borrowed_ptr<T>` | the engine, it can die (`Entity`, `EntityNode`). The class has a predicate `bool(const T*)` ("is it gone") given with `BindClass<T, &Dead>` | a pointer that the VM clears **in bulk** (`VM::ClearDeadReferences`, the C4 runtime calls it in `EndLoop`), not at every use. A dead object that was not cleared yet is still a valid object. |
+| `std::shared_ptr<T>` | shared, the VM holds a count | the VM keeps the object alive as long as a script variable refers to it |
+| `std::unique_ptr<T>` | the VM, from now on | the same as shared, refcounted by the VM, deleted when the last variable lets it go |
+| `scoped_ptr<T>` | the host for the call, it gives no way to tell when it is gone (`TextItem`) | a `Usage::Scoped` class: only in locals, parameters and results of functions. A script variable or an exported function result of it is a compile error. |
+
+- A raw `T*` or `T&` result is a compile error of the C++ (a `static_assert`): it says nothing about how long the object lives.
+- **Parameters.** `T*`, `nullable_ptr<T>` and `std::shared_ptr<T>` take a reference only, `const T&` and `T` take a value or a reference. A nil is a script
+  error for all of them except `nullable_ptr<T>` (used in glue trampolines). A `shared_ptr<T>` parameter given a reference that is not shared is a script
+  error. A `unique_ptr<T>` parameter is a `static_assert`, the VM owns the object.
+- **Constness.** A class bound as `BindClass<const T>` is immutable: the binder stops (BUG) any native that could change it. A class that is not bound as const cannot be given
+  const pointers.
+- **Nil.** `nil` is a keyword. `==` and `~=` compare references (a pointer compare, `EQ_P`/`NE_P`), also against `nil`. nil can be assigned to
+  a reference variable, never to a value. `NILCHECK` is emitted before a method call or a field access on a reference (not for the script's own object).
+- **Ownership by the VM.** The slot of a reference is 16 bytes: the pointer and the control (`RefControl`, null for a perma pointer
+  or nil). A control that owns the object is an `ObjectHolder`, counted: the arena of the call holds one count (so a native's result lives for the call),
+  and `VM::KeepGlobalReferences` (at the end of every outermost call) adds a count for each script variable that refers to an object and releases the counts of the objects that no variable refers
+  to any more. Containers and structs of references are not allowed yet (the sweep and the counts only know the script variables).
+- **Host globals** (2026-12-17): `registry.BindGlobal<T>("Scene")` names a read-only reference that every script has by name (the name can be the name of its class:
+  `Scene` is both the type and the object). The values are a table that the host owns and gives to the VMs with `VM::SetHostGlobals`; all the VMs of the runtime
+  share one table. Reading is the single instruction `LOADH`; a global that the host has not set is `nil`. The C4 glue provides `Scene`, `Tilemap` and `Game`.
+
+#### Class hierarchies (2026-12-20)
+
+References can be related by inheritance: `registry.BindDerived<PushButton, Widget, &IsPushButton>("PushButton")` (the test is the host's: `bool(const Widget*)`).
+
+- The host says what the **root** of the hierarchy is with `script::ClassRoot<PushButton>{ using Type = Widget; }`. The slot of every reference of the hierarchy
+  holds the pointer to the root, and the natives convert it to their own class with a `static_cast` (so multiple inheritance works). A cast of a reference
+  is a copy of the slot, the control (the ownership) is the same, so references to one object are equal.
+- A derived class is used like its base: the same usage, constness and predicate. Its reference converts **implicitly** to the base (a variable, a parameter, `==`),
+  and the methods and the fields of the base work on it.
+- **Down cast:** `PushButtonRef b = widget as PushButton` (the class is written without `Ref`). The result is nil when the object is not of the class, or when the reference was
+  nil. A cast to a class that is not below the class of the reference is a compile error. `as` binds tighter than the unary operators and looser than the
+  postfix ones, so the result needs parentheses to be used: `(widget as PushButton):SetText('x')`. The cast is the hidden native `as PushButton`.
+
+#### The kind of a class, in the binder
+
+`BindClass<T>("Name", Usage::Value)`, `BindClass<T>("Name", Usage::Ref)`, `BindClass<T, &Dead>("Name", Usage::Ref)`, `BindClass<T>("Name", Usage::Ref | Usage::Scoped)`,
+`BindClass<const T>(...)`. A class must be bound before its methods and fields. Class names are reserved: a function or a variable cannot have the name of a type.
+(Enums are bound with `BindEnum<E>("Name")`, a class can have enums, `"Entity.Flags"`.)
+
+- **Loops over objects** `for Entity e in list do ... end` work over any object that has the methods `Count()` (an unsigned) and `Get(index)` (an unsigned index, 0 based).
+  The count is asked once, so an empty list has no iterations; the loop variable is read only; `break` works. A nil list is the nil runtime error. `in` is a keyword.
+- **The engine's value classes in the glue:** `EntityArgs` (fields `name`, `position`, `scale`, `rotation`, `delay`, `render_layer`, `async_spawn`, `enable_logging`, methods `SetVarInt/Float/Bool/String/Vec2`)
+  and `GameEvent` (fields `from`, `to`, `message`, methods `SetInt/Float/Bool/String/Vec2`), the lists (`EntityList`), and the geometry and the color of `engine/c4_base.cpp`
+  (`FPoint`, `FSize`, `FRect`, `Color4f`). The real C++ structs are used. `SpawnEntity` and `PostEvent` copy what they need.
+
+### Engine object references: the lifetime of the entities
+
+`Entity` and `EntityNode` are `borrowed_ptr` classes: the engine owns them and they die. This is what the sweep of the dead references relies on. (The older design had a ref table with
+`Get()`: it is gone, `EntityRef` is a pointer that the VM clears.)
 
 #### Lifetime (verified against `game/scene.cpp`, `engine/engine.cpp`)
 
@@ -282,93 +374,29 @@ Per iteration the order is:
 2. Runtime `BeginLoop`.
 3. `Scene::Update`, runtime `Update`: scripts run and can observe `Killed`
    entities (to react to their death).
-4. Runtime `EndLoop`, which **sweeps the ref table**: every ref whose entity
-   has `Killed` set is nulled. No user code runs here.
+4. Runtime `EndLoop`, which **clears the references** (`VM::ClearDeadReferences`): every script variable that refers to an entity that
+   has `Killed` set is made nil. No user code runs here.
 5. `Scene::EndLoop`: deletes `Killed` entities.
 
 An entity dies like this: `Die()` sets `WantsToDie` in iteration N, the scene
 moves it to the kill set in `EndLoop(N)`, `Killed` is set in `BeginLoop(N+1)`,
-it is visible as killed to scripts during iteration N+1, the sweep nulls refs
+it is visible as killed to scripts during iteration N+1, the clearing makes the variables nil
 and the scene deletes it at the end of N+1. A script sees a dying entity for
 exactly one iteration and then `nil`.
 
 Consequences:
-- `Get()` still returns an entity that is `Killed`. Scripts check
+- A reference to an entity that is `Killed` is still a valid object. Scripts check
   `HasBeenKilled()` if they want to treat it as gone.
-- Any raw pointer obtained during a callback is valid until the end of that
+- Any pointer obtained during a callback is valid until the end of that
   callback (and in fact the iteration), because deletion only happens in
   `Scene::EndLoop`.
 
-**HARD CONSTRAINT.** The sweep must test exactly the same predicate that
+**HARD CONSTRAINT.** The clearing must test exactly the same predicate that
 `Scene::EndLoop` uses to decide an entity is deleted (the `Killed` flag, via
-`HasBeenKilled()`). If the two ever diverge, a ref dangles and nothing reports
-it. Share the predicate and keep both sides in step whenever either changes.
+`HasBeenKilled()`). If the two ever diverge, a reference dangles and nothing reports
+it. The predicate of the class (`BindClass<Entity, &EntityHasBeenKilled>`) is that one: share it and keep both sides in step whenever either changes.
 
-Also: clear the whole ref table on scene teardown/change.
-
-### Host types (the binder's type system)
-
-`script/` knows nothing about the engine. The glue (`engine/c4_glue.cpp`)
-registers the host's classes with the `Registry`, and everything below works for
-any class, so a new `Foo` and `FooRef` are bound with a few lines in the glue and
-no change to `script/` (the tests in `unit_test_compiler.cpp`,
-`unit_test_compile_object_types`, do exactly that with made up classes).
-
-Every class bound to the registry has a **kind** (decided 2026-12-17):
-
-| Kind | Meaning | Binder call |
-|---|---|---|
-| `Borrowed` | A raw pointer to an object that the engine owns. Valid for the call. Not storable (no script variable can hold it). Can be `nil`; using a nil object is a script error ("the object is nil", the call is stopped with the script's call stack). | `BindClass<T>("Entity")` |
-| `Owned` | An object that the script runtime owns, made by the script with the name of the class, `EntityArgs()`. Lives until the next outermost `VM::Call`, so it can't be kept, and natives must copy what they need instead of keeping the pointer. The class has an **allocation strategy**; the only one now is `Allocation::Arena`. | `BindOwnedClass<T>("EntityArgs", Allocation::Arena)`, `BindConstructor<T, Args...>()` |
-| `Weak` | A safe reference to an engine owned object that can go away (`EntityRef`). Storable in script variables. The only thing that can be done with it is `ref:Get()`, which returns the Borrowed object or `nil`. Made with `EntityRef(entity)`. The host supplies a predicate "is this object gone" and calls `VM::ClearDeadReferences()` (the C4 runtime does it in `EndLoop`, after `EndPlay` and before the scene deletes the killed entities) which stores `nil` into the variables that hold dead objects. | `BindWeakClass<T, &Dead>("EntityRef")` |
-
-- Fields of an object, `args.name = 'x'`, are registered with
-  `BindField<&Getter, &Setter>("Class.field")` (no setter: read only). They are
-  natives (`Class.@get:field`) that the compiler calls, nothing special in
-  the VM. The properties of the script's own entity still use the `SelfDesc`
-  mechanism.
-- `nil` is a keyword. `==`/`~=` compare objects (`EQ_P`, `NE_P`, a pointer
-  compare), also against `nil`. nil can be assigned to Borrowed and Weak
-  variables, not to Owned.
-- `NILCHECK` is emitted before a method call or a field access on a Borrowed
-  object. It is not emitted for the script's own object (the engine never passes
-  nil for it).
-- Arena objects: `Arena::Create<T>` aligns the object and, if `T` has a
-  non trivial destructor, records it. `Arena::Reset` destroys the objects in the
-  reverse order. A call can make at most 65536 objects with destructors, and the
-  arena's byte limit applies, otherwise it is an error (`ASSERT`). A runtime
-  error that stops the call still destroys the objects in the next call or when
-  the VM is destroyed.
-- Class names are reserved: a function or a variable cannot have the name of a
-  type.
-
-- **Host globals** (2026-12-17): `registry.BindGlobal<T>("Scene")` names a
-  read-only Borrowed object that every script has by name (it may share the
-  name of its class: `Scene` is both the type and the object). The values are a
-  table that the host owns and gives to the VMs with `VM::SetHostGlobals`; all
-  the VMs of the runtime share one table. Reading is the single instruction
-  `LOADH`; a global that the host has not set is `nil`. The C4 glue provides
-  `Scene`, `Tilemap` and `Game` (an object whose methods are the engine's free
-  functions: `Game:SpawnEntity(args, 'Class')`, `Game:PostEvent(event)`,
-  `Game:DebugPrint(text)`). The syntax is the same as for any object.
-- **Objects returned by value:** a native can return an Owned class by value,
-  the binder moves it into the arena (`Scene:ListEntitiesByClassName` returns
-  an `EntityList`). The class must have been bound as Owned before the function.
-- **Loops over objects** `for Entity e in list do ... end`: works over any object
-  that has the methods `Count()` (an unsigned) and `Get(index)` (an unsigned
-  index, 0 based). The count is asked once, so an empty list has no iterations and
-  there is no "count - 1"; the loop variable is read only; `break` works. A
-  Borrowed list that is nil is the nil runtime error. `in` is a keyword.
-- **Owned engine types in the glue:** `EntityArgs` (fields `name`, `position`,
-  `scale`, `rotation`, `delay`, `render_layer`, `async_spawn`, `enable_logging`,
-  methods `SetVarInt/Float/Bool/String/Vec2`) and `GameEvent` (fields `from`,
-  `to`, `message`, methods `SetInt/Float/Bool/String/Vec2`). The real C++ structs
-  are used (with their destructors run at the arena reset); `SpawnEntity` and
-  `PostEvent` copy what they need.
-
-Not done yet: weak references stored in containers (the sweep only knows about
-script variables), `script::RaiseError` for natives (both done since),
-`Self`-typed fields of other entities, cross-script `import`/`export`.
+Also: the scripts (and so the references) of the runtime are thrown away when the play ends (`C4Runtime::EndPlay`).
 
 ### Cross-script calls (`import` / `export`)
 
@@ -391,7 +419,7 @@ the callbacks of the engine.
   instruction `CALL_EXT`.
 - **Types:** the parameters and the return value are the types of the host,
   never `Self` (the script's own object is only known in the script itself).
-  Owned objects (arena) can be passed in but not returned, strings are
+  Value objects (arena) can be passed in but not returned, strings are
   copied into the caller's arena on return. The class of the objects is part of
   the signature.
 - **Linking** is done by the host after the VMs have been loaded:
@@ -820,7 +848,7 @@ can only use the libraries that the host has bound (without `BindMathLibrary` th
   `ortho(l, r, b, t, near, far)`, `perspective(fovy, aspect, near, far)` (a zero aspect is a script error,
   glm would assert). Angles are radians. They are calls of the native (more than two arguments).
 - **Decompose:** the language has no values with parts and no multiple results, so `math.decompose(m)`
-  gives a `Decomposition`, a class that the math library binds like any host type (an Owned class in the arena of
+  gives a `Decomposition`, a class that the math library binds like any host type (a value class in the arena of
   the call, returned by value from the native, read only fields from `BindField`): `translation` (vec3),
   `scaling` (vec3), `rotation` (a mat3, there are no quaternions), `skew` (vec3), `perspective` (vec4) and `ok` (false for
   a matrix that is not a transform, the other fields are then the defaults). This needed nothing in the
@@ -891,8 +919,8 @@ columns map straight to glm for the natives (the binder maps `glm::mat2/3/4`).
 
 ### Object literals
 
-Implemented 2026-12-18. `{ name = value, ... }` and `Type{ name = value, ... }` make an object of an
-`Owned` class and set its fields. It is what a Lua table is used for in a call (`SpawnEntity({ x = 1 })`) with
+Implemented 2026-12-18. `{ name = value, ... }` and `Type{ name = value, ... }` make an object of a
+value class and set its fields. It is what a Lua table is used for in a call (`SpawnEntity({ x = 1 })`) with
 the types known at compile time: there are no tables in the language.
 
 - **Syntax:** an expression, `Name{ field = expr, field = expr }` when the type is written and a bare `{ ... }`
@@ -902,7 +930,7 @@ the types known at compile time: there are no tables in the language.
 - **Which type:** the written one, or the type that the place wants: `EvalTo` is given the wanted type by every
   call argument (natives and scripts), declaration, assignment and field value, and the bare `{ ... }` takes the
   class from it. With nothing to tell the type it is an error that says to write it. A value type that is wanted (a float)
-  or a class that is `Borrowed` or `Weak` is an error.
+  or a class that is only a reference (`Usage::Ref`) is an error.
 - **What it compiles to:** the constructor `Type.new` (with no arguments: a class that needs arguments cannot be made
   with braces), then for each field the setter that `BindField` gave it, in the written order, with the value evaluated
   into the setter's argument window with the type of the field as the wanted type (so a number takes the type of the
@@ -1112,11 +1140,11 @@ dict<int, string>{ [1] = 'one', [2] = 'two' }   -- [expr] is any key
 A name followed by `=` is a key, `[` starts a keyed entry, anything else is a value in the order.
 
 **The host.** The lists that the engine gives the scripts (`EntityList`, ...) are host classes with `Count()` and `Get()` and stay as they are.
-(*Borrowed* is about who owns the memory: a host object (`Entity` and so on) is a pointer value, passed by value like a number, to an object that the engine owns and that the VM
-only borrows, so it is valid for the call. *By reference* is about what a call shares: a container is a pointer to an object that the VM owns, and the callee works on the same one.)
+(*A reference* is about who owns the memory: a host object (`EntityRef` and so on) is a pointer value, passed by value like a number, to an object that the engine owns and that the VM
+only borrows, so it is valid until the references are cleared. *By reference* is about what a call shares: a container is a pointer to an object that the VM owns, and the callee works on the same one.)
 A container of borrowed objects (`vector<Entity>`) is only valid for the call, so it could be made in the arena but could not be stored in a script
 variable (the compiler checks the type). `EntityRef` in a container needs the sweep of the dead references to know about containers (not done,
-see "Engine object references"). Binding a script struct to a C++ struct by its fields, to pass it to a native, is for later.
+see "Value and reference semantics"). Binding a script struct to a C++ struct by its fields, to pass it to a native, is for later.
 
 **Lua's use cases:** `SpawnEntity({ x = 1 })` is an object literal. `EntityArgs.vars` and `GameEvent.values` (names that the type doesn't know)
 could take a `dict<string, ...>` of one value type, or stay with the `Set*` methods. A `Command('EmitParticles', { count = 80 })` is a host type
