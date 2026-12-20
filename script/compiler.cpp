@@ -498,8 +498,10 @@ private:
         // are always there.
         if (IsNil(from) && to.type == Type::Object && !IsNil(to))
             return IsRefType(to);
-        // the script's object is a reference to the host's type
-        return IsSelf(from) && to.type == Type::Object && !IsSelf(to) && IsRefType(to) && mRegistry->BaseClass(to.cls) == mSelfClass;
+        // a reference to a class can be used where a reference to a class above it is wanted (the script's object is a
+        // reference to the host's type)
+        return to.type == Type::Object && !IsNil(to) && !IsSelf(to) && IsRefType(to) && from.type == Type::Object &&
+               !IsNil(from) && IsRefType(from) && mRegistry->IsA(HostClassOf(from), to.cls);
     }
 
     // The argument can be given to the parameter of a native. In addition to what can be assigned a native
@@ -511,7 +513,7 @@ private:
             return true;
         if (to.type != Type::Object || IsNil(to) || IsRefType(to) || !IsRefType(from) || IsNil(from))
             return false;
-        return mRegistry->BaseClass(HostClassOf(from)) == to.cls;
+        return mRegistry->BaseClass(HostClassOf(from)) == mRegistry->BaseClass(to.cls);
     }
 
     // The name of the host's class of the object.
@@ -3151,8 +3153,11 @@ private:
 
         const auto find = [&](const char* method) {
             uint32_t native = 0;
-            if (!mRegistry->Find(cls->name + "." + method, &native) || mRegistry->Get(native).params.empty() ||
-                mRegistry->BaseClass(mRegistry->Get(native).param_classes[0]) != cls->tag)
+            const auto found = mRegistry->FindMethods(cls->tag, method);
+            if (!found.empty())
+                native = found[0];
+            if (found.empty() || mRegistry->Get(native).params.empty() ||
+                !mRegistry->IsA(cls->tag, mRegistry->Get(native).param_classes[0]))
                 Fail(stmt.value->loc, "a loop goes through an object that has Count() and Get(index), but '" + Describe(list_type) +
                      "' has no " + method + "()");
             return native;
@@ -3479,6 +3484,9 @@ private:
             case ast::ExprKind::Binary:
                 value = EvalBinary(expr, hint);
                 break;
+            case ast::ExprKind::Cast:
+                value = EvalCast(expr, hint);
+                break;
             case ast::ExprKind::Object:
                 value = EvalObject(expr, nullptr, hint);
                 break;
@@ -3791,6 +3799,48 @@ private:
     }
 
     // --- operators ---
+    // reference as Class: the reference to the object as the class that derives from the class of the reference.
+    // It is nil when the object is not of the class. (The result is a reference to the same object and it is
+    // nil when the reference is.)
+    Value EvalCast(const ast::Expr& expr, int hint)
+    {
+        const auto mark = mNextReg;
+        auto value = Eval(*expr.operands[0]);
+        if (!IsRefType(value.type))
+            Fail(expr.loc, "'as' needs a reference to an object (a type that ends with Ref), not " + Describe(value.type));
+        const auto* target = mRegistry->FindClass(expr.text) ? mRegistry->GetClass(mRegistry->FindClass(expr.text)) : nullptr;
+        if (!target || target->kind != Kind::Class || !Has(target->usage, Usage::Ref))
+        {
+            if (target && target->kind == Kind::Ref)
+                Fail(expr.loc, "the class of the cast is written without Ref: as " + mRegistry->GetClass(target->target)->name);
+            Fail(expr.loc, "'" + expr.text + "' is not a class that references to objects can be cast to");
+        }
+        const auto* ref = mRegistry->FindRefClass(target->tag);
+        ASSERT(ref);
+        const TypeRef result {Type::Object, ref->tag};
+        const auto source = mRegistry->BaseClass(HostClassOf(value.type));
+        // a cast to the class itself or to a class above it changes nothing
+        if (mRegistry->IsA(source, target->tag))
+        {
+            value.type = result;
+            return value;
+        }
+        if (!mRegistry->IsA(target->tag, source))
+            Fail(expr.loc, "cannot cast " + Describe(value.type) + " to " + ref->name + ", " + target->name + " does not derive from " +
+                 *mRegistry->ClassName(source));
+        uint32_t native = 0;
+        if (!mRegistry->FindCast(target->tag, &native))
+            Fail(expr.loc, "'" + target->name + "' cannot be cast to");
+        const auto obj  = Reg(value);
+        const auto base = mNextReg;
+        NoteReg(base + 1u);
+        mLoc = expr.loc;
+        mAsm.Emit(Op::MOV, base, obj);
+        const auto dest = FinishDest(hint, mark);
+        mAsm.Emit(Op::CALL_NATIVE, dest, native, base);
+        return InReg(result, dest);
+    }
+
     Value EvalUnary(const ast::Expr& expr, int hint)
     {
         const auto& operand_expr = *expr.operands[0];
@@ -5298,22 +5348,27 @@ private:
             Fail(call.loc, "nil has no methods");
         const auto* cls = ClassNameOf(self);
         ASSERT(cls);
-        uint32_t native = 0;
-        if (!mRegistry->Find(*cls + "." + call.text, &native))
+        // (the methods of the classes above the class are its methods)
+        const auto overloads = mRegistry->FindMethods(HostClassOf(self), call.text);
+        if (overloads.empty())
             Fail(call.loc, "the type '" + Describe(self) + "' has no method '" + call.text + "'");
+        const auto native = overloads[0];
+        // the class that has the method
+        const auto* owner = mRegistry->Get(native).params.empty() ? nullptr :
+                            mRegistry->ClassName(mRegistry->BaseClass(mRegistry->Get(native).param_classes[0]));
+        if (!owner)
+            Fail(call.loc, "'" + *cls + "." + call.text + "' is not a method of the type '" + Describe(self) + "'");
         // a method that has overloads: the types of the arguments select the one
-        const auto overloads = mRegistry->FindAll(*cls + "." + call.text);
         if (overloads.size() > 1)
         {
             mLoc = call.loc;
             if (NeedsNilCheck(self))
                 mAsm.Emit(Op::NILCHECK, base);
-            return EvalMethodOverload(call, *cls, overloads, base, hint);
+            return EvalMethodOverload(call, *owner, overloads, base, hint);
         }
         // the object must be what the method works on
-        if (mRegistry->Get(native).params.empty() ||
-            mRegistry->BaseClass(mRegistry->Get(native).param_classes[0]) != mRegistry->BaseClass(HostClassOf(self)))
-            Fail(call.loc, "'" + *cls + "." + call.text + "' is not a method of the type '" + Describe(self) + "'");
+        if (!mRegistry->IsA(HostClassOf(self), mRegistry->Get(native).param_classes[0]))
+            Fail(call.loc, "'" + *owner + "." + call.text + "' is not a method of the type '" + Describe(self) + "'");
         // using a nil object is a runtime error
         mLoc = call.loc;
         if (NeedsNilCheck(self))

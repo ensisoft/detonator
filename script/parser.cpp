@@ -498,7 +498,7 @@ private:
             case ExprKind::Int: case ExprKind::Unsigned: case ExprKind::Float: case ExprKind::Bool:
             case ExprKind::String: case ExprKind::Nil: case ExprKind::Name:
                 return true;
-            case ExprKind::Field: case ExprKind::Unary: case ExprKind::Binary: case ExprKind::Index:
+            case ExprKind::Field: case ExprKind::Unary: case ExprKind::Binary: case ExprKind::Index: case ExprKind::Cast:
                 for (const auto& operand : expr.operands)
                 {
                     if (!IsPureExpr(*operand))
@@ -830,7 +830,27 @@ private:
             SetDepth(*expr);
             return expr;
         }
-        return ParsePostfix();
+        return ParseCast();
+    }
+
+    // expression as Class. The result can't be used with . : [ or ( without parentheses.
+    ExprPtr ParseCast()
+    {
+        auto expr = ParsePostfix();
+        while (Check(Tok::As))
+        {
+            const auto loc = Advance().loc;
+            auto cast = std::make_unique<Expr>();
+            cast->kind = ExprKind::Cast;
+            cast->loc  = loc;
+            cast->text = Expect(Tok::Identifier, "after 'as' (the name of the class)").text;
+            cast->operands.push_back(std::move(expr));
+            SetDepth(*cast);
+            expr = std::move(cast);
+            if (Check(Tok::Dot) || Check(Tok::Colon) || Check(Tok::LBracket) || Check(Tok::LParen))
+                Fail(Cur(), "put the cast in parentheses to use its result: (x as Class):Method()");
+        }
+        return expr;
     }
 
     ExprPtr ParsePostfix()

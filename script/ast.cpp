@@ -76,6 +76,7 @@ std::string DumpExpr(const Expr& expr)
         case ExprKind::Field:    return "(. " + DumpExpr(*expr.operands[0]) + " " + expr.text + ")";
         case ExprKind::Index:    return "([] " + DumpExpr(*expr.operands[0]) + " " + DumpExpr(*expr.operands[1]) + ")";
         case ExprKind::Unary:    return std::string("(") + UnaryOpName(expr.unary_op) + " " + DumpExpr(*expr.operands[0]) + ")";
+        case ExprKind::Cast:     return "(as " + DumpExpr(*expr.operands[0]) + " " + expr.text + ")";
         case ExprKind::Binary:
             return std::string("(") + BinaryOpName(expr.binary_op) + " " + DumpExpr(*expr.operands[0]) + " " +
                    DumpExpr(*expr.operands[1]) + ")";

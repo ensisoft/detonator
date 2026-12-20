@@ -139,6 +139,50 @@ namespace script
     const void* RefClassTag()
     { return ClassTag<RefTo<std::remove_cv_t<T>>>(); }
 
+    // The classes that are related by inheritance (Registry::BindDerived) share one kind of pointer in the registers
+    // of the VM: the pointer to the root of the hierarchy, the class that all of them derive from (uik::Widget).
+    // A cast of a reference then doesn't change it, and two references to the same object are equal. The natives
+    // that work on a class of the hierarchy convert the pointer to what they need with a static_cast, so the
+    // host says what the root is:
+    //
+    //   template<> struct script::ClassRoot<uik::PushButton> { using Type = uik::Widget; };
+    //
+    // A class that is not in a hierarchy needs nothing.
+    template<typename T>
+    struct ClassRoot { using Type = T; };
+
+    namespace detail
+    {
+        // The pointer that the registers have for an object of the class T (the pointer to its root class).
+        template<typename T>
+        inline void* ToSlot(T* object)
+        {
+            using Root = typename ClassRoot<std::remove_cv_t<T>>::Type;
+            return const_cast<void*>(static_cast<const void*>(static_cast<const Root*>(object)));
+        }
+        // The pointer to the object of the class T from the pointer that the registers have.
+        template<typename T>
+        inline T* FromSlot(const void* pointer)
+        {
+            using Root = typename ClassRoot<std::remove_cv_t<T>>::Type;
+            return const_cast<T*>(static_cast<const T*>(static_cast<const Root*>(pointer)));
+        }
+        // The shared pointer of the class E from the shared pointer that a reference holds (to the root class).
+        template<typename E>
+        inline std::shared_ptr<E> SharedAs(const std::shared_ptr<void>& pointer)
+        {
+            using Root = typename ClassRoot<std::remove_cv_t<E>>::Type;
+            return std::static_pointer_cast<E>(std::static_pointer_cast<Root>(pointer));
+        }
+        // The shared pointer that a reference holds: the one to the root class.
+        template<typename T>
+        inline std::shared_ptr<void> SharedHeld(const std::shared_ptr<T>& pointer)
+        {
+            using Root = typename ClassRoot<std::remove_cv_t<T>>::Type;
+            return std::static_pointer_cast<void>(std::shared_ptr<Root>(std::const_pointer_cast<std::remove_cv_t<T>>(pointer)));
+        }
+    }
+
     namespace detail
     {
         template<typename T> struct AlwaysFalse : std::false_type {};
@@ -473,7 +517,7 @@ namespace script
                 if constexpr (kIsValue)
                     return LoadValue<V>(slot);
                 else if constexpr (kIsNullable)
-                    return V(static_cast<decltype(std::declval<V>().get())>(slot.p));
+                    return V(FromSlot<typename PointerKind<V>::Class>(slot.p));
                 else if constexpr (kIsShared)
                 {
                     if (!slot.p)
@@ -481,14 +525,14 @@ namespace script
                     const auto* holder = slot.r.control ? static_cast<const RefControl*>(slot.r.control) : nullptr;
                     if (!holder || holder->kind != RefControl::Kind::Shared)
                         RaiseError("argument " + std::to_string(position) + " is not a shared object, the function needs one that is shared");
-                    return std::static_pointer_cast<typename V::element_type>(static_cast<const SharedHolder*>(holder)->ptr);
+                    return SharedAs<typename V::element_type>(static_cast<const SharedHolder*>(holder)->ptr);
                 }
                 else
                 {
                     // An object that is passed to the function must be there.
                     if (!slot.p)
                         RaiseError("argument " + std::to_string(position) + " is nil");
-                    return static_cast<Holder>(slot.p);
+                    return FromSlot<std::remove_pointer_t<Holder>>(slot.p);
                 }
             }
             static P Pass(Holder& holder)
@@ -569,14 +613,12 @@ namespace script
                 static_assert(AlwaysFalse<U>::value, "nullable_ptr is for the parameters of a function");
             else if constexpr (IsSharedPointer<U>::value)
             {
-                // the pointer that the script has is the pointer to the object of the class, the others may be derived
-                using T = std::remove_cv_t<typename U::element_type>;
+                // the pointer that the script has is the pointer to the root class of the object's class
                 if (!value)
                     slot = MakeSlot(0);
                 else
                 {
-                    T* object = const_cast<T*>(value.get());
-                    slot = MakeHeldRef(object, new SharedHolder(std::static_pointer_cast<void>(std::const_pointer_cast<T>(value))), arena);
+                    slot = MakeHeldRef(ToSlot(value.get()), new SharedHolder(SharedHeld(value)), arena);
                 }
             }
             else if constexpr (IsUniquePointer<U>::value)
@@ -591,16 +633,16 @@ namespace script
                 else
                 {
                     value.release();
-                    slot = MakeHeldRef(object, new UniqueHolder(object, [](void* o) { delete static_cast<T*>(o); }), arena);
+                    slot = MakeHeldRef(ToSlot(object), new UniqueHolder(ToSlot(object), [](void* o) { delete FromSlot<T>(o); }), arena);
                 }
             }
             else if constexpr (IsPermaPointer<U>::value)
-                slot = MakeRefSlot(const_cast<void*>(static_cast<const void*>(value.get())), nullptr);
+                slot = MakeRefSlot(ToSlot(value.get()), nullptr);
             else if constexpr (IsScopedPointer<U>::value)
-                slot = MakeRefSlot(const_cast<void*>(static_cast<const void*>(value.get())), nullptr);
+                slot = MakeRefSlot(ToSlot(value.get()), nullptr);
             else if constexpr (IsBorrowedPointer<U>::value)
             {
-                void* object = const_cast<void*>(static_cast<const void*>(value.get()));
+                void* object = ToSlot(value.get());
                 slot = object ? MakeRefSlot(object, BorrowedControl()) : MakeSlot(0);
             }
             else if constexpr (std::is_lvalue_reference_v<R> && IsObjectClass<R>)
@@ -789,7 +831,7 @@ namespace script
             template<typename... S>
             static void CallScript(TypeList<S...>, Slot* args, Slot* ret, Arena* arena, void* user)
             {
-                C* self = static_cast<C*>(args[0].p);
+                C* self = FromSlot<C>(args[0].p);
                 Invoke<R, S...>([self, user](S... s) -> R {
                                     if constexpr (std::is_same_v<Cookie, NoCookie>)
                                         return (self->*Fn)(static_cast<S>(s)...);
@@ -839,7 +881,7 @@ namespace script
             template<typename... S>
             static void CallScript(TypeList<S...>, Slot* args, Slot* ret, Arena* arena, void* user)
             {
-                const C* self = static_cast<const C*>(args[0].p);
+                const C* self = FromSlot<const C>(args[0].p);
                 Invoke<R, S...>([self, user](S... s) -> R {
                                     if constexpr (std::is_same_v<Cookie, NoCookie>)
                                         return (self->*Fn)(static_cast<S>(s)...);
@@ -914,6 +956,18 @@ namespace script
             }
             static std::vector<Type> Params() { return {TypeOf<A>()...}; }
             static std::vector<const void*> ParamClasses() { return {ParamClassOf<A>()...}; }
+        };
+
+        // The cast of a reference to a class that derives from the class of the reference (widget as PushButton): the
+        // result is the same reference when the object is of the class, and nil when it is not or when it was nil.
+        // The pointers in the registers are the same for all the classes of the hierarchy, nothing is converted.
+        template<typename Base, auto Test>
+        struct DerivedCast {
+            static void Call(Slot* args, Slot* ret, Arena*, void*)
+            {
+                const Slot self = args[0];
+                *ret = (self.p && Test(FromSlot<const Base>(self.p))) ? self : MakeSlot(0);
+            }
         };
     } // detail
 
@@ -992,6 +1046,10 @@ namespace script
         bool (*dead)(const void* object) = nullptr;
         // Ref: the class that the reference is a reference to
         const void* target = nullptr;
+        // Class with Usage::Ref bound with Registry::BindDerived: the class that it derives from. A reference to the class
+        // can be used where a reference to the parent is wanted, the methods and the fields of the parent work with it,
+        // and a reference to the parent can be cast to it (widget as PushButton).
+        const void* parent = nullptr;
     };
 
     // An enum of C++ that the host bound with Registry::BindEnum. The script uses it by the name
@@ -1159,6 +1217,50 @@ namespace script
                                  [](const void* object) { return Dead(static_cast<const T*>(object)); });
         }
 
+        // A class that derives from another class that has been bound with Usage::Ref (the base). The scripts get
+        //   * the methods and the fields of the base on the reference to the class,
+        //   * the reference to the class where the reference to the base is wanted,
+        //   * the cast of the reference to the base: PushButtonRef button = widget as PushButton. It is nil when
+        //     the object is not a PushButton, so the test says if the object is. It tells that for the
+        //     object of the base class, and no other class: the cast works from every class that is above this one.
+        // The class is used like the base (the usage, the constness and the check for a dead borrowed object are the same)
+        // and the pointers that the references have are the pointers to the root of the hierarchy, so the host says
+        // what it is with a specialization of ClassRoot. The ownership of the references stays what it was: the cast
+        // keeps the control of the reference, so a reference that the VM owns (std::unique_ptr) is still owned by the VM.
+        //
+        // template<> struct script::ClassRoot<uik::PushButton> { using Type = uik::Widget; };
+        // registry.BindClass<uik::Widget, &WidgetIsGone>("Widget", Usage::Ref);
+        // registry.BindDerived<uik::PushButton, uik::Widget, &IsPushButton>("PushButton");
+        template<typename Derived, typename Base, auto Test>
+        void BindDerived(std::string name)
+        {
+            using D = std::remove_cv_t<Derived>;
+            using B = std::remove_cv_t<Base>;
+            static_assert(std::is_base_of_v<B, D> && !std::is_same_v<B, D>, "the class must derive from the base class");
+            static_assert(std::is_const_v<Derived> == std::is_const_v<Base>, "the class is const when the base class is, and only then");
+            static_assert(!std::is_same_v<typename ClassRoot<D>::Type, D> &&
+                          std::is_same_v<typename ClassRoot<D>::Type, typename ClassRoot<B>::Type>,
+                          "specialize script::ClassRoot for the class: the root is the one that the base class has");
+            const auto* base = GetClass(ClassTag<B>());
+            if (!base || base->kind != Kind::Class || !Has(base->usage, Usage::Ref) || Has(base->usage, Usage::Value))
+                BUG("the base class of a derived class must have been bound with Usage::Ref (and not Usage::Value)");
+            const auto usage      = base->usage;
+            const auto allocation = base->allocation;
+            const auto dead       = base->dead;
+            AddClassWithUsage<Derived>(name, usage, allocation, dead);
+            SetParent(ClassTag<D>(), ClassTag<B>());
+
+            // the cast to the class
+            NativeDesc cast;
+            cast.name          = "as " + name;
+            cast.fn            = &detail::DerivedCast<B, Test>::Call;
+            cast.ret           = Type::Object;
+            cast.params        = {Type::Object};
+            cast.ret_class     = RefClassTag<D>();
+            cast.param_classes = {RefClassTag<B>()};
+            Add(std::move(cast));
+        }
+
         // The constructor of a class that has Usage::Value: scripts make the value by calling
         // the name of the class, for example EntityArgs(). The argument types are
         // the C++ types of the arguments that the constructor takes (value types
@@ -1295,6 +1397,14 @@ namespace script
         // The class that the tag is about: the class itself, or the class that the reference type refers to.
         // Null when the class isn't known.
         const void* BaseClass(const void* tag) const;
+        // The class that the class derives from (BindDerived), or nullptr. The tag is of the class or its reference type.
+        const void* ParentClass(const void* tag) const;
+        // Is the class the ancestor or the same class? The tags are of the classes or the reference types.
+        bool IsA(const void* tag, const void* ancestor) const;
+        // The natives that have the name of a method of the class or of the closest class above it that has such a method.
+        std::vector<uint32_t> FindMethods(const void* cls, const std::string& name) const;
+        // The native that casts a reference to the class (the class has been bound with BindDerived).
+        bool FindCast(const void* cls, uint32_t* index) const;
         // The field of the class or nullptr.
         const FieldDesc* FindField(const void* cls, const std::string& name) const;
         // The names of the fields of the class, in the order that they were bound.
@@ -1459,6 +1569,7 @@ namespace script
             }
         }
 
+        void SetParent(const void* cls, const void* parent);
         uint32_t Add(NativeDesc desc);
         uint32_t AddLibraryFunction(NativeDesc desc);
         void AddClass(ClassDesc desc);

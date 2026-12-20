@@ -343,12 +343,66 @@ const void* Registry::BaseClass(const void* tag) const
     return cls && cls->kind == Kind::Ref ? cls->target : tag;
 }
 
+void Registry::SetParent(const void* cls, const void* parent)
+{
+    for (auto& info : mClasses)
+    {
+        if (info.tag == cls)
+            info.parent = parent;
+    }
+}
+
+const void* Registry::ParentClass(const void* tag) const
+{
+    const auto* cls = GetClass(BaseClass(tag));
+    return cls ? cls->parent : nullptr;
+}
+
+bool Registry::IsA(const void* tag, const void* ancestor) const
+{
+    const void* current = BaseClass(tag);
+    const void* wanted  = BaseClass(ancestor);
+    while (current)
+    {
+        if (current == wanted)
+            return true;
+        current = ParentClass(current);
+    }
+    return false;
+}
+
+std::vector<uint32_t> Registry::FindMethods(const void* cls, const std::string& name) const
+{
+    const void* current = BaseClass(cls);
+    while (current)
+    {
+        if (const auto* desc = GetClass(current))
+        {
+            auto found = FindAll(desc->name + "." + name);
+            if (!found.empty())
+                return found;
+        }
+        current = ParentClass(current);
+    }
+    return {};
+}
+
+bool Registry::FindCast(const void* cls, uint32_t* index) const
+{
+    const auto* desc = GetClass(BaseClass(cls));
+    return desc && desc->parent && Find("as " + desc->name, index);
+}
+
+// (a field of the class above is a field of the class)
 const FieldDesc* Registry::FindField(const void* cls, const std::string& name) const
 {
-    for (const auto& field : mFields)
+    for (const void* current = BaseClass(cls); current; current = ParentClass(current))
     {
-        if (field.cls == cls && field.name == name)
-            return &field;
+        for (const auto& field : mFields)
+        {
+            if (field.cls == current && field.name == name)
+                return &field;
+        }
     }
     return nullptr;
 }

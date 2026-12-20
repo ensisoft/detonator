@@ -9627,6 +9627,232 @@ void unit_test_compile_operators()
     TEST_REQUIRE(Contains(OpsError("function f(Pt a) : Pt return -a end", false), "the operator 'unary -' cannot be used with Pt"));
 }
 
+namespace casts {
+
+// A hierarchy like the widgets of the UI: the interface is the root, the concrete classes have another base
+// class too (multiple inheritance), so the pointer to the root is not the pointer to the object.
+struct Model {
+    int text = 77;
+    virtual ~Model() = default;
+};
+struct Widget {
+    int type;
+    int id;
+    Widget(int type, int id) : type(type), id(id) {}
+    virtual ~Widget() = default;
+    int GetId() const { return id; }
+    void SetId(int value) { id = value; }
+};
+struct Button : public Model, public Widget {
+    explicit Button(int id) : Widget(1, id) {}
+    ~Button() override { ++destroyed; }
+    int Press(int times) { presses += times; return presses; }
+    int presses = 0;
+    static inline int destroyed = 0;
+};
+struct Slider : public Widget {
+    explicit Slider(int id) : Widget(2, id) {}
+    int Value() const { return 5; }
+};
+struct Gadget {};
+} // namespace casts
+
+namespace script {
+template<> struct ClassRoot<casts::Button> { using Type = casts::Widget; };
+template<> struct ClassRoot<casts::Slider> { using Type = casts::Widget; };
+}
+
+namespace casts {
+
+casts::Button gButton(10);
+casts::Slider gSlider(20);
+
+bool IsButton(const Widget* widget) { return widget->type == 1; }
+bool IsSlider(const Widget* widget) { return widget->type == 2; }
+
+perma_ptr<Widget> FindWidget(int index) { return index == 0 ? perma_ptr<Widget>(&gButton) : perma_ptr<Widget>(&gSlider); }
+perma_ptr<Button> TheButton() { return perma_ptr<Button>(&gButton); }
+std::shared_ptr<Widget> MakeShared() { return std::make_shared<Button>(30); }
+std::unique_ptr<Widget> MakeUnique() { return std::make_unique<Button>(40); }
+int ButtonText(Button* button) { return button->text; }
+int WidgetType(Widget* widget) { return widget->type; }
+int SharedId(std::shared_ptr<Button> button) { return button->id; }
+int WidgetCount(Widget* widget) { return widget->id; }
+
+void BindCasts(Registry& registry)
+{
+    registry.BindClass<Widget>("Widget", Usage::Ref);
+    registry.BindMethod<&Widget::GetId>("Widget.GetId");
+    registry.BindMethod<&Widget::SetId>("Widget.SetId");
+    registry.BindDerived<Button, Widget, &IsButton>("Button");
+    registry.BindMethod<&Button::Press>("Button.Press");
+    registry.BindMethod<&ButtonText>("Button.GetText");
+    registry.BindDerived<Slider, Widget, &IsSlider>("Slider");
+    registry.BindMethod<&Slider::Value>("Slider.Value");
+    registry.BindClass<Gadget>("Gadget", Usage::Ref);
+    registry.BindMethod<&FindWidget>("FindWidget");
+    registry.BindMethod<&TheButton>("TheButton");
+    registry.BindMethod<&MakeShared>("MakeShared");
+    registry.BindMethod<&MakeUnique>("MakeUnique");
+    registry.BindMethod<&WidgetType>("WidgetType");
+    registry.BindMethod<&SharedId>("SharedId");
+}
+
+std::string CastError(const std::string& source)
+{
+    Registry registry;
+    BindCasts(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (Compile(source, options, &program, &error))
+        return "";
+    return error.Format();
+}
+
+} // namespace casts
+
+void unit_test_compile_casts()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using namespace casts;
+    Registry registry;
+    BindCasts(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (!Compile(R"(
+        ButtonRef kept = nil
+
+        function cast_works() : int
+            WidgetRef w = FindWidget(0)
+            ButtonRef b = w as Button
+            if b == nil then return -1 end
+            return b:GetId() * 100 + b:Press(3)
+        end
+        function cast_other_type() : bool
+            WidgetRef w = FindWidget(1)
+            ButtonRef b = w as Button
+            return b == nil
+        end
+        function cast_slider() : int
+            WidgetRef w = FindWidget(1)
+            SliderRef s = w as Slider
+            if s == nil then return -1 end
+            return s:Value() + s:GetId()
+        end
+        function cast_nil() : bool
+            WidgetRef w = nil
+            ButtonRef b = w as Button
+            return b == nil
+        end
+        function upcast() : int
+            ButtonRef b = TheButton()
+            WidgetRef w = b
+            return w:GetId() + WidgetType(b)
+        end
+        function same_object() : bool
+            WidgetRef w = FindWidget(0)
+            ButtonRef b = w as Button
+            ButtonRef c = TheButton()
+            return b == w and b == c and c == w
+        end
+        function inherited() : int
+            ButtonRef b = TheButton()
+            b:SetId(11)
+            return b:GetId() + b:GetText()
+        end
+        function parenthesis() : int
+            return (FindWidget(0) as Button):GetId()
+        end
+        function as_base() : int
+            ButtonRef b = TheButton()
+            WidgetRef w = b as Widget
+            ButtonRef again = w as Button
+            return w:GetId() + again:Press(1)
+        end
+        function shared() : int
+            WidgetRef w = MakeShared()
+            ButtonRef b = w as Button
+            return SharedId(b)
+        end
+        function unique_kept() : int
+            kept = MakeUnique() as Button
+            return kept:GetId()
+        end
+        function unique_dropped() : int
+            kept = nil
+            return 0
+        end
+        function unique_temporary() : int
+            ButtonRef b = MakeUnique() as Button
+            return b:GetId()
+        end
+    )", options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return CallOrFail(vm, index, args);
+    };
+    TEST_REQUIRE(call("cast_works").i == 10 * 100 + 3);
+    TEST_REQUIRE(call("cast_other_type").i == 1);
+    TEST_REQUIRE(call("cast_slider").i == 25);
+    TEST_REQUIRE(call("cast_nil").i == 1);
+    TEST_REQUIRE(call("upcast").i == 10 + 1);
+    TEST_REQUIRE(call("same_object").i == 1);
+    TEST_REQUIRE(call("inherited").i == 11 + 77);
+    TEST_REQUIRE(call("parenthesis").i == 11);
+    TEST_REQUIRE(call("as_base").i == 11 + 4);
+    TEST_REQUIRE(call("shared").i == 30);
+
+    // the object that the VM owns lives while a script variable keeps the cast reference, and dies after it
+    // (the objects that the calls made are released when the next call begins)
+    const auto flush = [&]() { call("cast_nil"); };
+    flush();
+    TEST_REQUIRE(Button::destroyed == 1);
+    TEST_REQUIRE(call("unique_temporary").i == 40);
+    flush();
+    TEST_REQUIRE(Button::destroyed == 2);
+    // the object that the VM owns lives while a script variable keeps the cast reference, and dies after it
+    TEST_REQUIRE(call("unique_kept").i == 40);
+    flush();
+    TEST_REQUIRE(Button::destroyed == 2);
+    TEST_REQUIRE(call("unique_dropped").i == 0);
+    flush();
+    TEST_REQUIRE(Button::destroyed == 3);
+
+    // the errors
+    TEST_REQUIRE(Contains(CastError("function f(WidgetRef w) : bool GadgetRef g = w as Gadget return g == nil end"),
+                          "cannot cast Widget"));
+    TEST_REQUIRE(Contains(CastError("function f(WidgetRef w) : bool GadgetRef g = w as Gadget return g == nil end"),
+                          "does not derive from Widget"));
+    TEST_REQUIRE(Contains(CastError("function f(ButtonRef b) : bool SliderRef s = b as Slider return s == nil end"),
+                          "Slider does not derive from Button"));
+    TEST_REQUIRE(Contains(CastError("function f(WidgetRef w) : bool ButtonRef b = w as ButtonRef return b == nil end"),
+                          "written without Ref: as Button"));
+    TEST_REQUIRE(Contains(CastError("function f(WidgetRef w) : bool ButtonRef b = w as Nothing return b == nil end"),
+                          "'Nothing' is not a class"));
+    TEST_REQUIRE(Contains(CastError("function f(int a) : bool ButtonRef b = a as Button return b == nil end"),
+                          "'as' needs a reference"));
+    TEST_REQUIRE(Contains(CastError("function f(WidgetRef w) : int return w as Button:GetId() end"),
+                          "put the cast in parentheses"));
+    // a reference to a class above the class does not fit a variable of the class below
+    TEST_REQUIRE(Contains(CastError("function f(WidgetRef w) : bool ButtonRef b = w return b == nil end"), "ButtonRef"));
+    TEST_REQUIRE(Contains(CastError("function f(WidgetRef w) : int return w:Press(1) end"), "no method 'Press'"));
+    TEST_REQUIRE(CastError("function f(ButtonRef b) : int return b:GetId() end").empty());
+}
+
 void unit_test_compile_tuples()
 {
     TEST_CASE(test::Type::Feature)
@@ -9775,6 +10001,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_reference_kinds();
     unit_test_compile_operators();
     unit_test_compile_tuples();
+    unit_test_compile_casts();
     unit_test_compile_utf8_strings();
     unit_test_math_round_lerp_min_max();
     unit_test_math_round_lerp_errors();

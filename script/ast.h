@@ -82,6 +82,8 @@ namespace script::ast
         Unary,
         // operands[0] binary_op operands[1]
         Binary,
+        // operands[0] as text: the reference as a reference to the class that has the name text
+        Cast,
         // { name = value, ... } or Type{ name = value, ... }: makes an object of a class of
         // the host and sets the fields. text is the name of the type, empty when the
         // type is the one that the context needs. operands are FieldInit.
