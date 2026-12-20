@@ -995,6 +995,8 @@ namespace script
 
         // Find a native by name. Returns false if no such native.
         bool Find(const std::string& name, uint32_t* index) const;
+        // All the natives that have the name: the overloads of a method.
+        std::vector<uint32_t> FindAll(const std::string& name) const;
 
         const NativeDesc& Get(uint32_t index) const
         {

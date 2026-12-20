@@ -8767,6 +8767,103 @@ void unit_test_compile_self_properties()
     TEST_REQUIRE(ThingError("function Other(Thing t, float a) end").empty());
 }
 
+// The methods of a class can have overloads: the same name with other parameter types. The
+// types of the arguments of the call select the overload, as with the functions of a library.
+namespace overloads {
+struct Pad {
+    glm::vec2 pos {0.0f};
+    int steps = 0;
+    float scaled = 0.0f;
+    void Move(const glm::vec2& d)   { pos += d; }
+    void Move(float x, float y)     { pos += glm::vec2(x, y); }
+    void Step()                     { steps += 1; }
+    void Step(int n)                { steps += n; }
+    void Scale(int n)               { scaled = static_cast<float>(n); }
+    void Scale(float f)             { scaled = f * 2.0f; }
+    glm::vec2 Pos() const           { return pos; }
+    int Steps() const               { return steps; }
+    float Scaled() const            { return scaled; }
+};
+} // namespace
+
+void unit_test_compile_method_overloads()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using overloads::Pad;
+    Registry registry;
+    registry.BindClass<Pad>("Pad");
+    registry.BindMethod<Overload<void(const glm::vec2&)>(&Pad::Move)>("Pad.Move");
+    registry.BindMethod<Overload<void(float, float)>(&Pad::Move)>("Pad.Move");
+    registry.BindMethod<Overload<void()>(&Pad::Step)>("Pad.Step");
+    registry.BindMethod<Overload<void(int)>(&Pad::Step)>("Pad.Step");
+    registry.BindMethod<Overload<void(int)>(&Pad::Scale)>("Pad.Scale");
+    registry.BindMethod<Overload<void(float)>(&Pad::Scale)>("Pad.Scale");
+    registry.BindMethod<&Pad::Pos>("Pad.Pos");
+    registry.BindMethod<&Pad::Steps>("Pad.Steps");
+    registry.BindMethod<&Pad::Scaled>("Pad.Scaled");
+
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    Error error;
+    const std::string source = R"(
+        function f(Pad p, float x)
+            p:Move(vec2(1.0, 2.0))
+            p:Move(10.0, 20.0)
+            p:Move(x, x)
+            p:Step()
+            p:Step(5)
+            int n = 3
+            p:Step(n)
+            p:Scale(4)
+            p:Scale(1.5)
+            float scaled = 2.0
+            p:Scale(scaled)
+        end
+        function g(Pad p) : vec2 return p:Pos() end
+    )";
+    if (!Compile(source, options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+
+    Pad pad;
+    uint32_t index = 0;
+    TEST_REQUIRE(program.FindFunction("f", &index));
+    Slot args[2] {};
+    args[0].p = &pad;
+    args[1].f = 0.5f;
+    CallOrFail(vm, index, {args[0], args[1]});
+    // vec2 overload, two floats overload, a variable
+    TEST_REQUIRE(pad.pos == glm::vec2(11.5f, 22.5f));
+    // no arguments, a literal, a variable
+    TEST_REQUIRE(pad.steps == 1 + 5 + 3);
+    // a literal 4 is an int, the 1.5 and the variable are floats (the float overload doubles)
+    TEST_REQUIRE(pad.scaled == 4.0f);
+
+    // the errors
+    const auto expect = [&](const std::string& body, const std::string& message) {
+        Program p;
+        Error e;
+        const auto source = "function f(Pad p) " + body + " end";
+        TEST_REQUIRE(!Compile(source, options, &p, &e));
+        if (e.Format().find(message) == std::string::npos)
+        {
+            std::fprintf(stderr, "expected '%s' in '%s'\n", message.c_str(), e.Format().c_str());
+            TEST_REQUIRE(!"wrong error");
+        }
+    };
+    expect("p:Move(1.0, 2.0, 3.0)", "'Pad.Move' takes 1 or 2 arguments but 3 are given");
+    expect("p:Move(true)", "argument 1 of 'Pad.Move' cannot be bool");
+    expect("p:Move(\"a\", 1.0)", "argument 1 of 'Pad.Move' cannot be string");
+}
+
 EXPORT_TEST_MAIN(
 int test_main(int argc, char* argv[])
 {
@@ -8815,6 +8912,7 @@ int test_main(int argc, char* argv[])
     unit_test_math_library_functions_match_instructions();
     unit_test_host_libraries();
     unit_test_host_libraries_errors();
+    unit_test_compile_method_overloads();
     unit_test_compile_utf8_strings();
     unit_test_math_round_lerp_min_max();
     unit_test_math_round_lerp_errors();

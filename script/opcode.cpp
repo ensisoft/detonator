@@ -55,11 +55,38 @@ bool Registry::Find(const std::string& name, uint32_t* index) const
     return false;
 }
 
+std::vector<uint32_t> Registry::FindAll(const std::string& name) const
+{
+    std::vector<uint32_t> found;
+    for (size_t i=0; i<mNatives.size(); ++i)
+    {
+        if (mNatives[i].name == name)
+            found.push_back(static_cast<uint32_t>(i));
+    }
+    return found;
+}
+
 uint32_t Registry::Add(NativeDesc desc)
 {
-    uint32_t existing = 0;
-    // binding the same name twice is a programmer error.
-    ASSERT(!Find(desc.name, &existing));
+    // Binding the same name twice is a programmer error. The exception is the methods of
+    // a class: a method can have overloads, the same name with other parameter types. A method
+    // is a member function or a function that takes the object as its first parameter.
+    for (const auto index : FindAll(desc.name))
+    {
+        const auto& other = mNatives[index];
+        const bool method = !desc.params.empty() && desc.params[0] == Type::Object && desc.param_classes[0] &&
+                            !other.params.empty() && other.param_classes[0] == desc.param_classes[0];
+        if (!method)
+        {
+            std::fprintf(stderr, "the native '%s' is bound twice and it is not an overload of a method\n", desc.name.c_str());
+            BUG("a native is bound twice");
+        }
+        if (other.params == desc.params && other.param_classes == desc.param_classes)
+        {
+            std::fprintf(stderr, "the native '%s' is bound twice with the same parameters\n", desc.name.c_str());
+            BUG("a native is bound twice");
+        }
+    }
 
     // "Node.GetX" names the class Node
     const auto dot = desc.name.find('.');

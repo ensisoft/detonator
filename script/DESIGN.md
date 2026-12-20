@@ -797,6 +797,10 @@ can only use the libraries that the host has bound (without `BindMathLibrary` th
   only (host libraries and natives). A script cannot declare two functions with the same name, it is
   a compile error, and that stays. The native overloads are enough for what the language needs
   (`math.max` on ints and floats) and the scripts get a simple rule: a name is one function.
+- **Overloads of the methods** (2026-12-19): the methods of the host classes can have overloads too, `registry.BindMethod<...>("Class.Name")` more than once with different parameters
+  (the same object, other parameter types). The call is resolved when the script is compiled like the functions of a library: the overload that all the arguments fit, the numbers that have no type
+  yet become what the overload wants, more than one fit is an error. A method that has one overload is compiled as before. The Lua bindings needed this for the vector or x and y, the optional
+  arguments and the values that are a variant (one overload for each type).
 - **Instructions:** `BindFunction` takes an optional instruction (`Op`) that does what the function
   does (up to two arguments in registers and the result in a register). The compiler emits the instruction
   and doesn't call the native: a call of a native is about 6 ns and an instruction about 1 ns. The

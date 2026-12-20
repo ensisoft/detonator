@@ -5114,6 +5114,15 @@ private:
         uint32_t native = 0;
         if (!mRegistry->Find(*cls + "." + call.text, &native))
             Fail(call.loc, "the type '" + *cls + "' has no method '" + call.text + "'");
+        // a method that has overloads: the types of the arguments select the one
+        const auto overloads = mRegistry->FindAll(*cls + "." + call.text);
+        if (overloads.size() > 1)
+        {
+            mLoc = call.loc;
+            if (NeedsNilCheck(self))
+                mAsm.Emit(Op::NILCHECK, base);
+            return EvalMethodOverload(call, *cls, overloads, base, hint);
+        }
         // the object must be what the method works on
         if (mRegistry->Get(native).params.empty() || mRegistry->Get(native).param_classes[0] != HostClassOf(self))
             Fail(call.loc, "'" + *cls + "." + call.text + "' is not a method of the type '" + *cls + "'");
@@ -5122,6 +5131,130 @@ private:
         if (NeedsNilCheck(self))
             mAsm.Emit(Op::NILCHECK, base);
         return EmitNativeCall(call, native, 1, base, true, hint);
+    }
+
+    // A method that has overloads. The object is in the register base. The arguments are
+    // evaluated and the overload that all of them fit is called, like the functions of a
+    // library (the numbers that have no type yet become what the overload wants).
+    Value EvalMethodOverload(const ast::Expr& call, const std::string& cls, const std::vector<uint32_t>& all,
+                             uint16_t base, int hint)
+    {
+        const auto full = cls + "." + call.text;
+        const auto given = call.operands.size() - 1;
+        std::vector<uint32_t> candidates;
+        for (const auto index : all)
+        {
+            const auto& desc = mRegistry->Get(index);
+            if (desc.params.size() == given + 1 && desc.param_classes[0] == mRegistry->Get(all[0]).param_classes[0])
+                candidates.push_back(index);
+        }
+        if (candidates.empty())
+        {
+            std::string counts;
+            for (const auto index : all)
+            {
+                const auto n = std::to_string(mRegistry->Get(index).params.size() - 1);
+                if (counts.find(n) == std::string::npos)
+                    counts += (counts.empty() ? "" : " or ") + n;
+            }
+            Fail(CallLoc(call), "'" + full + "' takes " + counts + " arguments but " + std::to_string(given) +
+                 (given == 1 ? " is" : " are") + " given");
+        }
+
+        std::vector<Value> args;
+        for (size_t i=1; i<call.operands.size(); ++i)
+            args.push_back(Eval(*call.operands[i]));
+        const auto param_of = [&](const NativeDesc& desc, size_t i) {
+            return TypeRef {desc.params[i+1], desc.param_classes[i+1]};
+        };
+
+        const NativeDesc* picked = nullptr;
+        uint32_t picked_index = 0;
+        std::vector<int> best;
+        bool ambiguous = false;
+        for (const auto index : candidates)
+        {
+            const auto& desc = mRegistry->Get(index);
+            std::vector<int> ranks;
+            bool fits = true;
+            for (size_t i=0; i<args.size() && fits; ++i)
+            {
+                const auto rank = FitRank(args[i], param_of(desc, i));
+                fits = rank >= 0;
+                ranks.push_back(rank);
+            }
+            if (!fits)
+                continue;
+            if (!picked || ranks < best)
+            {
+                picked = &desc;
+                picked_index = index;
+                best = ranks;
+                ambiguous = false;
+            }
+            else if (ranks == best)
+                ambiguous = true;
+        }
+        if (ambiguous)
+            Fail(CallLoc(call), "the call of '" + full + "' is ambiguous, more than one overload fits the arguments");
+        if (!picked)
+        {
+            // the first overload with the right number of arguments says what is wrong
+            const auto& desc = mRegistry->Get(candidates[0]);
+            for (size_t i=0; i<args.size(); ++i)
+            {
+                if (FitRank(args[i], param_of(desc, i)) < 0)
+                    Fail(call.operands[i+1]->loc, "argument " + std::to_string(i+1) + " of '" + full + "' cannot be " +
+                         Describe(args[i].type) + ", the overloads take: " + OverloadList(candidates, 1));
+            }
+            Fail(CallLoc(call), "no overload of '" + full + "' fits the arguments");
+        }
+
+        const auto& desc = *picked;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            const auto param = param_of(desc, i);
+            Adapt(args[i], param, call.operands[i+1]->loc);
+            ExpectType(call.operands[i+1]->loc, args[i].type, param, "argument " + std::to_string(i+1) + " of '" + full + "'");
+        }
+
+        // the window of the call: the object and the arguments
+        const auto window = mNextReg;
+        NoteReg(window + 1u);
+        EmitMoveN(window, base, 1);
+        unsigned offset = 1;
+        for (size_t i=0; i<args.size(); ++i)
+        {
+            MoveTo(args[i], static_cast<uint16_t>(window + offset));
+            offset += SlotCount(desc.params[i+1]);
+        }
+        NoteReg(window + offset);
+        mLoc = call.loc;
+        const TypeRef ret {desc.ret, desc.ret_class};
+        mNextReg = base;
+        if (ret.type == Type::Void)
+        {
+            mAsm.Emit(Op::CALL_NATIVE, window, picked_index, window);
+            return InReg(ret, window);
+        }
+        const auto dest = FinishDestN(hint, base, Slots(ret));
+        mAsm.Emit(Op::CALL_NATIVE, dest, picked_index, window);
+        return InReg(ret, dest);
+    }
+
+    // "(vec2), (float, float)": what the overloads take, for the error messages
+    std::string OverloadList(const std::vector<uint32_t>& candidates, size_t skip) const
+    {
+        std::string text;
+        for (const auto index : candidates)
+        {
+            const auto& desc = mRegistry->Get(index);
+            std::string one = "(";
+            for (size_t i=skip; i<desc.params.size(); ++i)
+                one += (i > skip ? ", " : "") + Describe(TypeRef {desc.params[i], desc.param_classes[i]});
+            text += (text.empty() ? "" : ", ") + one + ")";
+        }
+        return text;
     }
 
     // object.field of an object that isn't the script's own. The field is read by
