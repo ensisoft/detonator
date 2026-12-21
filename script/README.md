@@ -9,11 +9,11 @@ eventually replace Lua as the scripting language of the engine. The library has 
 engine. Everything that a script can see of the host is bound by the host.
 
 The Lua-like look is intentional but the language is typed: every variable, parameter and
-return value has a type, and the mistakes are found when the script is loaded (compiled) and not in the middle of a game.
+return value has a type, and scripts are compiled before they can be run. 
 
 ```
-function Update(Entity e, double game_time, double dt)
-    EntityNode body = e:GetNode(0)
+function Update(EntityRef e, double game_time, double dt)
+    EntityNodeRef body = e:GetNode(0)
     vec2 pos = body:GetTranslation()
     pos += e.velocity * float(dt)
     if pos.x > 550.0 then
@@ -63,22 +63,27 @@ Features ✨
   - Strings are UTF-8 encoded text that cannot be changed.
   - There are no implicit conversions between the number types, a conversion is written: `float(x)`.
   - Indices start at 0.
+*  Typed collections, array&lt;T&gt;, vector&lt;T&gt;, dict&lt;T, k&gt;- 
 * Statements: variables, `if`, `while`, `for` (also over the list of an object), `break`, `continue`,
   functions that call each other and themselves, and the compound assignments `+= -= *= /=`.
 * Script variables at the top of the script keep their values from one call to the next.
 * Types of the host: the host defines its own types, for example `Entity`, and says how the lifetime of
   the objects is managed.
-  - *Borrowed*: the host's object, valid for the call only, can be `nil`.
-  - *Weak reference*: a safe handle to an object that may go away, `Get()` returns `nil` when it is gone.
-  - *Owned*: the script makes the object and it lives until the call ends.
+  - Borrowed ownership from C++ to C4 runtime. The registration requires a predicate that checks whether
+    the object is about to be deleted.
+  - Permanent existence, object is always available, host provides the pointer to the object and it has
+    to be manually nulled out if the object is deleted.
+  - Transferred ownership, host allocates an object and transfers the ownership to C4 runtime using unique_ptr<T>
+  - Shared ownership, host and C4 runtime share access to an object using shared_ptr<T> 
 * Libraries: the host can bind free standing functions and constants as a library (`math.max(a, b)`,
   `math.pi`). The same name can be bound for several types and the compiler picks one.
 * Entity properties: a script that belongs to an entity class reads and writes the entity's variables with
   `e.velocity`. The names and the types are checked when the script is compiled.
 * Sharing code: `include` copies the code of another script, `import` and `export` call the functions of
   another script that keeps its own state.
-* Errors: a mistake of the script (using `nil`, an index that is out of bounds, a division by zero) halts the
+* Safety: a mistake of the script (using `nil`, an index that is out of bounds, a division by zero) halts the
   script and is reported with the call stack. 
+
 
 Goals 🎯
 -------------
@@ -95,20 +100,17 @@ Goals 🎯
 
 Non-goals 🚫
 -------------
-* **No JIT and no native code generation.** They are not possible on every platform that the engine runs on.
-* **No garbage collector** and no features that need one: closures, lambdas, function references.
-* **No dynamic typing.** There is no `any` type and no runtime type checks in the VM.
-* **No hot reloading.** Up to the host application to restart/rerun scripts after modifications.
-* **Not a general purpose language.** It is for game logic. There is no standard library of files, sockets, threads or IO etc.
-* **No script side overloading.** A name is one function. Overloads are only for the functions that the host binds.
-* **No promises after a script error.** The VM of a halted script can only be destroyed. Calling it again is undefined.
+* **JIT and native code generation.** They are not possible on every platform that the engine runs on.
+* **Garbage collector** Source of frequent performance problems in languages such as Lua
+* **Dynamic typing.** There is no `any` type and no runtime type checks in the VM.
+* **Hot reloading.** It's up to the host application to restart/rerun scripts after modifications.
+* **General purpose language.** It is for game logic and calling into engine APIs.
+* **Large standard library** There is no standard library of files, sockets, threads or IO etc.
 
 Status 🚧
 -------------
 The language and the VM are usable and tested. The first version has the types, the control flow, the host types,
 the math library and the cross script calls. The following is still missing or planned:
-* Typed collections such as arrays and dictionaries
-* Enums
 * Quaternion support
 * A built-in string library that works with characters
 

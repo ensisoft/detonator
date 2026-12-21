@@ -2,11 +2,11 @@
 
 C4 (the Detonator scripting language) is a small statically typed scripting
 language with a bytecode VM for the engine. This file records design decisions
-and open questions. Nothing here is implemented yet.
+and open questions. 
 
 ## Naming
 
-- The language is called **C4**, or "Detonator scripting language, C4". It only
+- The language is called **C4**, or "DETONATOR scripting language, C4". It only
   lives inside this project.
 - Code uses generic names, like the rest of the project (`engine`, `gfx`, ...):
   the directory is `script/` and the C++ namespace is `script` (with
@@ -33,7 +33,6 @@ Benchmarks to build the case on:
 - 2D racing game, vehicle physics written in script, 6 cars (1 human, 5 AI).
 - Blast demo: `editor/dist/demos/blast/cpp/enemy.cpp` (C++), the Lua motion
   script `lua/IlR7Jl84BY.lua` and the new language, side by side.
-  (The 2025 `trace.json` is stale: the hot code has since moved to C++.)
 
 ## Settled
 
@@ -46,9 +45,6 @@ Benchmarks to build the case on:
 - Computed-goto dispatch (switch fallback for MSVC). Superinstructions later,
   driven by profiling. Preallocated, fixed-size stack; script-to-script calls
   allocate nothing.
-- The functions of the math library (`sin`, `cos`, `atan2`, `sqrt`, `pow`, `abs`,
-  `min`, `max`, `dot`, `cross`, `length`, `normalize`, ...) are opcodes, not native
-  calls (see "Libraries").
 
 ### C++ interop
 - Native functions live in an indexed table. A call instruction names the
@@ -65,11 +61,20 @@ Benchmarks to build the case on:
 - Lua-like syntax with typed declarations: `int foo = 123`. Types are required
   on declarations, function parameters and return values.
 - Types: bool, int, unsigned, float, double, string, vec2/3/4, mat2/3/4 and
-  their operations. There is no `color` type in the language (decided
-  2026-12-17): a color is a host defined type like `Entity` (for example a
-  class that wraps `Color4f`, with fields `r g b a`), so the language needs no
-  special cases for it. Until the host defines it, the name is an unknown type.
-- Strings: immutable, interned, refcounted. No GC.
+  their operations. 
+- Host defined types, where the host application exposes its types to the C4 
+  type system. This includes classes, methods, free standing functions and enums.
+- When a host defined type is bound to C4 runtime the type is marked either has 
+  a reference type, a value type or both. Reference types are internally always 
+  a pointer where the pointer type expresses the ownership semantics. 
+  - borrowed_ptr, the host owns the object and the validity is checked against 
+    a predicate in one large sweep in the game update cycle.
+  - perma_ptr, the host owns the object but the lifetime is persistent and there's
+    no lifetime check. When the host deletes the object the C4 references must be 
+    nulled manually.
+  - unique_ptr, the host creates and object and the ownership is passed to C4 runtime.
+  - shared_ptr, the host and C4 runtime share the ownership of an object.
+- Host defined type can have multiple operators, constructors and methods bound. 
 - Statements: `break` and `continue` (the next round of the innermost loop: the
   condition of a `while`, the counter step of a `for`, the next element of a
   `for ... in`). The compound assignments `+= -= *= /=` are not a new operation:
@@ -77,16 +82,12 @@ Benchmarks to build the case on:
   has the operator and the compiler and the VM don't know about them. The target
   is written twice, so it can only be a name or a field of a name (`v.x`,
   `e.pos.y`), never anything that has a call in it. No `%=`, `..=`, `++`.
-- First prototype supports value types only.
-- Planned after the prototype, in this order: structs, typed arrays, lists, then dictionaries, enums last (decided
-  2026-12-18, see "User defined types and containers" at the end). Nullable values are not planned: objects
-  have `nil` and a lookup of a value gives a fallback (`ValueOr`) or a script error.
-  - Enums are named integer constants checked by the compiler as distinct
-    types; the VM only sees ints. Included only if the implementation stays
-    cheap.
-- Out of scope for now: higher-order functions, function references, lambdas
-  and closures (closures would force heap allocation).
-- No hot reload. The editor restarts the engine for every preview/run.
+- Typed containers are built-in to the runtime with currently minimal API surface:
+  - array&lt;T&gt; fpr fixed number of objects. Typically stored in the arena.
+  - vector&lt;T&gt; similar to C++ vector, grows and allocates dynamically.
+  - dict&lt;T&gt; similar to C++ unordered_map, uses hashing and linear probing but the 
+    iteration order is the insertion order.
+
 
 ### Tooling
 - Editor: tree-sitter grammar for highlighting, queries plus a small resolver
@@ -111,12 +112,13 @@ Benchmarks to build the case on:
   selected entity methods, to see how it goes. The long-term aim is to keep the
   script API 1:1 with the Lua API wherever possible; deviations are decided
   one at a time.
-- **Racing game track data lives in engine data**, not in the script: spatial
-  query trees and tilemap data (the track at tile granularity), queried through
-  the bound native API. Arrays in the language are still needed for per-car and
-  per-wheel state, but not for the track. Because the physics loop will call
-  these queries per wheel per step, the query calls must be cheap (candidates
-  for fused opcodes once measured).
+- **borrowed_ptr management** Pointers to host owned objects with borrow ownership
+ semantics need a dead sweep. This will take place once per the game update cycle
+ and lives in EndLoop. During game play objects that are to be deleted will be placed 
+ into a 'kill list'. Then starting the next iteration of the game update loop they 
+ will have a 'Killed' flag on but the object is still alive. After the game logic has 
+ run  in EndLoop we walk over all our borrowed_ptr references and check the dead predicate
+ (which checks against the kill flag) and null out dead references. 
 
 ### Runtime errors
 
@@ -191,8 +193,6 @@ Rules behind the table:
 
 Known gaps:
 
-- `C4Runtime` is not wired into `engine.cpp` yet. The editor's play window still needs the same handling Lua errors get.
-- A native must not leave state it can't recover from before it raises.
 - **A VM that has halted on a script error can only be destroyed** (decided 2026-12-17). Calling it
   again is not supported and the result is undefined: nothing stops it and nothing is promised, and
   the engine does not do it (the error goes to the top and the game stops). What must hold is that
@@ -621,9 +621,9 @@ that `VM::Initialize` runs, `include`d scripts first); the `math.*`
 functions that are instructions; `v.x` reads and writes; native functions and
 methods (`node:GetX()`), class types in parameters and locals; `include`.
 
-Not built yet: a host defined color type, arrays, structs, enums, dictionaries,
-`EntityRef`, dynamic property access to other entities, the tree-shitter
-grammar and editor support.
+(This is the status of the first slice. Arrays, structs, enums, dictionaries and references
+were built later, see below. Still not built: a host defined color type as an entity property,
+dynamic property access to other entities, editor support.)
 
 ### Engine integration (first slice)
 
@@ -660,18 +660,30 @@ Entity properties (the script variables of the entity class):
   variables (strings, colors, references, arrays) can be declared but using
   them is a compile error that says what the type is.
 
+Connected to the engine (commit `08e59d31`, "first POC C4 engine integration"):
+- `config/config.h` has `ENGINE_ENABLE_C4_SCRIPTING`. With it `engine/engine.cpp` owns an `engine::C4Runtime`
+  (`mC4Runtime`, script path `c4`) next to the Lua and C++ runtimes. It gets the same setup calls
+  (physics, state store, audio, data loader, editing and preview mode, surface size) and takes part in
+  `BeginPlay`/`EndPlay`, `BeginLoop`/`EndLoop`, `Tick`, `Update`, `PostUpdate`, `GetNextAction`,
+  the content class updates, `LoadGame`/`StartGame`/`StopGame`/`SaveGame`, the debug draw queue and the audio events.
+  `GameRuntime` has a `c4_rt` slot next to `lua_rt` and `cpp_rt`.
+- The glue binds the engine API (see `engine/C4_API_NOTES.md`: 248 functions of 28 classes, the overloads, the enums, the
+  globals `Scene`, `Tilemap`, `Game`, `Physics`, `Audio`, `State`), and the references follow the model of
+  "Value and reference semantics" (borrowed `Entity`/`EntityNode`, cleared in `EndLoop`).
+
 Not done yet, in this order of importance:
-- The runtime is not connected to the engine. `engine/engine.cpp` has to have a
-  third runtime next to `lua_rt` and `cpp_rt` (about one line in each of the
-  places that call them) and `LuaRuntime::GetTypeEnv` has to leave the `.c4`
-  scripts alone. The editor needs to know about the script type.
+- The callbacks for events, input, UI actions and collisions: the engine calls them on `mC4Runtime`
+  (`OnKeyDown`, `OnUIAction`, `OnAudioEvent`, ...) but `C4Runtime` only implements the lifecycle callbacks listed above.
+- The functions that the Lua API has and that need more than a `BindMethod` (lists of objects, tuples, owned
+  objects): listed in `engine/C4_API_NOTES.md`.
+- The editor does not know the script type (a `.c4` resource, a script editor, the type check of the
+  script's own types) and `LuaRuntime::GetTypeEnv` has not been checked against `.c4` scripts.
+  Intentional until the switch from Lua is made in one step (see the migration plan).
 - A property access finds the variable by its name (`Entity::FindScriptVarByName`)
   so it's as slow as in Lua. An indexed accessor in `Entity` (a purely additive
   change in `game/entity.h/.cpp`) would make it a plain array access.
-- The scripts for the scene, the tilemap, the game and the UI, the entity
-  state controller (animator) and the callbacks for events, input and
-  collisions. The Lua API methods are bound case by case (see above).
 - Properties of other entities (dynamic access with inline caches).
+- The engine sets no allocator limits yet.
 
 Decisions made while building it:
 - No implicit conversions between variables. (Literals are about to adapt to
@@ -919,9 +931,9 @@ columns map straight to glm for the natives (the binder maps `glm::mat2/3/4`).
 2. DONE (first slice): Lexer, parser, type checker and bytecode compiler for
    the value types plus math intrinsics. Tree-shitter grammar alongside: TODO.
 3. DONE (first slice): entity properties, the `C4Runtime` and the glue in
-   `engine/`. Next: connect it to the engine (`engine.cpp`, the Lua runtime),
-   then `EntityRef`, more of the game's API, strings and matrices, a host defined color type,
-   arrays and structs, enums, dictionaries.
+   `engine/`, connected to `engine.cpp` behind `ENGINE_ENABLE_C4_SCRIPTING`. Strings, matrices, arrays, structs, enums,
+   dictionaries and references are done too. Next: the event, input and collision callbacks, the rest of the
+   game's API, the editor side.
 4. Port the benchmark scripts and measure against Lua and C++.
 
 ### Object literals
