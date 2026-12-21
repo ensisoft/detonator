@@ -621,7 +621,7 @@ end</code></pre>
   <tr><td>an enum</td><td>the name of the value: <code>Kiwi</code>, or <code>Fruits(9)</code> for a number that is not one of its values</td></tr>
   <tr><td><code>vec2</code> <code>vec3</code> <code>vec4</code></td><td><code>vec3(1.0, 2.0, 3.5)</code></td></tr>
   <tr><td><code>mat2</code> <code>mat3</code> <code>mat4</code></td><td><code>matrix3x3</code> (a matrix has no text that is easy to read)</td></tr>
-  <tr><td>an object of the application, <code>nil</code></td><td>the class and the address: <code>Entity 0x55d0c0a0</code>, or <code>nil</code></td></tr>
+  <tr><td>an object of the application, <code>nil</code></td><td>the class and the address: <code>Entity 0x55d0c0a0</code>, or <code>nil</code>. A class that the application has given a text function of its own (<code>Rect(1.0, 2.0, 3.0, 4.0)</code>) uses it, also through a reference, and a nil reference is still <code>nil</code></td></tr>
   <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>the type, the address and the number of the elements: <code>vector&lt;int&gt;: 0x55d0c0a0 (3 elements)</code></td></tr>
   <tr><td>a struct</td><td>its name and its fields, a string in quotes: <code>Particle{position=vec2(1.0, 2.0), name='p', count=-3}</code></td></tr>
 </table>

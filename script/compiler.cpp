@@ -23,6 +23,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 
@@ -5258,6 +5259,8 @@ private:
             case Type::Object: {
                 if (IsNil(value.type))
                     return constant("nil");
+                if (const auto index = FindToString(value))
+                    return TextOfNative(value, *index, hint, mark);
                 const auto* class_name = ClassNameOf(value.type);
                 const std::string name = class_name ? *class_name : Describe(value.type);
                 return TextOfPointer(Intrinsic::ObjectToString, value, name, hint, mark);
@@ -5272,6 +5275,53 @@ private:
                 Fail(loc, "cannot make the text of " + Describe(value.type));
         }
         return Convert(op, value, Type::String, hint, mark);
+    }
+
+    // The tostring operator that the host bound for the class of the object (Registry::BindOperator with
+    // Operator::ToString), or null when it has none and the default text is used.
+    std::optional<uint32_t> FindToString(const Value& value)
+    {
+        const auto candidates = mRegistry->FindOperators(Operator::ToString);
+        if (candidates.empty())
+            return std::nullopt;
+        std::vector<Value> args {value};
+        uint32_t index = 0;
+        bool ambiguous = false;
+        const auto* picked = PickOverload(candidates, args, 0, &index, &ambiguous);
+        if (!picked)
+            return std::nullopt;
+        if (ambiguous)
+            Fail(mLoc, "tostring of " + Describe(value.type) + " is ambiguous, more than one text function fits");
+        return index;
+    }
+
+    // The text that the function of the host makes. A reference can be nil, which is the text 'nil' and the
+    // function is not called.
+    Value TextOfNative(Value& value, uint32_t index, int hint, uint16_t mark)
+    {
+        const bool can_be_nil = IsRefType(value.type) && !IsSelf(value.type);
+        const auto src = Reg(value);
+        const auto acc = Alloc();
+        auto end = mAsm.NewLabel();
+        if (can_be_nil)
+        {
+            LoadConst(acc, MakeConst(Type::String, MakeSlot(InternString("nil"))));
+            auto nil = MakeConst(Type::Object, MakeSlot(0));
+            const auto nil_reg = Reg(nil);
+            const auto is_nil  = Alloc();
+            mAsm.Emit(Op::EQ_P, is_nil, src, nil_reg);
+            mAsm.Branch(Op::JT, is_nil, end);
+            mNextReg = static_cast<uint16_t>(acc + 1);
+        }
+        const auto base = mNextReg;
+        MoveTo(value, base);
+        NoteReg(base + std::max<unsigned>(SlotCount(mRegistry->Get(index).params[0]), 1));
+        mAsm.Emit(Op::CALL_NATIVE, acc, index, base);
+        mAsm.Bind(end);
+        const auto dest = FinishDest(hint, mark);
+        if (dest != acc)
+            mAsm.Emit(Op::MOV, dest, acc);
+        return InReg(TypeRef{Type::String, nullptr}, dest);
     }
 
     // The text of a value that is a pointer: the intrinsic gets it and the text of the type.

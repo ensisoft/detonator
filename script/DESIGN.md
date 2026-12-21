@@ -300,6 +300,13 @@ which was a mistake of the first implementation, see "Value classes" below.)
   `VM::KeepGlobalReferences` at the end of every outermost call and released when the variable is overwritten or the VM goes.
 - **Fields and methods.** `BindField<&Getter, &Setter>("Foo.field")` are natives (`Foo.@get:field`), the compiler calls them, nothing is special in the
   VM. Methods work on the object itself (the variable's own object).
+- **Text of an object** (2026-12-21): `BindOperator<&fn>(Operator::ToString)` gives a class its own `tostring(obj)`. The function takes the
+  object (`const Foo&`, `Foo`, `const Foo*`; a class with `Usage::Value` or `Usage::Ref`) and returns a string (`std::string`, copied into the arena like any
+  native's string). The compiler's `TextOf` looks for the overload that the operand fits (so a function for a base class works for the derived
+  references) before it falls back to `Class 0xADDRESS`. For a reference the compiler emits a nil test, so the host function never gets nil and the text of nil
+  stays `nil`. It is a compile time choice like every operator, nothing in the VM changed (a `CALL_NATIVE`). The function is the host's code, so
+  a script error raised in it is reported as for any native. Not covered: the elements of a container print as the container does (type, address, count), and
+  the structs of the script cannot hold host objects, so there is no nesting to handle.
 - **Operators** (`BindOperator<&fn>(Operator::Add)`) are for the value classes: the binary `+ - * / %` and the unary minus, overloaded by the types of the
   operands (the first does not have to be the class: `float * Pt`). The comparisons are not bindable, the objects have no `==`.
 - **Several values.** A method can return a `std::tuple<...>` (the elements are values of the language, enums or classes

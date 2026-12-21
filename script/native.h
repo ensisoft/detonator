@@ -1003,7 +1003,11 @@ namespace script
         None,
         Add, Sub, Mul, Div, Mod,
         // the unary minus: -a
-        Negate
+        Negate,
+        // The text of an object, for tostring(a) (one parameter, the result is a string). Unlike the others this one
+        // is also for the classes that have only Usage::Ref, and the operand can be a reference of the class or of
+        // a class that derives from it.
+        ToString
     };
     const char* OperatorName(Operator op);
 
@@ -1159,6 +1163,13 @@ namespace script
         // in BindMethod. At least one parameter must be a class that has Usage::Value, the result can not be void.
         // An operator can have many overloads: the types of the operands select the one, like the overloads of a
         // method (a number that has no type yet takes the type that the overload wants).
+        //
+        // Operator::ToString makes the text that tostring(object) gives for the objects of a class of the host, instead
+        // of the default 'Class 0xADDRESS'. The function takes the object (a class with Usage::Value or Usage::Ref) and
+        // returns a string. A nil reference never gets to the function, the text of it is 'nil'.
+        //
+        // std::string FormatPoint(const FPoint& p);
+        // registry.BindOperator<&FormatPoint>(Operator::ToString);
         //
         // FSize operator*(const FSize& size, float scale);
         // registry.BindOperator<static_cast<FSize(*)(const FSize&, float)>(&operator*)>(Operator::Mul);

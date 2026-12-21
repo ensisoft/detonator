@@ -77,6 +77,7 @@ const char* OperatorName(Operator op)
         case Operator::Div:    return "/";
         case Operator::Mod:    return "%";
         case Operator::Negate: return "unary -";
+        case Operator::ToString: return "tostring";
     }
     return "?";
 }
@@ -102,12 +103,22 @@ uint32_t Registry::Add(NativeDesc desc)
         // an operator: one or two parameters, one of them is a value class, and it has a result
         if (!desc.results.empty())
             BUG("an operator gives one value, a tuple is for the methods");
-        const auto count = desc.op == Operator::Negate ? 1u : 2u;
+        const bool unary = desc.op == Operator::Negate || desc.op == Operator::ToString;
+        const auto count = unary ? 1u : 2u;
         if (desc.params.size() != count || desc.ret == Type::Void)
         {
             BUG("a bad operator: the unary takes one parameter, the others two, and it returns a value");
         }
-        bool has_class = false;
+        if (desc.op == Operator::ToString)
+        {
+            // the object can be a value or a reference of any class, the result is the text
+            const auto* cls = desc.params[0] == Type::Object ? GetClass(BaseClass(desc.param_classes[0])) : nullptr;
+            if (!cls || cls->kind != Kind::Class)
+                BUG("the tostring operator needs a class of the host as its parameter");
+            if (desc.ret != Type::String)
+                BUG("the tostring operator must return a string");
+        }
+        bool has_class = desc.op == Operator::ToString;
         for (size_t i=0; i<desc.params.size(); ++i)
         {
             const auto* cls = desc.params[i] == Type::Object ? GetClass(BaseClass(desc.param_classes[i])) : nullptr;

@@ -10133,6 +10133,117 @@ void unit_test_compile_casts()
     TEST_REQUIRE(CastError("function f(ButtonRef b) : int return b:GetId() end").empty());
 }
 
+namespace text_ops {
+// a value class that has its own text
+struct Money {
+    int cents = 0;
+    Money() = default;
+    explicit Money(int c) : cents(c) {}
+};
+// a class that is only a reference and has its own text
+struct Account {
+    std::string owner;
+};
+// a class that has no text function
+struct Plain {
+    int n = 0;
+};
+Account g_account {"sam"};
+perma_ptr<Account> TheAccount(bool there)
+{ return there ? perma_ptr<Account>(&g_account) : perma_ptr<Account>(nullptr); }
+std::string MoneyText(const Money& m)
+{ return std::to_string(m.cents / 100) + "." + (m.cents % 100 < 10 ? "0" : "") + std::to_string(m.cents % 100) + " EUR"; }
+std::string AccountText(const Account& a)
+{ return "Account of " + a.owner; }
+
+void Bind(Registry& registry, bool with_text = true)
+{
+    registry.BindClass<Money>("Money", Usage::Value);
+    registry.BindConstructor<Money, int>();
+    registry.BindClass<Account>("Account", Usage::Ref);
+    registry.BindMethod<&TheAccount>("TheAccount");
+    registry.BindClass<Plain>("Plain", Usage::Value);
+    registry.BindConstructor<Plain>();
+    if (with_text)
+    {
+        registry.BindOperator<&MoneyText>(Operator::ToString);
+        registry.BindOperator<&AccountText>(Operator::ToString);
+    }
+}
+} // namespace text_ops
+
+void unit_test_compile_host_tostring()
+{
+    TEST_CASE(test::Type::Feature)
+
+    using namespace text_ops;
+    Registry registry;
+    Bind(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (!Compile(R"(
+        function value() : string return tostring(Money(1250)) end
+        function variable(int c) : string
+            Money m = Money(c)
+            return 'cost ' .. tostring(m) .. '!'
+        end
+        function ref() : string return tostring(TheAccount(true)) end
+        function ref_nil() : string return tostring(TheAccount(false)) end
+        function ref_variable(bool there) : string
+            AccountRef a = TheAccount(there)
+            string t = tostring(a)
+            return t .. '|' .. tostring(a)
+        end
+        function literal_nil() : string return tostring(nil) end
+        function default_text() : string return tostring(Plain())
+        end
+        function in_a_param(Money m) : string return tostring(m) end
+        function concatenated() : string
+            return tostring(5) .. tostring(Money(5))
+        end
+    )", options, &program, &error))
+    {
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+        TEST_REQUIRE(!"compile failed");
+    }
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return Text(CallOrFail(vm, index, args));
+    };
+    TEST_REQUIRE(call("value") == "12.50 EUR");
+    TEST_REQUIRE(call("variable", {MakeSlot(305)}) == "cost 3.05 EUR!");
+    TEST_REQUIRE(call("ref") == "Account of sam");
+    TEST_REQUIRE(call("ref_nil") == "nil");
+    TEST_REQUIRE(call("ref_variable", {MakeSlot(true)}) == "Account of sam|Account of sam");
+    TEST_REQUIRE(call("ref_variable", {MakeSlot(false)}) == "nil|nil");
+    TEST_REQUIRE(call("literal_nil") == "nil");
+    // a class with no text function keeps the default text: the class and the address
+    TEST_REQUIRE(call("default_text").rfind("Plain 0x", 0) == 0);
+    TEST_REQUIRE(call("concatenated") == "50.05 EUR");
+
+    // without the text function the default is used
+    {
+        Registry plain;
+        Bind(plain, false);
+        options.registry = &plain;
+        Program other;
+        TEST_REQUIRE(Compile("function f() : string return tostring(Money(5)) end", options, &other, &error));
+        VM vm2(64 * 1024, 256);
+        TEST_REQUIRE(vm2.Load(&other, &verify_error));
+        vm2.Initialize();
+        uint32_t index = 0;
+        TEST_REQUIRE(other.FindFunction("f", &index));
+        TEST_REQUIRE(Text(CallOrFail(vm2, index, {})).rfind("Money 0x", 0) == 0);
+    }
+}
+
 void unit_test_compile_tuples()
 {
     TEST_CASE(test::Type::Feature)
@@ -10280,6 +10391,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_method_overloads();
     unit_test_compile_reference_kinds();
     unit_test_compile_operators();
+    unit_test_compile_host_tostring();
     unit_test_compile_tuples();
     unit_test_compile_casts();
     unit_test_compile_constructors();
