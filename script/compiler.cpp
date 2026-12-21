@@ -1713,6 +1713,8 @@ private:
 
     void CheckNewName(SourceLoc loc, const std::string& name)
     {
+        if (name == "format")
+            Fail(loc, "'format' is a built-in function and cannot be used as a name");
         if (mRegistry->IsLibrary(name))
             Fail(loc, "'" + name + "' is the name of a library and cannot be used as a name");
         if (mRegistry->FindClass(name))
@@ -4444,6 +4446,8 @@ private:
                 Fail(callee.loc, "'" + name + "(...)' is not supported yet");
             if (name == "tostring")
                 return EvalToString(expr, hint);
+            if (name == "format")
+                return EvalFormat(expr, hint);
 
             if (const auto* cls = mRegistry->GetClass(mRegistry->FindClass(name)))
                 return EvalClassCall(expr, *cls, hint);
@@ -5211,6 +5215,146 @@ private:
         const auto mark = mNextReg;
         auto value = Eval(*call.operands[1]);
         return TextOf(value, call.operands[1]->loc, hint, mark);
+    }
+
+    // format(text, values...): the text with the placeholders %1, %2 ... replaced by the text of the values (what
+    // tostring makes of them, so the types and the tostring of the host are the same). %% is a %, and a % that is not
+    // followed by a digit is a % (50%). The compiler does the work: the text must be a constant, the placeholders are
+    // checked against the number of the values and the text is cut to pieces when the script is compiled, so the result
+    // is made by joining the pieces and the texts of the values. When every value that is used is a constant the result is
+    // a constant too. The values are all evaluated once, in the order that they are written, also the ones that the text
+    // doesn't use or uses twice.
+    //   format("hello %1, it's %2pm", "world", 2)  is  "hello world, it's 2pm"
+    Value EvalFormat(const ast::Expr& call, int hint)
+    {
+        if (call.operands.size() < 2)
+            Fail(CallLoc(call), "'format' needs the text and the values, format(text, value, ...)");
+        const auto mark = mNextReg;
+        auto text = Eval(*call.operands[1]);
+        if (text.type.type != Type::String)
+            Fail(call.operands[1]->loc, "the first argument of 'format' must be the text, a string, but it is " + Describe(text.type));
+        if (!text.is_const)
+            Fail(call.operands[1]->loc, "the text of 'format' must be a constant (a string in quotes), so that the compiler can check "
+                 "the placeholders against the values");
+        const std::string format_text(text.constant.s.data, text.constant.s.size);
+        const size_t count = call.operands.size() - 2;
+
+        // the pieces: some text, or the number of a value
+        struct Piece {
+            bool value = false;
+            std::string text;
+            size_t index = 0;
+        };
+        std::vector<Piece> pieces;
+        std::vector<bool> used(count, false);
+        const auto add_text = [&](char c) {
+            if (pieces.empty() || pieces.back().value)
+                pieces.push_back(Piece {});
+            pieces.back().text.push_back(c);
+        };
+        for (size_t i=0; i<format_text.size(); ++i)
+        {
+            const char c = format_text[i];
+            if (c != '%')
+            {
+                add_text(c);
+                continue;
+            }
+            if (i + 1 < format_text.size() && format_text[i + 1] == '%')
+            {
+                add_text('%');
+                ++i;
+                continue;
+            }
+            if (i + 1 >= format_text.size() || !std::isdigit(static_cast<unsigned char>(format_text[i + 1])))
+            {
+                add_text('%');
+                continue;
+            }
+            // %12 is the twelfth value: all the digits are the number
+            size_t index = 0;
+            size_t end = i + 1;
+            while (end < format_text.size() && std::isdigit(static_cast<unsigned char>(format_text[end])))
+            {
+                index = index * 10 + static_cast<size_t>(format_text[end] - '0');
+                if (index > 100000)
+                    Fail(call.operands[1]->loc, "the number of the placeholder in the text of 'format' is too large");
+                ++end;
+            }
+            if (index == 0)
+                Fail(call.operands[1]->loc, "the placeholders of 'format' start from %1");
+            if (index > count)
+                Fail(call.operands[1]->loc, "the text of 'format' has the placeholder %" + std::to_string(index) + " but " +
+                     (count == 0 ? std::string("no values are") : count == 1 ? std::string("only 1 value is") :
+                                   "only " + std::to_string(count) + " values are") + " given");
+            used[index - 1] = true;
+            Piece piece;
+            piece.value = true;
+            piece.index = index - 1;
+            pieces.push_back(piece);
+            i = end - 1;
+        }
+
+        // the values, evaluated in the order that they are written and made to text
+        std::vector<Value> texts;
+        for (size_t i=0; i<count; ++i)
+        {
+            const auto value_mark = mNextReg;
+            auto value = Eval(*call.operands[i + 2]);
+            auto value_text = TextOf(value, call.operands[i + 2]->loc, -1, value_mark);
+            if (!value_text.is_const)
+                mNextReg = std::max<uint16_t>(mNextReg, static_cast<uint16_t>(value_text.reg + 1));
+            texts.push_back(value_text);
+        }
+
+        // when every value that the text uses is a constant, so is the result
+        bool all_constant = true;
+        for (const auto& piece : pieces)
+            all_constant = all_constant && (!piece.value || texts[piece.index].is_const);
+        if (all_constant)
+        {
+            std::string result;
+            for (const auto& piece : pieces)
+            {
+                if (!piece.value)
+                    result += piece.text;
+                else
+                {
+                    const auto& constant = texts[piece.index].constant.s;
+                    result.append(constant.data, constant.size);
+                }
+            }
+            mNextReg = mark;
+            // (the values that were evaluated and that nothing used have made their code, it is run)
+            return MakeConst(Type::String, MakeSlot(InternString(result)));
+        }
+
+        // the joining: the first piece is the start, the others are added to it
+        const TypeRef text_type {Type::String, nullptr};
+        const auto acc = Alloc();
+        bool first = true;
+        for (const auto& piece : pieces)
+        {
+            Value part = piece.value ? texts[piece.index] : MakeConst(Type::String, MakeSlot(InternString(piece.text)));
+            if (first)
+            {
+                if (part.is_const)
+                    LoadConst(acc, part);
+                else
+                    mAsm.Emit(Op::MOV, acc, Reg(part));
+                first = false;
+                continue;
+            }
+            const auto reg = Reg(part);
+            mAsm.Emit(Op::CONCAT, acc, acc, reg);
+            mNextReg = static_cast<uint16_t>(acc + 1);
+        }
+        if (first)
+            LoadConst(acc, MakeConst(Type::String, MakeSlot(InternString(""))));
+        const auto dest = FinishDest(hint, mark);
+        if (dest != acc)
+            mAsm.Emit(Op::MOV, dest, acc);
+        return InReg(text_type, dest);
     }
 
     Value TextOf(Value& value, SourceLoc loc, int hint, uint16_t mark)

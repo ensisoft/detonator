@@ -10280,6 +10280,122 @@ void unit_test_compile_library_tuple()
     TEST_REQUIRE(Contains(error.Format(), "gives several values"));
 }
 
+// format(text, values...)
+std::string FormatError(const std::string& source)
+{
+    Registry registry;
+    text_ops::Bind(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    if (Compile(source, options, &program, &error))
+        return "";
+    return error.Format();
+}
+
+void unit_test_compile_format()
+{
+    TEST_CASE(test::Type::Feature)
+
+    Registry registry;
+    text_ops::Bind(registry);
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    const bool compiled = Compile(R"(
+        int counter = 0
+        struct Pair
+            int a
+            string b
+        end
+        function Next() : int
+            counter = counter + 1
+            return counter
+        end
+        function example() : string
+            return format("hello %1, it's %2pm", "world", 2)
+        end
+        function variables(string who, int hour) : string
+            return format("hello %1, it's %2pm", who, hour)
+        end
+        function reordered(string a, string b) : string return format('%2 %1 %2', a, b) end
+        function percent(int n) : string return format('%1% of 100%%, 50% and %x and %', n) end
+        function nothing() : string return format('plain text') end
+        function empty() : string return format('') end
+        function only(int n) : string return format('%1', n) end
+        function adjacent(int a, int b) : string return format('%1%2', a, b) end
+        function many(int a) : string
+            return format('%1 %2 %3 %4 %5 %6 %7 %8 %9 %10 %11', a, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)
+        end
+        function types(int i, unsigned u, float f, double d, bool b, vec3 v) : string
+            return format('%1|%2|%3|%4|%5|%6', i, u, f, d, b, v)
+        end
+        function structs() : string
+            Pair p = Pair{ a = 3, b = 'x' }
+            return format('pair: %1', p)
+        end
+        function host(int cents) : string
+            Money m = Money(cents)
+            return format('%1 and %2', m, 'nobody')
+        end
+        function constants() : string return format('%1 %2 %3', 5, 'five', 2.5) end
+        function no_rescan(string s) : string return format('%1 %2', s, 7) end
+        -- each value is evaluated once, in the order that it is written: the first is 1, the second 2 ...
+        function once() : string return format('%2 %2 %1', Next(), Next()) end
+        function unused() : string
+            string text = format('%1', 'used', Next(), Next())
+            return text .. tostring(counter)
+        end
+    )", options, &program, &error);
+    if (!compiled)
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+    TEST_REQUIRE(compiled);
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    const auto call = [&](const char* name, std::initializer_list<Slot> args = {}) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        return Text(CallOrFail(vm, index, args));
+    };
+    TEST_REQUIRE(call("example") == "hello world, it's 2pm");
+    TEST_REQUIRE(call("variables", {Str("sam"), MakeSlot(11)}) == "hello sam, it's 11pm");
+    TEST_REQUIRE(call("reordered", {Str("a"), Str("b")}) == "b a b");
+    // %% is a %, and a % that is not followed by a digit stays a %
+    TEST_REQUIRE(call("percent", {MakeSlot(5)}) == "5% of 100%, 50% and %x and %");
+    TEST_REQUIRE(call("nothing") == "plain text");
+    TEST_REQUIRE(call("empty") == "");
+    TEST_REQUIRE(call("only", {MakeSlot(-4)}) == "-4");
+    TEST_REQUIRE(call("adjacent", {MakeSlot(1), MakeSlot(2)}) == "12");
+    // %10 is the tenth value, not the first followed by a 0
+    TEST_REQUIRE(call("many", {MakeSlot(1)}) == "1 2 3 4 5 6 7 8 9 10 11");
+    TEST_REQUIRE(call("types", {MakeSlot(-1), MakeSlot(2u), MakeSlot(0.5f), MakeSlot(2.25), MakeSlot(true), MakeSlot(1.0f, 2.0f, 3.0f)}) ==
+                 "-1|2|0.5|2.25|true|vec3(1.0, 2.0, 3.0)");
+    TEST_REQUIRE(call("structs") == "pair: Pair{a=3, b='x'}");
+    // the tostring that the host gave to its class
+    TEST_REQUIRE(call("host", {MakeSlot(1250)}) == "12.50 EUR and nobody");
+    TEST_REQUIRE(call("constants") == "5 five 2.5");
+    // the text of a value is not read for placeholders again
+    TEST_REQUIRE(call("no_rescan", {Str("%2")}) == "%2 7");
+    TEST_REQUIRE(call("once") == "2 2 1");
+
+    // the mistakes
+    const auto Err = [](const std::string& body) { return FormatError("function f(string s, int i) : string " + body + " end"); };
+    TEST_REQUIRE(Contains(Err("return format()"), "needs the text and the values"));
+    TEST_REQUIRE(Contains(Err("return format(s, i)"), "must be a constant"));
+    TEST_REQUIRE(Contains(Err("return format(5, i)"), "must be the text, a string"));
+    TEST_REQUIRE(Contains(Err("return format('%3', i, i)"), "placeholder %3 but only 2 values are given"));
+    TEST_REQUIRE(Contains(Err("return format('%1')"), "placeholder %1 but no values are given"));
+    TEST_REQUIRE(Contains(Err("return format('%2', i)"), "placeholder %2 but only 1 value is given"));
+    TEST_REQUIRE(Contains(Err("return format('%0', i)"), "start from %1"));
+    TEST_REQUIRE(Contains(FormatError("function format() end"), "'format' is a built-in function"));
+    TEST_REQUIRE(Contains(FormatError("int format = 1"), "'format' is a built-in function"));
+    TEST_REQUIRE(Err("return format('%1 %%', i)").empty());
+}
+
 void unit_test_compile_tuples()
 {
     TEST_CASE(test::Type::Feature)
@@ -10428,6 +10544,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_reference_kinds();
     unit_test_compile_operators();
     unit_test_compile_host_tostring();
+    unit_test_compile_format();
     unit_test_compile_tuples();
     unit_test_compile_library_tuple();
     unit_test_compile_casts();

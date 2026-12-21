@@ -1271,6 +1271,22 @@ count is the first member of the three headers), and a struct is made by the com
 written the same way), because a struct is a value in registers and has no address. The address changes from run to run, a script must not compare the text of an object or a container.
 `base/format` is not used: its `ToString` of a float goes through the streams (locale, longer text), and the VM already has the formatting without allocations.
 
+#### `format` (2026-12-21)
+
+`format(text, values...)` is the formatting of the language. A function that takes any number of arguments of any type cannot be bound (the binder has fixed
+parameters), but the compiler knows the type of every value, so it does the work and there is no runtime parsing. The placeholders are `%1`, `%2` ... (`%12` is the
+twelfth, all the digits are the number), `%%` is a `%`, and a `%` that is not followed by a digit stays a `%` (`50%`). Each placeholder is replaced by `TextOf` of the value, so it
+is what `tostring` gives for the type, including the `tostring` that the host bound to its classes. So `format("hello %1, it's %2pm", "world", 2)` is `hello world, it's 2pm`.
+
+- **The text is a constant.** It is cut to pieces when the script is compiled and checked against the values: a placeholder with no value (`%3` with two values, `%0`), a text that is not
+  a constant, a first argument that is not a string and a call with no arguments are compile errors. The result is made with `CONCAT` of the pieces and the texts of the values. When every
+  value that the text uses is a constant, the result is a constant (`format('%1', 5)` is `"5"`).
+- **The values** are evaluated once, in the order that they are written, also the ones that the text uses twice or not at all (an unused value is not an error). The text of a value is
+  not read for placeholders again (`format('%1 %2', '%2', 7)` is `%2 7`), which is the difference to Lua's `FormatString`, that replaced one index after the other.
+- `format` is a name of the language like `tostring`, a function or a script variable of that name is a compile error.
+- **Not done:** a text that is only known when the script runs (a text from the content, for translations). It would need an intrinsic that takes the text and the texts of the values
+  (the compiler makes the texts of the values, the parsing moves to the run time and the checks become script errors).
+
 #### Enums of the host (2026-12-19)
 
 - **Binding:** `registry.BindEnum<E>("Name")`. The names and the numbers of the values come from `magic_enum` (the vendored one, `third_party/neargye`: `enum_entries`; this version has no

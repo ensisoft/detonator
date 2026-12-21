@@ -100,6 +100,7 @@
   <a class="sub" href="#matrices">Matrices</a>
   <a class="sub" href="#transforms">Making transforms</a>
   <a href="#strings">Strings</a>
+  <a class="sub" href="#format">Formatting text</a>
   <a href="#arrays">Arrays</a>
   <a href="#vectors">Vectors</a>
   <a href="#dicts">Dicts</a>
@@ -625,6 +626,18 @@ end</code></pre>
   <tr><td><code>array</code> <code>vector</code> <code>dict</code></td><td>the type, the address and the number of the elements: <code>vector&lt;int&gt;: 0x55d0c0a0 (3 elements)</code></td></tr>
   <tr><td>a struct</td><td>its name and its fields, a string in quotes: <code>Particle{position=vec2(1.0, 2.0), name='p', count=-3}</code></td></tr>
 </table>
+
+<h3 id="format">Formatting text</h3>
+<p><code>format(text, values...)</code> puts the text of values into a text. The placeholders are <code>%1</code>, <code>%2</code> ... in the order
+of the values (<code>%12</code> is the twelfth value), and a value is made to text like <code>tostring</code> does it, so every type works, also the
+types of the application that have their own text. A placeholder can be used many times or not at all.</p>
+<pre class="c4"><code>string a = format('hello %1, it is %2pm', 'world', 2)         -- hello world, it is 2pm
+string b = format('%2 and %1 and %2', 'x', 'y')                  -- y and x and y
+string c = format('%1% of the %2 is %3', 50, 'health', vec2(1.0, 2.0))
+                                                                 -- 50% of the health is vec2(1.0, 2.0)</code></pre>
+<p><code>%%</code> is a <code>%</code>, and a <code>%</code> that is not followed by a digit is a <code>%</code> too. The text must be a constant,
+a string in quotes: the compiler checks the placeholders against the values, so a placeholder that has no value is an error when the script
+is compiled, not when it runs. A value that is made to text is not read for placeholders again.</p>
 
 <h2 id="arrays">Arrays</h2>
 <p>An <code>array&lt;Type, Count&gt;</code> is a fixed number of values of the same type, one after the other. The type of the
