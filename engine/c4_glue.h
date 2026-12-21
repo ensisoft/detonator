@@ -38,6 +38,9 @@ namespace engine
     // data. BindC4Game does this too.
     void BindC4Data(script::Registry& registry);
 
+    // The graphics types of the engine (engine/c4_gfx.cpp): MaterialClass and Material. BindC4Game does this too.
+    void BindC4Gfx(script::Registry& registry);
+
     // Make the game's API available for the scripts by binding it to the
     // registry. The classes are Entity, EntityNode, TextItem, Scene and Tilemap (the
     // scripts have them as references: EntityRef ...) and the data types that the scripts give to the game

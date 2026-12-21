@@ -235,6 +235,20 @@ Every Lua member has an equivalent, except <code>data.ReadFile</code> that is no
 </table>
 </div>
 
+<h2>3. The gfx library</h2>
+<p>What <code>engine/lua_gfx.cpp</code> binds, compared to <code>engine/c4_gfx.cpp</code> (tested in <code>unit_test_c4</code>, <code>unit_test_c4_gfx</code>).
+Lua binds two types and says that more are added when needed, so this is all of it. Both are reference types: a script holds a <code>MaterialClassRef</code> or a <code>MaterialRef</code>. Nothing gives a script one yet, the functions of the engine that return or take a material class are in the chapters of their own.</p>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>gfx.MaterialClass:GetName()</code></td><td><code>MaterialClass.GetName()</code></td><td><span class="chip done">Complete</span></td><td>The class is content, bound as <i>const</i>: a script can read it and never change it.</td></tr>
+    <tr><td><code>gfx.MaterialClass:GetId()</code></td><td><code>MaterialClass.GetId()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>gfx.Material</code></td><td><code>Material</code></td><td><span class="chip done">Complete</span></td><td>A type without members, in Lua too.</td></tr>
+  </tbody>
+</table>
+</div>
+
 </main>
 </body>
 </html>

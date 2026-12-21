@@ -390,6 +390,7 @@ add_library(EngineLib
     engine/c4_base.cpp
     engine/c4_data.cpp
     engine/c4_game_runtime.cpp
+    engine/c4_gfx.cpp
     engine/c4_glue.cpp
     engine/camera.cpp
     engine/context.cpp

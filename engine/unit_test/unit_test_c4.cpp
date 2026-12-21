@@ -42,6 +42,9 @@
 #include "game/entity_node_text_item.h"
 #include "game/scene.h"
 #include "game/scriptvar.h"
+#include "graphics/material_class.h"
+#include "script/compiler.h"
+#include "script/vm.h"
 
 // The tests of the C4 runtime and of the game's API for C4 scripts.
 // The scripts are written to files and loaded the way the engine loads them.
@@ -745,6 +748,52 @@ void unit_test_c4_data_library()
     std::remove(file.c_str());
     std::remove(file2.c_str());
     std::remove(bad.c_str());
+}
+
+// The graphics types: the material class is content that a script can read.
+void unit_test_c4_gfx()
+{
+    TEST_CASE(test::Type::Feature)
+
+    script::Registry registry;
+    engine::BindC4Gfx(registry);
+
+    script::CompileOptions options;
+    options.registry = &registry;
+    script::Program program;
+    script::Error error;
+    const std::string source = R"(
+        function Describe(MaterialClassRef klass) : string
+            return klass:GetName() .. ':' .. klass:GetId()
+        end
+        function Keep(MaterialClassRef klass) : bool
+            return klass ~= nil
+        end
+    )";
+    const bool compiled = script::Compile(source, options, &program, &error);
+    if (!compiled)
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+    TEST_REQUIRE(compiled);
+
+    script::VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+
+    gfx::MaterialClass klass(gfx::MaterialClass::Type::Color, "id123");
+    klass.SetName("red");
+    // (the script gets the class as a reference that the host owns, it is const for the script)
+    const auto arg = script::MakeRefSlot(&klass, nullptr);
+    uint32_t index = 0;
+    TEST_REQUIRE(program.FindFunction("Describe", &index));
+    script::Slot result {};
+    std::string call_error;
+    TEST_REQUIRE(vm.Call(index, &arg, 1, &result, &call_error));
+    TEST_REQUIRE(std::string(result.s.data, result.s.size) == "red:id123");
+
+    // nothing in the class can be changed and the scripts have no SetName
+    script::Program other;
+    TEST_REQUIRE(!script::Compile("function f(MaterialClassRef k) k:SetName('x') end", options, &other, &error));
 }
 
 void unit_test_c4_nodes()
@@ -1687,6 +1736,7 @@ int test_main(int argc, char* argv[])
     unit_test_c4_nodes();
     unit_test_c4_base_library();
     unit_test_c4_data_library();
+    unit_test_c4_gfx();
     unit_test_c4_text_item();
     unit_test_c4_structs();
     unit_test_c4_vehicle_example();
