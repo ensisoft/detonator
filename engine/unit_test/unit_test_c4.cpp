@@ -601,6 +601,152 @@ void unit_test_c4_base_library()
     TEST_REQUIRE(real::equals(tint.w, 0.5f));
 }
 
+// The data library: JsonObject, and the Reader and the Writer that it is converted to.
+void unit_test_c4_data_library()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const std::string file = "unit_test_c4_data_library.json";
+    const std::string file2 = "unit_test_c4_data_library_2.json";
+    const std::string bad = "unit_test_c4_data_library_bad.txt";
+    std::remove(file.c_str());
+    std::remove(file2.c_str());
+    {
+        // a file that exists and is not JSON
+        std::ofstream stream(bad);
+        stream << "this is not json";
+    }
+
+    WriteScript("c4_data_library", R"(
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
+            JsonObjectRef json = data.NewJsonObject()
+            WriterRef w = json:AsWriter()
+            w:Write('count', 3)
+            w:Write('speed', 1.5)
+            w:Write('flag', true)
+            w:Write('name', 'sam')
+            w:Write('pos', vec2(1.0, 2.0))
+            w:Write('pos3', vec3(1.0, 2.0, 3.0))
+            w:Write('rect', FRect(1.0, 2.0, 3.0, 4.0))
+            w:Write('point', FPoint(5.0, 6.0))
+            w:Write('size', FSize(7.0, 8.0))
+            w:Write('color', Color4f(Color.Red))
+            if not w:HasValue('count') or w:HasValue('nope') then e.enabled = false end
+            JsonObjectRef chunk = w:NewWriteChunk()
+            chunk:AsWriter():Write('inner', 7)
+            w:AppendChunk('chunk', chunk:AsWriter())
+
+            -- the text of the object goes into another object, that is read
+            JsonObjectRef copy = data.NewJsonObject()
+            if not copy:ParseString(json:ToString()) then e.enabled = false end
+            ReaderRef r = copy:AsReader()
+            bool ok1, int count = r:ReadInt('count')
+            bool ok2, float speed = r:ReadFloat('speed')
+            bool ok3, bool flag = r:ReadBool('flag')
+            bool ok4, string name = r:ReadString('name')
+            bool ok5, vec2 pos = r:ReadVec2('pos')
+            bool ok6, vec3 pos3 = r:ReadVec3('pos3')
+            bool ok7, FRect rect = r:ReadFRect('rect')
+            bool ok8, FPoint point = r:ReadFPoint('point')
+            bool ok9, FSize size = r:ReadFSize('size')
+            bool ok10, Color4f color = r:ReadColor4f('color')
+            if not (ok1 and ok2 and ok3 and ok4 and ok5 and ok6 and ok7 and ok8 and ok9 and ok10) then e.enabled = false end
+            if not flag or name ~= 'sam' or pos3.z ~= 3.0 then e.enabled = false end
+            if rect:GetHeight() ~= 4.0 or point:GetY() ~= 6.0 or size:GetWidth() ~= 7.0 or color:GetRed() ~= 1.0 then e.enabled = false end
+
+            -- a value that is not there: the first value is false, and Read gives the default
+            bool miss, int none = r:ReadInt('missing')
+            bool dmiss, int dflt = r:Read('missing', 42)
+            bool dhit, int present = r:Read('count', 42)
+            bool smiss, string sdflt = r:Read('missing', 'nobody')
+            if miss or dmiss or not dhit or dflt ~= 42 or present ~= 3 or sdflt ~= 'nobody' then e.enabled = false end
+            if not r:HasValue('count') or r:HasValue('missing') or r:HasChunk('missing') or r:IsEmpty() then e.enabled = false end
+
+            -- the chunk is a JsonObject that is converted to read it
+            -- (AppendChunk makes an array of chunks, HasChunk is for a chunk that is one object)
+            if r:GetNumChunks('chunk') ~= 1u or r:HasChunk('chunk') then e.enabled = false end
+            JsonObjectRef inner = r:GetReadChunk('chunk', 0u)
+            bool iok, int inside = inner:AsReader():ReadInt('inner')
+            if not iok then e.enabled = false end
+            if not data.NewJsonObject():AsReader():IsEmpty() then e.enabled = false end
+
+            -- the file
+            bool wrote, string werror = data.WriteFile(json:AsWriter(), 'unit_test_c4_data_library.json')
+            if not wrote then e.enabled = false end
+            JsonObjectRef from_file = data.NewJsonObject()
+            if not from_file:ReadFile('unit_test_c4_data_library.json') then e.enabled = false end
+            bool fok, int fcount = from_file:AsReader():ReadInt('count')
+            if not fok or fcount ~= 3 then e.enabled = false end
+            -- a new object from the text, nil when it is not JSON
+            JsonObjectRef parsed = data.ParseJsonString(json:ToString())
+            if parsed == nil then
+                e.enabled = false
+            else
+                bool pk, int pc = parsed:ReadInt('count')
+                if not pk or pc ~= 3 then e.enabled = false end
+            end
+            if data.ParseJsonString('{ not json') ~= nil then e.enabled = false end
+            -- a new object from a file, nil when it cannot be read
+            JsonObjectRef read_back = data.ReadJsonFile('unit_test_c4_data_library.json')
+            if read_back == nil then
+                e.enabled = false
+            else
+                bool rk, int rc = read_back:ReadInt('count')
+                if not rk or rc ~= 3 then e.enabled = false end
+            end
+            if data.ReadJsonFile('no_such_file.json') ~= nil or data.ReadJsonFile('unit_test_c4_data_library_bad.txt') ~= nil then e.enabled = false end
+            -- the object writes itself to a file too
+            if not json:WriteFile('unit_test_c4_data_library_2.json') then e.enabled = false end
+            JsonObjectRef second = data.NewJsonObject()
+            if not second:ReadFile('unit_test_c4_data_library_2.json') then e.enabled = false end
+            bool sok, int scount = second:ReadInt('count')
+            if not sok or scount ~= 3 then e.enabled = false end
+            if json:WriteFile('no_such_directory/a.json') then e.enabled = false end
+            -- the mistakes of the content are not errors of the script
+            if from_file:ReadFile('no_such_file.json') or from_file:ParseString('{ not json') then e.enabled = false end
+
+            -- the whole API of the reader and of the writer is on the JsonObject too
+            json:Write('direct', 5)
+            JsonObjectRef part = json:NewWriteChunk()
+            part:Write('x', 1.5)
+            part:Write('name', 'part')
+            json:AppendChunk('parts', part)
+            bool dok, int direct = json:ReadInt('direct')
+            bool pok, float px = json:GetReadChunk('parts', 0u):ReadFloat('x')
+            bool dmiss2, int dv = json:Read('missing', 9)
+            bool dhit2, string pname = part:ReadString('name')
+            if not json:HasValue('direct') or json:HasValue('missing') or not dok or direct ~= 5 then e.enabled = false end
+            if not pok or px ~= 1.5 or dmiss2 or dv ~= 9 or not dhit2 or pname ~= 'part' or json:GetNumChunks('parts') ~= 1u then e.enabled = false end
+            if json:HasChunk('parts') or json:IsEmpty() then e.enabled = false end
+            bool wrote2, string werror2 = data.WriteFile(json, 'unit_test_c4_data_library.json')
+            if not wrote2 then e.enabled = false end
+            -- a JsonObject is the chunk that is appended as it is, a writer works too
+            json:AppendChunk('parts', part:AsWriter())
+            if json:GetNumChunks('parts') ~= 2u then e.enabled = false end
+
+            e.count = count * 100 + inside
+            e.label = name
+            e.speed = speed
+            e.velocity = pos
+        end
+    )");
+    World world({MakeClass("data_library", "c4_data_library")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    TEST_REQUIRE(entity->GetVar<bool>("enabled"));
+    TEST_REQUIRE(entity->GetVar<int>("count") == 307);
+    TEST_REQUIRE(entity->GetVar<std::string>("label") == "sam");
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 1.5f));
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(1.0f, 2.0f));
+    std::remove(file.c_str());
+    std::remove(file2.c_str());
+    std::remove(bad.c_str());
+}
+
 void unit_test_c4_nodes()
 {
     TEST_CASE(test::Type::Feature)
@@ -1540,6 +1686,7 @@ int test_main(int argc, char* argv[])
     unit_test_c4_include();
     unit_test_c4_nodes();
     unit_test_c4_base_library();
+    unit_test_c4_data_library();
     unit_test_c4_text_item();
     unit_test_c4_structs();
     unit_test_c4_vehicle_example();

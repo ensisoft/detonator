@@ -44,6 +44,7 @@
   .info { color: var(--info); background: var(--info-bg); }
   .tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; background: var(--code-bg);
          color: var(--muted); border: 1px solid var(--line); margin-right: 2px; }
+  .tag.bug { color: var(--none); background: var(--none-bg); border-color: var(--none); }
   .codes code { display: inline-block; margin: 2px 2px 2px 0; white-space: normal; }
   .wrap { overflow-x: auto; }
   ol li { margin-bottom: 6px; }
@@ -58,7 +59,7 @@
 <p>The comparison is by meaning: a C4 member that does the same job counts as the same member, even when the form is better typed or shaped for the language.</p>
 <ul>
   <li><b>Status</b> is only about coverage. <span class="chip done">Complete</span> C4 has the member. <span class="chip none">Incomplete</span> it is missing or only partly there. <span class="chip info">Extra</span> C4 has it and Lua does not.</li>
-  <li><b>Notes</b> say how C4 differs, with a tag: <span class="tag">type safe enum</span>, <span class="tag">tuple result</span>, <span class="tag">value semantics</span>, <span class="tag">more overloads</span>, <span class="tag">function form</span>, <span class="tag">constructor</span>, <span class="tag">Lua bug</span>, <span class="tag">C4 extra</span>.</li>
+  <li><b>Notes</b> say how C4 differs, with a tag: <span class="tag">type safe enum</span>, <span class="tag">tuple result</span>, <span class="tag">value semantics</span>, <span class="tag">more overloads</span>, <span class="tag">function form</span>, <span class="tag">constructor</span>, <span class="tag bug">Lua bug</span>, <span class="tag">C4 extra</span>, <span class="tag">explicit conversion</span>, <span class="tag">bool result</span>, <span class="tag">nil result</span>.</li>
 </ul>
 
 <h2>1. The base library, member by member</h2>
@@ -160,12 +161,76 @@ Every Lua member of the base library is Complete in C4. The value types are test
     <tr><td><code>GetRed GetGreen GetBlue GetAlpha</code></td><td><code>GetRed GetGreen GetBlue GetAlpha</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
     <tr><td><code>SetRed SetGreen SetBlue SetAlpha</code></td><td><code>SetRed SetGreen SetBlue SetAlpha</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
     <tr><td><code>SetColor(int or name)</code></td><td><code>SetColor(Color)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
-    <tr><td><code>SetFromHex(text)</code></td><td><code>SetFromHex(text)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">Lua bug</span> C4 assigns the color and returns true when the text is a color. Lua has the test the wrong way round (<code>if (FromHex(...)) return false;</code>) and does not assign a valid color.</td></tr>
+    <tr><td><code>SetFromHex(text)</code></td><td><code>SetFromHex(text)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag bug">Lua bug</span> C4 assigns the color and returns true when the text is a color. Lua has the test the wrong way round (<code>if (FromHex(...)) return false;</code>) and does not assign a valid color.</td></tr>
     <tr><td><code>ToHexStr</code></td><td><code>ToHexStr</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
     <tr><td><code>Copy</code></td><td><code>(assignment)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">value semantics</span></td></tr>
     <tr><td><code>color * float, color / float</code></td><td><code>color * float, color / float</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
     <tr><td><code>tostring(color)</code></td><td><code>tostring(color)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
     <tr><td>&mdash;</td><td><code>ToString</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>2. The data library</h2>
+<p>What <code>engine/lua_data.cpp</code> binds, compared to <code>engine/c4_data.cpp</code> (tested in <code>unit_test_c4</code>, <code>unit_test_c4_data_library</code>).
+Every Lua member has an equivalent, except <code>data.ReadFile</code> that is not bound on purpose. The shape is different, because the C4 class model has one parent per class (see <code>script/DESIGN.md</code>, "Class hierarchies"):</p>
+<ul>
+  <li><b>Three unrelated classes:</b> <code>JsonObject</code>, <code>Reader</code> and <code>Writer</code>. In C++ a <code>JsonObject</code> is both of the others, in C4 the script converts it: <code>json:AsReader()</code> and <code>json:AsWriter()</code>.</li>
+  <li><b>The whole API of the reader and of the writer is on the <code>JsonObject</code> too</b> (every method of the tables below), for convenience: <code>json:Write('x', 1)</code> and <code>json:ReadInt('x')</code> need no conversion. The conversion is for what takes a <code>Reader</code> or a <code>Writer</code>.</li>
+  <li><code>Reader</code> and <code>Writer</code> are <b>scoped</b>: valid in the function that got them, a script cannot keep one in a variable. The <code>JsonObject</code> is the object that the script owns and keeps.</li>
+  <li>The chunks (<code>GetReadChunk</code>, <code>NewWriteChunk</code>) are <code>JsonObject</code>s, for the same reason: an owned object cannot be a scoped class.</li>
+  <li>There is one kind of data object (JSON), so <code>data.ReadFile</code> and <code>data.CreateWriter</code> are not needed. A script makes a <code>JsonObject</code> and parses into it or writes to it.</li>
+</ul>
+<p>Not bound in either: <code>Read(name)</code> of an object chunk (<code>GetReadChunk(name)</code> without an index) and writing an object chunk (<code>Write(name, chunk)</code>), the double and unsigned values.</p>
+<h3>JsonObject</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>json:ParseString(text)</code></td><td><code>json:ParseString(text)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">bool result</span> Gives true when the text is JSON. The text of the error is logged (<code>ERROR</code>), Lua gives it as the second value. The <code>(text, length)</code> overload is not needed.</td></tr>
+    <tr><td><code>json:ToString()</code></td><td><code>json:ToString()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>(the object is a reader and a writer)</code></td><td><code>json:AsReader()  json:AsWriter()</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">explicit conversion</span> <span class="tag">C4 extra</span> The three classes are not related in C4. The object is converted to the interface that is wanted (a parameter of the type <code>Reader</code> or <code>Writer</code>). The methods of both are also on the <code>JsonObject</code> itself.</td></tr>
+    <tr><td>&mdash;</td><td><code>json:ReadFile(path)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">bool result</span> <span class="tag">C4 extra</span> Reads a JSON file into the object, true when it worked (the error is logged).</td></tr>
+    <tr><td>&mdash;</td><td><code>json:WriteFile(path)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">bool result</span> <span class="tag">C4 extra</span> Writes the object to a file, true when it worked (the error is logged).</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>The functions of the data table</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>data.JsonObject()</code></td><td><code>data.NewJsonObject()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">function form</span> A <code>JsonObject</code> is a reference type that the script owns (a <code>std::unique_ptr</code> that the VM keeps), so it is made by a function.</td></tr>
+    <tr><td><code>data.ParseJsonString(text)</code></td><td><code>data.ParseJsonString(text)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">nil result</span> Gives a new <code>JsonObject</code>, or <code>nil</code> when the text is not JSON. The text of the error is logged, Lua gives it as the second value (a tuple cannot hold an owned object yet): <code>JsonObjectRef j = data.ParseJsonString(text)</code>.</td></tr>
+    <tr><td><code>data.ReadJsonFile(file)</code></td><td><code>data.ReadJsonFile(file)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">nil result</span> Gives a new <code>JsonObject</code>, or <code>nil</code> when the file cannot be read or is not JSON. The text of the error is logged, Lua gives it as the second value (a tuple cannot hold an owned object yet): <code>JsonObjectRef j = data.ReadJsonFile(path)</code>.</td></tr>
+    <tr><td><code>data.ReadFile(file)</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound on purpose. Lua picks the reader from the extension, and in general there is no such mapping in C4: <code>JsonObject</code> is the only kind of data object and only JSON is supported, so the script says what it reads: <code>data.ReadJsonFile</code>, or <code>json:ReadFile(path)</code> into an existing object.</td></tr>
+    <tr><td><code>data.WriteJsonFile(json, file)</code></td><td><code>data.WriteFile(json, file)  json:WriteFile(file)</code></td><td><span class="chip done">Complete</span></td><td><code>bool ok, string error = data.WriteFile(json, 'a.json')</code>, or <code>json:WriteFile('a.json')</code> that gives a <code>bool</code> and logs the error.</td></tr>
+    <tr><td><code>data.WriteFile(writer, file)</code></td><td><code>data.WriteFile(writer, file)</code></td><td><span class="chip done">Complete</span></td><td>The writer is a <code>Writer</code> or a <code>JsonObject</code>. Gives <code>bool ok, string error</code> like Lua.</td></tr>
+    <tr><td><code>data.CreateWriter(format)</code></td><td><code>data.NewJsonObject()</code></td><td><span class="chip done">Complete</span></td><td><code>JsonObjectRef j = data.NewJsonObject()</code>, and <code>j</code> has the writer methods (or <code>j:AsWriter()</code>). JSON is the only format.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Reader</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>ReadFloat</code><br><code>ReadInt</code><br><code>ReadBool</code><br><code>ReadString</code><br><code>ReadVec2</code><br><code>ReadVec3</code><br><code>ReadVec4</code><br><code>ReadFRect</code><br><code>ReadFPoint</code><br><code>ReadFSize</code><br><code>ReadColor4f</code></td><td><code>ReadFloat</code><br><code>ReadInt</code><br><code>ReadBool</code><br><code>ReadString</code><br><code>ReadVec2</code><br><code>ReadVec3</code><br><code>ReadVec4</code><br><code>ReadFRect</code><br><code>ReadFPoint</code><br><code>ReadFSize</code><br><code>ReadColor4f</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> <code>bool ok, float v = r:ReadFloat('speed')</code>. The value is the default of its type when <code>ok</code> is false.</td></tr>
+    <tr><td><code>Read(name, default)</code></td><td><code>Read(name, default)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> <span class="tag bug">Lua bug</span> The type of the default selects the type (float, int, bool, string, vec2/3/4, FRect, FPoint, FSize, Color4f). Gives the default when the value is not there. Lua binds the <code>FPoint</code> overload twice and has no <code>FSize</code> one, C4 has both.</td></tr>
+    <tr><td><code>HasValue HasChunk IsEmpty GetNumChunks</code></td><td><code>HasValue HasChunk IsEmpty GetNumChunks</code></td><td><span class="chip done">Complete</span></td><td><code>HasChunk</code> is true for a chunk that is one object, <code>GetNumChunks</code> counts the chunks of an array (what <code>AppendChunk</code> makes).</td></tr>
+    <tr><td><code>GetReadChunk(name, index)</code></td><td><code>GetReadChunk(name, index)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">explicit conversion</span> Gives a <code>JsonObject</code> that the script owns, it has the reader methods itself (<code>chunk:ReadInt('x')</code>). A bad index is a script error, as in Lua.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Writer</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>Write(name, value)</code></td><td><code>Write(name, value)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> int, float, bool, string, vec2, vec3, vec4, FRect, FPoint, FSize, Color4f.</td></tr>
+    <tr><td><code>HasValue</code></td><td><code>HasValue</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>NewWriteChunk</code></td><td><code>NewWriteChunk</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">explicit conversion</span> Gives a <code>JsonObject</code> that the script owns, it has the writer methods itself (<code>chunk:Write('x', 1)</code>).</td></tr>
+    <tr><td><code>AppendChunk(name, writer)</code></td><td><code>AppendChunk(name, writer)</code></td><td><span class="chip done">Complete</span></td><td>The chunk is a writer, <code>w:AppendChunk('items', chunk:AsWriter())</code>. On a <code>JsonObject</code> the chunk can also be a <code>JsonObject</code>: <code>json:AppendChunk('items', chunk)</code>.</td></tr>
   </tbody>
 </table>
 </div>

@@ -233,6 +233,7 @@ void BindC4Game(script::Registry& registry, const ClassLibrary* classlib)
     // The libraries that the scripts of the engine have. (The host decides.)
     script::BindMathLibrary(registry);
     BindC4Base(registry);
+    BindC4Data(registry);
 
     // The objects of the engine: the scripts get references to them (EntityRef, EntityNodeRef ...). The ones
     // that are killed with the entity have the predicate. The text item is only valid in the function that gets it.
