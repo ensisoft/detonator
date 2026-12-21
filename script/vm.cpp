@@ -30,6 +30,7 @@
 #include "base/assert.h"
 #include "base/logging.h"
 #include "script/native.h"
+#include "script/property.h"
 #include "script/text.h"
 #include "script/dict.h"
 #include "script/intrinsic.h"
@@ -506,6 +507,24 @@ void VM::CallNative(uint32_t index, Slot* args, Slot* ret, const Function* fn, c
     catch (const RuntimeError& error)
     {
         const auto message = mProgram->registry->Get(index).name + ": " + error.what();
+        Fail(message.c_str(), fn, pc, top);
+    }
+}
+
+// Read or write a property of the object that the script runs for. The host's code reports the
+// mistakes like the natives do.
+void VM::CallProperty(uint32_t operand, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top)
+{
+    auto& property = *mProgram->properties[operand >> 1];
+    try
+    {
+        if (operand & 1u)
+            property.CallWrite(args, ret, &mArena);
+        else property.CallRead(args, ret, &mArena);
+    }
+    catch (const RuntimeError& error)
+    {
+        const auto message = "property '" + property.GetName() + "': " + error.what();
         Fail(message.c_str(), fn, pc, top);
     }
 }
@@ -1267,6 +1286,10 @@ Slot VM::Run(const Function* fn)
     }
     CASE(CALL_NATIVE) {
         CallNative(pc->b, &base[pc->c], &RA, fn, pc, frame);
+        NEXT();
+    }
+    CASE(CALL_PROP) {
+        CallProperty(pc->b, &base[pc->c], &RA, fn, pc, frame);
         NEXT();
     }
     CASE(CALL_EXT) {

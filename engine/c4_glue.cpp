@@ -35,6 +35,7 @@
 #include "game/scriptvar.h"
 #include "game/tilemap.h"
 #include "script/builtin/math.h"
+#include "script/property.h"
 
 namespace engine {
 namespace {
@@ -78,31 +79,84 @@ script::scoped_ptr<game::TextItem> EntityNodeGetTextItem(game::EntityNode* node)
 { return node->GetTextItem(); }
 
 // --- properties ---
-// A property is a script variable of the entity's class. The script refers to
-// it by the index that it has in the class. The class has the name of the
-// variable, the entity has its own copy of the value unless the variable is
-// read-only in which case the class's variable is the value.
+// A property is a script variable of the entity's class. The entity has its own copy of the
+// value unless the variable is read-only in which case the class's variable is the value. The
+// compiler knows the type, whether the variable is read-only and the size of an array from
+// the description (see DescribeC4Entity) and these are baked into the script. The access checks
+// that the variable is still what the property was made for. It is not when the class has been
+// changed after the script was compiled (the editor can do that while a game is previewed, for
+// example by removing or retyping the variable). That is a mistake of the script's content
+// and not of the engine: the script gets an error and is stopped.
 //
 // todo: this finds the variable by its name on every access, which is as slow
-// as it is in the Lua. An indexed accessor in the Entity would make it a
-// plain array access.
-const game::ScriptVar& GetVar(const game::Entity* entity, unsigned index)
+// as it is in the Lua. A packaged game never changes its classes so it could keep a direct
+// reference to the variable and skip these checks, the design mode needs them.
+template<typename T>
+const game::ScriptVar& FindVar(const game::Entity* entity, const std::string& name, bool array, uint32_t size, bool write)
 {
-    const auto& klass = entity->GetClass();
-    ASSERT(index < klass.GetNumScriptVars());
-    const auto& name = klass.GetScriptVar(index).GetName();
     const auto* var = entity->FindScriptVarByName(name);
-    ASSERT(var);
+    if (!var)
+        script::RaiseError("the variable '" + name + "' does not exist anymore");
+    if (!var->HasType<T>())
+        script::RaiseError("the type of the variable '" + name + "' has changed");
+    if (var->IsArray() != array || var->GetArraySize() != size)
+        script::RaiseError("the size of the variable '" + name + "' has changed");
+    if (write && var->IsReadOnly())
+        script::RaiseError("the variable '" + name + "' is read-only");
     return *var;
 }
 
 template<typename T>
-T GetProperty(game::Entity* entity, unsigned index)
-{ return GetVar(entity, index).GetValue<T>(); }
+class EntityProperty : public script::ValueProperty<game::Entity, T>
+{
+public:
+    explicit EntityProperty(const game::ScriptVar& var)
+      : script::ValueProperty<game::Entity, T>(var.GetName(), var.IsReadOnly())
+      , mName(var.GetName())
+    {}
+    T Read(const game::Entity* entity) override
+    {
+        return FindVar<T>(entity, mName, false, 1, false).template GetValue<T>();
+    }
+    void Write(game::Entity* entity, const T& value) override
+    {
+        FindVar<T>(entity, mName, false, 1, true).template SetValue<T>(value);
+    }
+private:
+    const std::string mName;
+};
 
 template<typename T>
-void SetProperty(game::Entity* entity, unsigned index, T value)
-{ GetVar(entity, index).SetValue<T>(std::move(value)); }
+class EntityArrayProperty : public script::ValueArrayProperty<game::Entity, T>
+{
+public:
+    explicit EntityArrayProperty(const game::ScriptVar& var)
+      : script::ValueArrayProperty<game::Entity, T>(var.GetName(), static_cast<uint32_t>(var.GetArraySize()), var.IsReadOnly())
+      , mName(var.GetName())
+      , mSize(static_cast<uint32_t>(var.GetArraySize()))
+    {}
+    T Read(const game::Entity* entity, uint32_t index) override
+    {
+        return ArrayOf(FindVar<T>(entity, mName, true, mSize, false), index)[index];
+    }
+    void Write(game::Entity* entity, const T& value, uint32_t index) override
+    {
+        ArrayOf(FindVar<T>(entity, mName, true, mSize, true), index)[index] = value;
+    }
+private:
+    // the index is checked against the size that the variable has right now,
+    // and not only against the size that the property was created with.
+    std::vector<T>& ArrayOf(const game::ScriptVar& var, uint32_t index) const
+    {
+        auto& array = var.template GetArray<T>();
+        if (index >= array.size())
+            script::RaiseError("the index " + std::to_string(index) + " is out of range, the variable '" + mName +
+                               "' has " + std::to_string(array.size()) + " elements");
+        return array;
+    }
+    const std::string mName;
+    const uint32_t mSize;
+};
 
 // --- Scene ---
 // A list of the entities that the game made for the script. It's a copy of the
@@ -326,22 +380,6 @@ void BindC4Game(script::Registry& registry, const ClassLibrary* classlib)
     registry.BindMethod<&TextItem::GetFontSize>("TextItem.GetFontSize");
     registry.BindMethod<&TextItem::GetLineHeight>("TextItem.GetLineHeight");
     registry.BindMethod<&TextItem::GetLayer>("TextItem.GetLayer");
-
-    // the property accessors, one for each type of the values.
-    registry.BindMethod<&GetProperty<bool>>("Entity.GetProperty_bool");
-    registry.BindMethod<&GetProperty<int>>("Entity.GetProperty_int");
-    registry.BindMethod<&GetProperty<float>>("Entity.GetProperty_float");
-    registry.BindMethod<&GetProperty<glm::vec2>>("Entity.GetProperty_vec2");
-    registry.BindMethod<&GetProperty<glm::vec3>>("Entity.GetProperty_vec3");
-    registry.BindMethod<&GetProperty<glm::vec4>>("Entity.GetProperty_vec4");
-    registry.BindMethod<&GetProperty<std::string>>("Entity.GetProperty_string");
-    registry.BindMethod<&SetProperty<std::string>>("Entity.SetProperty_string");
-    registry.BindMethod<&SetProperty<bool>>("Entity.SetProperty_bool");
-    registry.BindMethod<&SetProperty<int>>("Entity.SetProperty_int");
-    registry.BindMethod<&SetProperty<float>>("Entity.SetProperty_float");
-    registry.BindMethod<&SetProperty<glm::vec2>>("Entity.SetProperty_vec2");
-    registry.BindMethod<&SetProperty<glm::vec3>>("Entity.SetProperty_vec3");
-    registry.BindMethod<&SetProperty<glm::vec4>>("Entity.SetProperty_vec4");
 }
 
 script::SelfDesc DescribeC4Entity(const game::EntityClass& klass)
@@ -369,33 +407,39 @@ script::SelfDesc DescribeC4Entity(const game::EntityClass& klass)
     for (size_t i=0; i<klass.GetNumScriptVars(); ++i)
     {
         const auto& var = klass.GetScriptVar(i);
-
-        script::PropertyDesc property;
-        property.name      = var.GetName();
-        property.read_only = var.IsReadOnly();
-
-        const char* name = "";
-        Type type = Type::Void;
+        std::shared_ptr<script::Property> property;
+        const auto make = [&var, &property](auto type_tag) {
+            using T = decltype(type_tag);
+            if (var.IsArray())
+                property = std::make_shared<EntityArrayProperty<T>>(var);
+            else property = std::make_shared<EntityProperty<T>>(var);
+        };
+        const char* unsupported = nullptr;
         switch (var.GetType())
         {
-            case game::ScriptVar::Type::Boolean: type = Type::Bool;  name = "bool";  break;
-            case game::ScriptVar::Type::Integer: type = Type::Int;   name = "int";   break;
-            case game::ScriptVar::Type::Float:   type = Type::Float; name = "float"; break;
-            case game::ScriptVar::Type::Vec2:    type = Type::Vec2;  name = "vec2";  break;
-            case game::ScriptVar::Type::Vec3:    type = Type::Vec3;  name = "vec3";  break;
-            case game::ScriptVar::Type::Vec4:    type = Type::Vec4;  name = "vec4";  break;
-            case game::ScriptVar::Type::String:  type = Type::String; name = "string"; break;
-            case game::ScriptVar::Type::Color:   name = "color";  break;
-            case game::ScriptVar::Type::EntityReference:     name = "entity reference";      break;
-            case game::ScriptVar::Type::EntityNodeReference: name = "entity node reference"; break;
-            case game::ScriptVar::Type::MaterialReference:   name = "material reference";    break;
+            case game::ScriptVar::Type::Boolean: make(bool());           break;
+            case game::ScriptVar::Type::Integer: make(int32_t());        break;
+            case game::ScriptVar::Type::Float:   make(float());          break;
+            case game::ScriptVar::Type::Vec2:    make(glm::vec2());      break;
+            case game::ScriptVar::Type::Vec3:    make(glm::vec3());      break;
+            case game::ScriptVar::Type::Vec4:    make(glm::vec4());      break;
+            case game::ScriptVar::Type::String:  make(std::string());    break;
+            case game::ScriptVar::Type::Color:   make(base::Color4f());  break;
+            case game::ScriptVar::Type::EntityReference:     unsupported = "entity reference";      break;
+            case game::ScriptVar::Type::EntityNodeReference: unsupported = "entity node reference"; break;
+            case game::ScriptVar::Type::MaterialReference:   unsupported = "material reference";    break;
         }
-        property.type_name = name;
-        // arrays can be declared but not used yet
-        if (var.IsArray())
-            property.type_name = std::string("array of ") + name;
-        else property.type = type;
-        desc.properties.push_back(std::move(property));
+        if (property)
+            desc.properties.push_back(std::move(property));
+        else
+        {
+            script::UnsupportedProperty missing;
+            missing.name      = var.GetName();
+            missing.type_name = unsupported ? unsupported : "unknown";
+            if (var.IsArray())
+                missing.type_name = std::string("array of ") + missing.type_name;
+            desc.unsupported.push_back(std::move(missing));
+        }
     }
     return desc;
 }

@@ -119,6 +119,7 @@ namespace script
         void ReleaseHeld();
         void CallExternal(uint32_t index, Slot* window, const Function* fn, const Instr* pc, const Frame* top);
         void CallNative(uint32_t index, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
+        void CallProperty(uint32_t operand, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
         void CallIntrinsic(uint32_t id, Slot* args, Slot* ret, const Function* fn, const Instr* pc, const Frame* top);
         std::string Describe(const Function* fn, const Instr* pc) const;
         [[noreturn]]

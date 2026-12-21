@@ -26,6 +26,7 @@
 #include <optional>
 #include <set>
 #include <string_view>
+#include <unordered_map>
 
 #include "base/assert.h"
 #include "script/assembler.h"
@@ -34,6 +35,7 @@
 #include "script/intrinsic.h"
 #include "script/native.h"
 #include "script/parser.h"
+#include "script/property.h"
 #include "script/verify.h"
 
 // The compiler checks the types and generates the bytecode in a single pass
@@ -1288,8 +1290,18 @@ private:
     }
 
     // a[i], a[i].field : the value is loaded from the memory of the array.
-    Value EvalElement(const ast::Expr& expr, int hint)
+    Value EvalElement(const ast::Expr& expr, int hint, const TypeRef* wanted = nullptr)
     {
+        PropertyElement element;
+        if (MatchPropertyElement(expr, &element))
+            return EvalPropertyElement(expr, element, hint);
+        ObjectElement object_element;
+        if (MatchObjectElement(expr, &object_element))
+        {
+            const auto mark = mNextReg;
+            auto object = Eval(*object_element.object);
+            return EvalObjectProperty(expr.loc, object, object_element.field->text, object_element.index, wanted, hint, mark);
+        }
         const auto mark = mNextReg;
         auto path = ElementPath(expr);
         ResolvePath(path);
@@ -2383,8 +2395,11 @@ private:
         // value ends up there with a move or by being computed there.
         NoteReg(dest + 1u);
         // a '{ ... }' without a type is the type that is needed here
+        // (a property that is read by its name has the type that is wanted)
+        mWantedRead = (wanted && (expr.kind == ast::ExprKind::Field || expr.kind == ast::ExprKind::Index)) ? wanted : nullptr;
         auto value = (expr.kind == ast::ExprKind::Object && expr.text.empty()) ? EvalObject(expr, wanted, dest)
                                                                               : Eval(expr, dest);
+        mWantedRead = nullptr;
         if (wanted)
             Adapt(value, *wanted, expr.loc);
         MoveTo(value, dest);
@@ -2729,6 +2744,26 @@ private:
             if (mRegistry->FindGlobal(target.text, &host))
                 Fail(target.loc, "'" + target.text + "' is an object of the host and cannot be assigned to");
             Fail(target.loc, "unknown name '" + target.text + "'");
+        }
+
+        // an element of a property that is an array: object.property[i] = value
+        {
+            PropertyElement element;
+            if (MatchPropertyElement(target, &element))
+            {
+                CompileSetPropertyElement(stmt, element);
+                return;
+            }
+        }
+
+        // an element of a property that the host writes by its name: object.property[i] = value
+        {
+            ObjectElement element;
+            if (MatchObjectElement(target, &element))
+            {
+                CompileSetObjectElement(stmt, element);
+                return;
+            }
         }
 
         // an element of an array, or a field of one: a[i] = value, a[i].field = value
@@ -3297,7 +3332,9 @@ private:
         }
         if (!stmt.value)
             Fail(stmt.loc, "this function must return a " + Describe(mReturnType));
+        mWantedRead = (stmt.value->kind == ast::ExprKind::Field || stmt.value->kind == ast::ExprKind::Index) ? &mReturnType : nullptr;
         auto value = Eval(*stmt.value);
+        mWantedRead = nullptr;
         Adapt(value, mReturnType, stmt.value->loc);
         ExpectType(stmt.value->loc, value.type, mReturnType, "the returned value");
         auto reg = Reg(value);
@@ -3545,7 +3582,7 @@ private:
                 value = EvalField(expr, hint);
                 break;
             case ast::ExprKind::Index:
-                value = EvalElement(expr, hint);
+                value = EvalElement(expr, hint, std::exchange(mWantedRead, nullptr));
                 break;
             case ast::ExprKind::Call:
                 value = EvalCall(expr, hint);
@@ -3690,8 +3727,9 @@ private:
 
     Value EvalField(const ast::Expr& expr, int hint)
     {
+        const TypeRef* wanted = std::exchange(mWantedRead, nullptr);
         if (IsElementPath(expr))
-            return EvalElement(expr, hint);
+            return EvalElement(expr, hint, wanted);
         {
             Value enum_value;
             if (TryEnumValue(expr, &enum_value))
@@ -3736,7 +3774,7 @@ private:
         if (value.type.type == Type::Object)
         {
             if (!IsSelf(value.type))
-                return EvalObjectField(expr, value, hint, mark);
+                return EvalObjectField(expr, value, hint, mark, wanted);
             return EvalProperty(expr, value, hint, mark);
         }
         if (!IsVector(value.type.type))
@@ -3749,87 +3787,183 @@ private:
     }
 
     // --- properties of the object that the script runs for ---
-    size_t FindProperty(SourceLoc loc, const std::string& name) const
+    // The property of the host's description, and the number that the program has for it.
+    struct PropertyRef {
+        Property* property = nullptr;
+        uint32_t number = 0;
+        TypeRef type;
+    };
+
+    PropertyRef FindProperty(SourceLoc loc, const std::string& name)
     {
         for (size_t i=0; i<mSelf->properties.size(); ++i)
         {
-            if (mSelf->properties[i].name == name)
-                return i;
+            if (mSelf->properties[i]->GetName() != name)
+                continue;
+            auto* property = mSelf->properties[i].get();
+            // the host describes its own class, the mistakes here are the host's
+            ASSERT(property->GetSelfClass() == mSelfClass);
+            if (property->GetType() == Type::Object)
+            {
+                const auto* cls = mRegistry->GetClass(property->GetClass());
+                ASSERT(cls && Has(cls->usage, Usage::Value));
+            }
+            PropertyRef ref;
+            ref.property = property;
+            ref.type     = TypeRef {property->GetType(), property->GetClass()};
+            const auto it = mUsedProperties.find(i);
+            if (it != mUsedProperties.end())
+                ref.number = it->second;
+            else
+            {
+                if (mProgram.properties.size() >= 0x7fff)
+                    Fail(loc, "the script uses too many properties");
+                ref.number = static_cast<uint32_t>(mProgram.properties.size());
+                mProgram.properties.push_back(mSelf->properties[i]);
+                mUsedProperties[i] = ref.number;
+            }
+            return ref;
+        }
+        for (const auto& property : mSelf->unsupported)
+        {
+            if (property.name == name)
+                Fail(loc, "the property '" + name + "' has the type '" + property.type_name + "' which is not supported yet");
         }
         Fail(loc, "there is no property '" + name + "'");
     }
 
-    void CheckPropertyType(SourceLoc loc, const PropertyDesc& property) const
+    // A property that is used as a whole value must not be an array, and one that is used with an index must be.
+    void CheckPropertyShape(SourceLoc loc, const PropertyRef& ref, bool element) const
     {
-        switch (property.type)
+        const auto& property = *ref.property;
+        if (property.IsArray() && !element)
+            Fail(loc, "the property '" + property.GetName() + "' is an array of " + std::to_string(property.GetArraySize()) +
+                 " elements, use an index: " + property.GetName() + "[0]");
+        if (!property.IsArray() && element)
+            Fail(loc, "the property '" + property.GetName() + "' is not an array");
+    }
+
+    // Read (or write) the property. The object, the index of the element for an array and then
+    // the new value are in the registers from base on. The result is in dest.
+    void EmitPropertyCall(const PropertyRef& ref, bool write, uint16_t dest, uint16_t base)
+    {
+        mAsm.Emit(Op::CALL_PROP, dest, static_cast<uint16_t>((ref.number << 1) | (write ? 1u : 0u)), base);
+    }
+
+    // The index of an element: it must be an unsigned number and inside the array when the compiler knows it.
+    uint16_t EvalPropertyIndex(const ast::Expr& expr, const PropertyRef& ref)
+    {
+        auto index = Eval(expr);
+        const TypeRef index_type {Type::Unsigned, nullptr};
+        Adapt(index, index_type, expr.loc);
+        ExpectType(expr.loc, index.type, index_type, "the index of the property '" + ref.property->GetName() + "'");
+        if (index.is_const && index.constant.u >= ref.property->GetArraySize())
+            Fail(expr.loc, "the index " + std::to_string(index.constant.u) + " is out of range, the property '" +
+                 ref.property->GetName() + "' has " + std::to_string(ref.property->GetArraySize()) + " elements");
+        return Reg(index);
+    }
+
+    // The expressions of object.property[index] and object.property[index].x
+    struct PropertyElement {
+        const ast::Expr* object = nullptr;
+        const ast::Expr* field  = nullptr;
+        const ast::Expr* index  = nullptr;
+        // the component of a vector or null
+        const ast::Expr* lane   = nullptr;
+    };
+
+    bool MatchPropertyElement(const ast::Expr& expr, PropertyElement* match)
+    {
+        if (!mSelf)
+            return false;
+        const ast::Expr* index = &expr;
+        match->lane = nullptr;
+        if (index->kind == ast::ExprKind::Field && index->operands[0]->kind == ast::ExprKind::Index)
         {
-            case Type::Bool: case Type::Int: case Type::Float: case Type::String:
-            case Type::Vec2: case Type::Vec3: case Type::Vec4:
-                return;
-            default:
-                break;
+            match->lane = index;
+            index = index->operands[0].get();
         }
-        Fail(loc, "the property '" + property.name + "' has the type '" + property.type_name + "' which is not supported yet");
+        if (index->kind != ast::ExprKind::Index)
+            return false;
+        const auto& field = *index->operands[0];
+        if (field.kind != ast::ExprKind::Field || field.operands[0]->kind != ast::ExprKind::Name)
+            return false;
+        const auto* local = FindLocal(field.operands[0]->text);
+        if (!local || !IsSelf(local->type))
+            return false;
+        match->object = field.operands[0].get();
+        match->field  = &field;
+        match->index  = index->operands[1].get();
+        return true;
     }
 
-    // The native that reads or writes the properties of the type.
-    uint32_t FindAccessor(SourceLoc loc, bool get, Type type) const
-    {
-        const auto name = mSelf->type_name + (get ? ".GetProperty_" : ".SetProperty_") + TypeName(type);
-        uint32_t index = 0;
-        if (!mRegistry->Find(name, &index))
-            Fail(loc, "the host does not provide '" + name + "'");
-        const auto& desc = mRegistry->Get(index);
-        const bool ok = desc.params.size() == (get ? 2u : 3u) &&
-                        desc.params[0] == Type::Object && mRegistry->BaseClass(desc.param_classes[0]) == mSelfClass &&
-                        desc.params[1] == Type::Unsigned &&
-                        (get ? desc.ret == type : (desc.ret == Type::Void && desc.params[2] == type));
-        if (!ok)
-            Fail(loc, "the host's '" + name + "' has the wrong parameters");
-        return index;
-    }
-
-    // object.property. The result is made by calling the native that reads
-    // the value. The object and the index of the property are the arguments.
+    // object.property
     Value EvalProperty(const ast::Expr& expr, Value& object, int hint, uint16_t mark)
     {
-        const auto index = FindProperty(expr.loc, expr.text);
-        const auto& property = mSelf->properties[index];
-        CheckPropertyType(expr.loc, property);
-        const auto native = FindAccessor(expr.loc, true, property.type);
+        const auto ref = FindProperty(expr.loc, expr.text);
+        CheckPropertyShape(expr.loc, ref, false);
 
         const auto obj  = Reg(object);
         const auto base = mNextReg;
+        NoteReg(base + 1u);
+        mAsm.Emit(Op::MOV, base, obj);
+        const auto dest = FinishDestN(hint, mark, Slots(ref.type));
+        mLoc = expr.loc;
+        EmitPropertyCall(ref, false, dest, base);
+        return InReg(ref.type, dest);
+    }
+
+    // object.property[index], object.property[index].x
+    Value EvalPropertyElement(const ast::Expr& expr, const PropertyElement& match, int hint)
+    {
+        const auto mark = mNextReg;
+        const auto ref = FindProperty(match.field->loc, match.field->text);
+        CheckPropertyShape(match.field->loc, ref, true);
+        auto object = Eval(*match.object);
+        const auto obj = Reg(object);
+        const auto idx = EvalPropertyIndex(*match.index, ref);
+
+        const auto base = mNextReg;
         NoteReg(base + 2u);
         mAsm.Emit(Op::MOV, base, obj);
-        mAsm.EmitImm(Op::LOADI, base + 1u, static_cast<int32_t>(index));
+        mAsm.Emit(Op::MOV, base + 1u, idx);
+        mLoc = expr.loc;
+        if (!match.lane)
+        {
+            const auto dest = FinishDestN(hint, mark, Slots(ref.type));
+            EmitPropertyCall(ref, false, dest, base);
+            return InReg(ref.type, dest);
+        }
+        if (!IsVector(ref.type.type))
+            Fail(match.lane->loc, "the type '" + Describe(ref.type) + "' has no field '" + match.lane->text + "'");
+        const auto lane = Lane(match.lane->loc, ref.type.type, match.lane->text);
+        // the vector is the result of the call
+        EmitPropertyCall(ref, false, base, base);
         const auto dest = FinishDest(hint, mark);
-        mAsm.Emit(Op::CALL_NATIVE, dest, native, base);
-        return InReg(TypeRef{property.type, nullptr}, dest);
+        mAsm.Emit(Op::GET_LANE, dest, base, lane);
+        return InReg(TypeRef {Type::Float, nullptr}, dest);
     }
 
     // local.property = value
     void CompileSetProperty(const ast::Stmt& stmt, const Local& local)
     {
         const auto& target = *stmt.target;
-        const auto index = FindProperty(target.loc, target.text);
-        const auto& property = mSelf->properties[index];
-        CheckPropertyType(target.loc, property);
-        if (property.read_only)
-            Fail(target.loc, "the property '" + property.name + "' is read-only");
-        const auto native = FindAccessor(target.loc, false, property.type);
+        const auto ref = FindProperty(target.loc, target.text);
+        CheckPropertyShape(target.loc, ref, false);
+        if (ref.property->IsReadOnly())
+            Fail(target.loc, "the property '" + ref.property->GetName() + "' is read-only");
 
         const auto base = mNextReg;
-        NoteReg(base + 3u);
+        const auto slots = Slots(ref.type);
+        NoteReg(base + 1u + slots);
         mAsm.Emit(Op::MOV, base, local.reg);
-        mAsm.EmitImm(Op::LOADI, base + 1u, static_cast<int32_t>(index));
         // the value is computed straight into the argument
-        mNextReg = static_cast<uint16_t>(base + 2);
-        const TypeRef property_type {property.type, nullptr};
-        const auto got = EvalTo(*stmt.value, static_cast<uint16_t>(base + 2), &property_type);
-        ExpectType(stmt.value->loc, got, property_type, "the value assigned to '" + property.name + "'");
-        mNextReg = static_cast<uint16_t>(base + 3);
-        mAsm.Emit(Op::CALL_NATIVE, base, native, base);
+        mNextReg = static_cast<uint16_t>(base + 1);
+        const auto got = EvalTo(*stmt.value, static_cast<uint16_t>(base + 1), &ref.type);
+        ExpectType(stmt.value->loc, got, ref.type, "the value assigned to '" + ref.property->GetName() + "'");
+        mNextReg = static_cast<uint16_t>(base + 1 + slots);
+        mLoc = target.loc;
+        EmitPropertyCall(ref, true, base, base);
     }
 
     // local.property.x = value: the component of a vector property. The
@@ -3838,39 +3972,77 @@ private:
     {
         const auto& target = *stmt.target;
         const auto& property_expr = *target.operands[0];
-        const auto index = FindProperty(property_expr.loc, property_expr.text);
-        const auto& property = mSelf->properties[index];
-        CheckPropertyType(property_expr.loc, property);
-        if (!IsVector(property.type))
-            Fail(target.loc, "the type '" + std::string(TypeName(property.type)) + "' has no field '" + target.text + "'");
-        if (property.read_only)
-            Fail(property_expr.loc, "the property '" + property.name + "' is read-only");
-        const auto lane = Lane(target.loc, property.type, target.text);
-        const auto getter = FindAccessor(property_expr.loc, true, property.type);
-        const auto setter = FindAccessor(property_expr.loc, false, property.type);
+        const auto ref = FindProperty(property_expr.loc, property_expr.text);
+        CheckPropertyShape(property_expr.loc, ref, false);
+        if (!IsVector(ref.type.type))
+            Fail(target.loc, "the type '" + Describe(ref.type) + "' has no field '" + target.text + "'");
+        if (ref.property->IsReadOnly())
+            Fail(property_expr.loc, "the property '" + ref.property->GetName() + "' is read-only");
+        const auto lane = Lane(target.loc, ref.type.type, target.text);
+        EmitSetPropertyLane(stmt, ref, local.reg, 0, false, lane);
+    }
 
-        // the vector is the result of the getter
+    // object.property[index] = value, object.property[index].x = value
+    void CompileSetPropertyElement(const ast::Stmt& stmt, const PropertyElement& match)
+    {
+        const auto ref = FindProperty(match.field->loc, match.field->text);
+        CheckPropertyShape(match.field->loc, ref, true);
+        const auto& name = ref.property->GetName();
+        if (match.lane && !IsVector(ref.type.type))
+            Fail(match.lane->loc, "the type '" + Describe(ref.type) + "' has no field '" + match.lane->text + "'");
+        if (ref.property->IsReadOnly())
+            Fail(match.field->loc, "the property '" + name + "' is read-only");
+        auto object = Eval(*match.object);
+        const auto obj = Reg(object);
+        const auto idx = EvalPropertyIndex(*match.index, ref);
+        if (match.lane)
+        {
+            EmitSetPropertyLane(stmt, ref, obj, idx, true, Lane(match.lane->loc, ref.type.type, match.lane->text));
+            return;
+        }
+        const auto base = mNextReg;
+        const auto slots = Slots(ref.type);
+        NoteReg(base + 2u + slots);
+        mAsm.Emit(Op::MOV, base, obj);
+        mAsm.Emit(Op::MOV, base + 1u, idx);
+        mNextReg = static_cast<uint16_t>(base + 2);
+        const auto got = EvalTo(*stmt.value, static_cast<uint16_t>(base + 2), &ref.type);
+        ExpectType(stmt.value->loc, got, ref.type, "the value assigned to '" + name + "'");
+        mNextReg = static_cast<uint16_t>(base + 2 + slots);
+        mLoc = stmt.loc;
+        EmitPropertyCall(ref, true, base, base);
+    }
+
+    // Read the vector of the property, change one component and write it back. The registers hold the
+    // object and the index of the element (when the property is an array).
+    void EmitSetPropertyLane(const ast::Stmt& stmt, const PropertyRef& ref, uint16_t obj, uint16_t idx, bool element, unsigned lane)
+    {
+        const unsigned args = element ? 2u : 1u;
+        // the vector is the result of the read
         const auto vec = mNextReg;
-        NoteReg(vec + 2u);
-        mAsm.Emit(Op::MOV, vec, local.reg);
-        mAsm.EmitImm(Op::LOADI, vec + 1u, static_cast<int32_t>(index));
-        mAsm.Emit(Op::CALL_NATIVE, vec, getter, vec);
+        NoteReg(vec + args);
+        mAsm.Emit(Op::MOV, vec, obj);
+        if (element)
+            mAsm.Emit(Op::MOV, vec + 1u, idx);
+        mLoc = stmt.loc;
+        EmitPropertyCall(ref, false, vec, vec);
 
         mNextReg = static_cast<uint16_t>(vec + 1);
         const auto value = static_cast<uint16_t>(vec + 1);
         const TypeRef lane_type = TypeRef{Type::Float, nullptr};
         const auto got = EvalTo(*stmt.value, value, &lane_type);
-        ExpectType(stmt.value->loc, got, lane_type, "the value assigned to '" + target.text + "'");
+        ExpectType(stmt.value->loc, got, lane_type, "the value assigned to '" + stmt.target->text + "'");
         mNextReg = static_cast<uint16_t>(value + 1);
         mAsm.Emit(Op::SET_LANE, vec, value, lane);
 
-        // the arguments of the setter
+        // the arguments of the write
         const auto base = mNextReg;
-        NoteReg(base + 3u);
-        mAsm.Emit(Op::MOV, base, local.reg);
-        mAsm.EmitImm(Op::LOADI, base + 1u, static_cast<int32_t>(index));
-        mAsm.Emit(Op::MOV, base + 2u, vec);
-        mAsm.Emit(Op::CALL_NATIVE, base, setter, base);
+        NoteReg(base + args + 1u);
+        mAsm.Emit(Op::MOV, base, obj);
+        if (element)
+            mAsm.Emit(Op::MOV, base + 1u, idx);
+        mAsm.Emit(Op::MOV, base + args, vec);
+        EmitPropertyCall(ref, true, base, base);
     }
 
     // --- operators ---
@@ -5818,12 +5990,15 @@ private:
 
     // object.field of an object that isn't the script's own. The field is read by
     // calling the getter that the host bound.
-    Value EvalObjectField(const ast::Expr& expr, Value& object, int hint, uint16_t mark)
+    Value EvalObjectField(const ast::Expr& expr, Value& object, int hint, uint16_t mark, const TypeRef* wanted)
     {
         const auto* cls = ClassOfType(object.type);
         if (!cls)
             Fail(expr.loc, "nil has no fields");
         const auto* field = mRegistry->FindField(cls->tag, expr.text);
+        // a property that the host reads by its name
+        if (!field && !mRegistry->PropertyList(cls->tag, false).empty())
+            return EvalObjectProperty(expr.loc, object, expr.text, nullptr, wanted, hint, mark);
         if (!field)
             Fail(expr.loc, "the type '" + Describe(object.type) + "' has no field '" + expr.text + "'");
         const auto obj  = Reg(object);
@@ -5838,6 +6013,186 @@ private:
         return InReg(TypeRef{field->type, field->type_class}, dest);
     }
 
+    // --- the properties of an object that the host reads and writes by their name ---
+    // (see Registry::BindPropertyRead). The compiler does not know the properties, the type of the value is what
+    // the script wants (a variable with a type, a parameter) or what it gives.
+
+    // The expressions of object.property[index]
+    struct ObjectElement {
+        const ast::Expr* object = nullptr;
+        const ast::Expr* field  = nullptr;
+        const ast::Expr* index  = nullptr;
+    };
+
+    // Is the expression name.property[index], where the name is a variable that is an object of the host
+    // (that is not the script's own) that has no field of that name but has properties by name.
+    bool MatchObjectElement(const ast::Expr& expr, ObjectElement* match)
+    {
+        if (expr.kind != ast::ExprKind::Index || expr.operands[0]->kind != ast::ExprKind::Field)
+            return false;
+        const auto& field = *expr.operands[0];
+        if (field.operands[0]->kind != ast::ExprKind::Name)
+            return false;
+        const auto& name = field.operands[0]->text;
+        const auto* local = FindLocal(name);
+        const auto* global = local ? nullptr : FindGlobal(name);
+        if (!local && !global)
+            return false;
+        const auto& type = local ? local->type : global->type;
+        if (type.type != Type::Object || IsSelf(type))
+            return false;
+        const auto* cls = ClassOfType(type);
+        if (!cls || mRegistry->FindField(cls->tag, field.text))
+            return false;
+        if (mRegistry->PropertyList(cls->tag, false).empty() && mRegistry->PropertyList(cls->tag, true).empty())
+            return false;
+        match->object = field.operands[0].get();
+        match->field  = &field;
+        match->index  = expr.operands[1].get();
+        return true;
+    }
+
+    // The register of the index of a property by name: an unsigned number.
+    uint16_t EvalObjectPropertyIndex(const ast::Expr& expr, const std::string& name)
+    {
+        auto index = Eval(expr);
+        const TypeRef index_type {Type::Unsigned, nullptr};
+        Adapt(index, index_type, expr.loc);
+        ExpectType(expr.loc, index.type, index_type, "the index of the property '" + name + "'");
+        return Reg(index);
+    }
+
+    // The function that reads the type. Without a type that is wanted the class must have a single reader.
+    const PropertyAccessDesc* PickPropertyRead(SourceLoc loc, const TypeRef& object_type, const std::string& name,
+                                               const TypeRef* wanted)
+    {
+        const auto readers = mRegistry->PropertyList(ClassOfType(object_type)->tag, false);
+        ASSERT(!readers.empty());
+        if (wanted)
+        {
+            for (const auto* reader : readers)
+            {
+                if (Assignable(TypeRef {reader->type, reader->type_class}, *wanted))
+                    return reader;
+            }
+            Fail(loc, "the property '" + name + "' of '" + Describe(object_type) + "' cannot be read as " + Describe(*wanted));
+        }
+        if (readers.size() > 1)
+            Fail(loc, "the type of the property '" + name + "' is not known here, give it to a variable that has a type, for example: float value = object." + name);
+        return readers[0];
+    }
+
+    // The function that writes the value. The numbers that have no type yet are written as a type that the class has.
+    const PropertyAccessDesc* PickPropertyWrite(SourceLoc loc, const TypeRef& object_type, const std::string& name,
+                                                const Value& value)
+    {
+        const auto* cls = ClassOfType(object_type);
+        const auto writers = mRegistry->PropertyList(cls->tag, true);
+        if (writers.empty())
+            Fail(loc, "the properties of '" + Describe(object_type) + "' cannot be written");
+        if (value.is_const && value.untyped)
+        {
+            std::vector<Type> order;
+            if (value.untyped_float)
+                order = {Type::Float, Type::Double};
+            else if (value.ival < 0 || value.ival <= std::numeric_limits<int32_t>::max())
+                order = {Type::Int, Type::Unsigned};
+            else order = {Type::Unsigned, Type::Int};
+            for (const auto type : order)
+            {
+                if (const auto* writer = mRegistry->FindPropertyWrite(cls->tag, type, nullptr))
+                    return writer;
+            }
+        }
+        else
+        {
+            if (const auto* writer = mRegistry->FindPropertyWrite(cls->tag, value.type.type, value.type.cls))
+                return writer;
+            const PropertyAccessDesc* found = nullptr;
+            for (const auto* writer : writers)
+            {
+                if (!Assignable(value.type, TypeRef {writer->type, writer->type_class}))
+                    continue;
+                if (found)
+                    Fail(loc, "the type of the value is not clear for the property '" + name + "', there are several types that it can be written as");
+                found = writer;
+            }
+            if (found)
+                return found;
+        }
+        Fail(loc, "the property '" + name + "' of '" + Describe(object_type) + "' cannot be written as " + Describe(value.type));
+    }
+
+    // object.property or object.property[index] of an object that is not the script's own. The object has
+    // been evaluated. The host reads the property by its name when it's run.
+    Value EvalObjectProperty(SourceLoc loc, Value& object, const std::string& name, const ast::Expr* index_expr,
+                             const TypeRef* wanted, int hint, uint16_t mark)
+    {
+        if (!ClassOfType(object.type))
+            Fail(loc, "nil has no properties");
+        const auto* reader = PickPropertyRead(loc, object.type, name, wanted);
+        const auto obj = Reg(object);
+        const auto idx = index_expr ? EvalObjectPropertyIndex(*index_expr, name) : uint16_t(0);
+        const TypeRef type {reader->type, reader->type_class};
+        const auto width = Slots(type);
+        const auto base = mNextReg;
+        NoteReg(base + std::max(3u, width));
+        mLoc = loc;
+        mAsm.Emit(Op::MOV, base, obj);
+        if (NeedsNilCheck(object.type))
+            mAsm.Emit(Op::NILCHECK, base);
+        LoadConst(static_cast<uint16_t>(base + 1), MakeConst(Type::String, MakeSlot(InternString(name))));
+        if (index_expr)
+            mAsm.Emit(Op::MOV, base + 2, idx);
+        else LoadConst(static_cast<uint16_t>(base + 2), MakeConst(Type::Unsigned, MakeSlot(uint32_t(0))));
+        const auto dest = FinishDestN(hint, mark, width);
+        mAsm.Emit(Op::CALL_NATIVE, dest, reader->native, base);
+        return InReg(type, dest);
+    }
+
+    // object.property = value, object.property[index] = value. The object is a local (the register) or a script
+    // variable (the global).
+    void CompileSetObjectProperty(const ast::Stmt& stmt, const TypeRef& type, uint16_t object_reg, const GlobalVar* global,
+                                  const std::string& name, SourceLoc name_loc, const ast::Expr* index_expr)
+    {
+        const auto idx = index_expr ? EvalObjectPropertyIndex(*index_expr, name) : uint16_t(0);
+        const auto base = mNextReg;
+        NoteReg(base + 4u);
+        mLoc = name_loc;
+        if (global)
+            mAsm.Emit(Op::LOADG, base, global->index);
+        else
+            mAsm.Emit(Op::MOV, base, object_reg);
+        if (NeedsNilCheck(type))
+            mAsm.Emit(Op::NILCHECK, base);
+        LoadConst(static_cast<uint16_t>(base + 1), MakeConst(Type::String, MakeSlot(InternString(name))));
+        if (index_expr)
+            mAsm.Emit(Op::MOV, base + 2, idx);
+        else LoadConst(static_cast<uint16_t>(base + 2), MakeConst(Type::Unsigned, MakeSlot(uint32_t(0))));
+        mNextReg = static_cast<uint16_t>(base + 3);
+        auto value = Eval(*stmt.value, base + 3);
+        const auto* writer = PickPropertyWrite(stmt.value->loc, type, name, value);
+        const TypeRef want {writer->type, writer->type_class};
+        Adapt(value, want, stmt.value->loc);
+        ExpectType(stmt.value->loc, value.type, want, "the value assigned to '" + name + "'");
+        NoteReg(base + 3u + Slots(want));
+        MoveTo(value, static_cast<uint16_t>(base + 3));
+        mNextReg = static_cast<uint16_t>(base + 3 + Slots(want));
+        mLoc = name_loc;
+        mAsm.Emit(Op::CALL_NATIVE, base, writer->native, base);
+    }
+
+    // name.property[index] = value
+    void CompileSetObjectElement(const ast::Stmt& stmt, const ObjectElement& match)
+    {
+        const auto& name = match.object->text;
+        const auto* local = FindLocal(name);
+        const auto* global = local ? nullptr : FindGlobal(name);
+        ASSERT(local || global);
+        CompileSetObjectProperty(stmt, local ? local->type : global->type, local ? local->reg : uint16_t(0), global,
+                                 match.field->text, match.field->loc, match.index);
+    }
+
     // local.field = value
     // object.field = value. The object is a local (in the register) or a script variable (the global).
     void CompileSetObjectField(const ast::Stmt& stmt, const TypeRef& type, uint16_t object_reg, const GlobalVar* global)
@@ -5846,6 +6201,11 @@ private:
         const auto* cls = ClassOfType(type);
         ASSERT(cls);
         const auto* field = mRegistry->FindField(cls->tag, target.text);
+        if (!field && (!mRegistry->PropertyList(cls->tag, true).empty() || !mRegistry->PropertyList(cls->tag, false).empty()))
+        {
+            CompileSetObjectProperty(stmt, type, object_reg, global, target.text, target.loc, nullptr);
+            return;
+        }
         if (!field)
             Fail(target.loc, "the type '" + Describe(type) + "' has no field '" + target.text + "'");
         if (!field->has_setter)
@@ -5873,6 +6233,10 @@ private:
     // object (in the callbacks) has its own tag so that it can be told
     // from the other objects of the host's type.
     const SelfDesc* mSelf = nullptr;
+    // the properties that the code uses: the index in the description and the number in the program
+    std::unordered_map<size_t, uint32_t> mUsedProperties;
+    // the type that the expression that is being evaluated must have, for a property that is read by its name
+    const TypeRef* mWantedRead = nullptr;
     const void* mSelfClass = nullptr;
     char mSelfTagStorage = 0;
     Program& mProgram;

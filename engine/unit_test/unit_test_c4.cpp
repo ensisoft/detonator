@@ -173,6 +173,14 @@ std::string PlayError(const std::string& source, const std::string& name = "c4_e
 bool Contains(const std::string& text, const std::string& part)
 { return text.find(part) != std::string::npos; }
 
+template<typename T>
+std::vector<T> GetArrayVar(const game::Entity* entity, const char* name)
+{
+    const auto* var = entity->FindScriptVarByName(name);
+    TEST_REQUIRE(var);
+    return var->GetArray<T>();
+}
+
 } // namespace
 
 void unit_test_c4_entity_lifecycle()
@@ -323,6 +331,103 @@ void unit_test_c4_property_types()
     // and the other variables of the entity are its own.
     World other({MakeClass("props", "c4_props")});
     TEST_REQUIRE(other.Get("a")->GetVar<int>("count") == 0);
+}
+
+void unit_test_c4_array_properties()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const auto make = [](const std::string& script) {
+        auto klass = MakeClass("arrays", script);
+        klass->AddScriptVar(game::ScriptVar("weights", std::vector<float>{1.0f, 2.0f, 3.0f}, false));
+        klass->AddScriptVar(game::ScriptVar("offsets", std::vector<glm::vec2>{glm::vec2(1.0f, 2.0f), glm::vec2(3.0f, 4.0f)}, false));
+        klass->AddScriptVar(game::ScriptVar("steps", std::vector<int>{10, 20}, false));
+        klass->AddScriptVar(game::ScriptVar("names", std::vector<std::string>{"a", "b"}, false));
+        klass->AddScriptVar(game::ScriptVar("fixed", std::vector<int>{7, 8, 9}, true));
+        klass->AddScriptVar(game::ScriptVar("shade", base::Color4f(0.25f, 0.5f, 0.75f, 1.0f), false));
+        return klass;
+    };
+
+    WriteScript("c4_array_props", R"(
+        function Update(EntityRef e, double game_time, double dt)
+            e.weights[1] = e.weights[0] + e.weights[2]
+            e.weights[2] += 1.0
+            e.offsets[1].x = 5.0
+            e.offsets[0] = e.offsets[1]
+            e.steps[0] = e.steps[1] + e.fixed[2]
+            e.names[1] = e.names[0] .. 'x'
+            Color4f c = e.shade
+            e.shade = Color4f(c:GetBlue(), c:GetGreen(), c:GetRed(), 1.0)
+            unsigned i = 2u
+            e.steps[i - 1u] += 1
+        end
+    )");
+
+    World world({make("c4_array_props")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    runtime.Update(0.0, 0.1);
+
+    const auto weights = GetArrayVar<float>(entity, "weights");
+    TEST_REQUIRE(weights == std::vector<float>({1.0f, 4.0f, 4.0f}));
+    TEST_REQUIRE(GetArrayVar<glm::vec2>(entity, "offsets") == std::vector<glm::vec2>({glm::vec2(5.0f, 4.0f), glm::vec2(5.0f, 4.0f)}));
+    TEST_REQUIRE(GetArrayVar<int>(entity, "steps") == std::vector<int>({29, 21}));
+    TEST_REQUIRE(GetArrayVar<std::string>(entity, "names") == std::vector<std::string>({"a", "ax"}));
+    const auto shade = entity->GetVar<base::Color4f>("shade");
+    TEST_REQUIRE(real::equals(shade.Red(), 0.75f) && real::equals(shade.Blue(), 0.25f));
+
+    // the problems that the compiler can see
+    const auto body = [](const std::string& statements) {
+        return "function Update(EntityRef e, double game_time, double dt)\n" + statements + "\nend\n";
+    };
+    const auto error_of = [&](const std::string& statements) {
+        WriteScript("c4_array_props_error", body(statements));
+        World w({make("c4_array_props_error")});
+        TestLoader l;
+        engine::C4Runtime rt(nullptr, ".");
+        rt.SetDataLoader(&l);
+        try { rt.BeginPlay(w.scene.get(), nullptr); rt.Update(0.0, 0.1); }
+        catch (const engine::C4RuntimeError& error) { return std::string(error.what()); }
+        return std::string();
+    };
+    TEST_REQUIRE(Contains(error_of("e.weights[3] = 1.0"), "the index 3 is out of range, the property 'weights' has 3 elements"));
+    TEST_REQUIRE(Contains(error_of("e.weights = 1.0"), "the property 'weights' is an array of 3 elements, use an index"));
+    TEST_REQUIRE(Contains(error_of("float x = e.speed[0]"), "the property 'speed' is not an array"));
+    TEST_REQUIRE(Contains(error_of("e.fixed[0] = 1"), "the property 'fixed' is read-only"));
+    TEST_REQUIRE(Contains(error_of("e.shade = 1.0"), "the value assigned to 'shade' must be Color4f but it is float"));
+    // a run time index that is not valid is an error of the script
+    TEST_REQUIRE(Contains(error_of("unsigned i = 4u\nfloat x = e.weights[i]"), "the index 4 is out of range, the property 'weights' has 3 elements"));
+
+    // The class changed after the script was compiled, here a variable of the class was removed. The
+    // script is stopped with an error, the engine goes on.
+    WriteScript("c4_array_props_stale", R"(
+        function Update(EntityRef e, double game_time, double dt)
+            e.steps[0] = e.fixed[1]
+        end
+    )");
+    auto klass = make("c4_array_props_stale");
+    World stale({klass});
+    TestLoader stale_loader;
+    engine::C4Runtime stale_runtime(nullptr, ".");
+    stale_runtime.SetDataLoader(&stale_loader);
+    stale_runtime.BeginPlay(stale.scene.get(), nullptr);
+    stale_runtime.Update(0.0, 0.1);
+    TEST_REQUIRE(GetArrayVar<int>(stale.Get("a"), "steps")[0] == 8);
+    for (size_t i=0; i<klass->GetNumScriptVars(); ++i)
+    {
+        if (klass->GetScriptVar(i).GetName() == "fixed")
+        {
+            klass->DeleteScriptVar(i);
+            break;
+        }
+    }
+    std::string stale_error;
+    try { stale_runtime.Update(0.1, 0.1); }
+    catch (const engine::C4RuntimeError& error) { stale_error = error.what(); }
+    TEST_REQUIRE(Contains(stale_error, "property 'fixed': the variable 'fixed' does not exist anymore"));
 }
 
 void unit_test_c4_self_and_other_entities()
@@ -2081,6 +2186,7 @@ int test_main(int argc, char* argv[])
     unit_test_c4_entity_lifecycle();
     unit_test_c4_shared_script_state();
     unit_test_c4_property_types();
+    unit_test_c4_array_properties();
     unit_test_c4_self_and_other_entities();
     unit_test_c4_script_errors();
     unit_test_c4_other_runtimes_scripts();

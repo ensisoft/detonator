@@ -22,6 +22,7 @@
 #include "script/intrinsic.h"
 #include "script/native.h"
 #include "script/opcode.h"
+#include "script/property.h"
 #include "script/verify.h"
 
 namespace script
@@ -193,6 +194,10 @@ private:
                 if (!mProgram.registry || value >= mProgram.registry->Count())
                     return Fail("operand %s native function %u does not exist", name, value);
                 break;
+            case Operand::Property:
+                if ((value >> 1) >= mProgram.properties.size())
+                    return Fail("operand %s property %u does not exist", name, value >> 1);
+                break;
             case Operand::ArgBase:
                 // the more detailed window checks are done in VerifyCall.
                 if (value > fn.num_regs)
@@ -281,6 +286,20 @@ private:
                 return Fail("intrinsic result r%u is out of range", instr.a);
             if (instr.c + kIntrinsics[instr.b].args > fn.num_regs)
                 return Fail("intrinsic arguments starting at r%u are out of range", instr.c);
+        }
+        else if (instr.GetOp() == Op::CALL_PROP)
+        {
+            const auto& property = *mProgram.properties[instr.b >> 1];
+            const bool write = (instr.b & 1u) != 0;
+            const size_t value_slots = SlotCount(property.GetType());
+            // the object, the index of the element, the new value
+            const size_t slots = 1 + (property.IsArray() ? 1 : 0) + (write ? value_slots : 0);
+            if (write && property.IsReadOnly())
+                return Fail("the property '%s' is read-only", property.GetName().c_str());
+            if (!write && instr.a + value_slots > fn.num_regs)
+                return Fail("property result r%u.. is out of range", instr.a);
+            if (instr.c + slots > fn.num_regs)
+                return Fail("property arguments starting at r%u are out of range", instr.c);
         }
         else if (instr.GetOp() == Op::CALL_NATIVE)
         {

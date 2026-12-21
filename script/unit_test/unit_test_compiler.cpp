@@ -46,6 +46,7 @@
 #include "script/builtin/math.h"
 #include "script/compiler.h"
 #include "script/native.h"
+#include "script/property.h"
 #include "script/vm.h"
 #include "script/unit_test/vm_call.h"
 
@@ -2093,6 +2094,73 @@ struct Plain {
 };
 static_assert(std::is_trivially_destructible_v<Plain>);
 
+// An object that has properties that the compiler doesn't know: the host reads and writes them by their name
+struct Store {
+    std::map<std::string, std::vector<float>> floats;
+    std::map<std::string, int> ints;
+    std::map<std::string, std::string> texts;
+    Foo* target = nullptr;
+};
+bool StoreIsDead(const Store*)
+{ return false; }
+
+template<typename T>
+T& StoreItem(std::map<std::string, T>& map, std::string_view name)
+{
+    const auto it = map.find(std::string(name));
+    if (it == map.end())
+        RaiseError("there is no property '" + std::string(name) + "'");
+    return it->second;
+}
+float ReadStoreFloat(const Store* store, std::string_view name, uint32_t index)
+{
+    auto& values = StoreItem(const_cast<Store*>(store)->floats, name);
+    if (index >= values.size())
+        RaiseError("the property '" + std::string(name) + "' has no element " + std::to_string(index));
+    return values[index];
+}
+void WriteStoreFloat(Store* store, std::string_view name, uint32_t index, const float& value)
+{
+    auto& values = StoreItem(store->floats, name);
+    if (index >= values.size())
+        RaiseError("the property '" + std::string(name) + "' has no element " + std::to_string(index));
+    values[index] = value;
+}
+int ReadStoreInt(const Store* store, std::string_view name, uint32_t)
+{ return StoreItem(const_cast<Store*>(store)->ints, name); }
+void WriteStoreInt(Store* store, std::string_view name, uint32_t, const int& value)
+{ StoreItem(store->ints, name) = value; }
+std::string ReadStoreText(const Store* store, std::string_view name, uint32_t)
+{ return StoreItem(const_cast<Store*>(store)->texts, name); }
+void WriteStoreText(Store* store, std::string_view name, uint32_t, std::string_view value)
+{ StoreItem(store->texts, name) = std::string(value); }
+borrowed_ptr<Foo> ReadStoreFoo(const Store* store, std::string_view name, uint32_t)
+{
+    if (name != "target")
+        RaiseError("there is no property '" + std::string(name) + "'");
+    return store->target;
+}
+void WriteStoreFoo(Store* store, std::string_view name, uint32_t, nullable_ptr<Foo> value)
+{
+    if (name != "target")
+        RaiseError("there is no property '" + std::string(name) + "'");
+    store->target = value.get();
+}
+
+void BindStore(Registry& registry, bool all)
+{
+    registry.BindClass<Store, &StoreIsDead>("Store", Usage::Ref);
+    registry.BindPropertyRead<&ReadStoreFloat>();
+    registry.BindPropertyWrite<&WriteStoreFloat>();
+    registry.BindPropertyWrite<&WriteStoreInt>();
+    registry.BindPropertyWrite<&WriteStoreText>();
+    registry.BindPropertyRead<&ReadStoreText>();
+    registry.BindPropertyRead<&ReadStoreFoo>();
+    registry.BindPropertyWrite<&WriteStoreFoo>();
+    if (all)
+        registry.BindPropertyRead<&ReadStoreInt>();
+}
+
 void BindObjects(Registry& registry)
 {
     registry.BindClass<Foo, &FooIsDead>("Foo", Usage::Ref);
@@ -2151,6 +2219,8 @@ void BindObjects(Registry& registry)
     registry.BindClass<Plain>("Plain", Usage::Value);
     registry.BindConstructor<Plain, float>();
     registry.BindMethod<&Plain::Get>("Plain.Get");
+
+    BindStore(registry, true);
 }
 
 struct ObjScript {
@@ -8493,44 +8563,116 @@ namespace {
 struct Thing {
     Slot values[10];
     int id = 7;
+    std::string label = "thing";
+    float items[3] = {1.0f, 2.0f, 3.0f};
+    glm::vec2 points[2] = {glm::vec2(1.0f, 2.0f), glm::vec2(3.0f, 4.0f)};
+    int32_t counts[4] = {10, 20, 30, 40};
+    // how many times the host's code was called, for the tests of the mistakes
+    int reads  = 0;
+    int writes = 0;
+    // when set the properties of the host think that the data has changed since the script was compiled
+    bool stale = false;
 };
 
-float GetF(Thing* t, unsigned i)    { return t->values[i].f; }
-int GetI(Thing* t, unsigned i)      { return t->values[i].i; }
-bool GetB(Thing* t, unsigned i)     { return t->values[i].i != 0; }
-glm::vec2 GetV2(Thing* t, unsigned i) { return glm::vec2(t->values[i].v[0], t->values[i].v[1]); }
-glm::vec3 GetV3(Thing* t, unsigned i) { return glm::vec3(t->values[i].v[0], t->values[i].v[1], t->values[i].v[2]); }
-glm::vec4 GetV4(Thing* t, unsigned i) { return glm::vec4(t->values[i].v[0], t->values[i].v[1], t->values[i].v[2], t->values[i].v[3]); }
-void SetF(Thing* t, unsigned i, float v)  { t->values[i] = MakeSlot(v); }
-void SetI(Thing* t, unsigned i, int v)    { t->values[i] = MakeSlot(static_cast<int32_t>(v)); }
-void SetB(Thing* t, unsigned i, bool v)   { t->values[i] = MakeSlot(v); }
-void SetV2(Thing* t, unsigned i, glm::vec2 v) { t->values[i] = MakeSlot(v.x, v.y); }
-void SetV3(Thing* t, unsigned i, glm::vec3 v) { t->values[i] = MakeSlot(v.x, v.y, v.z); }
-void SetV4(Thing* t, unsigned i, glm::vec4 v) { t->values[i] = MakeSlot(v.x, v.y, v.z, v.w); }
+float LoadSlot(const Slot& slot, float*)         { return slot.f; }
+int32_t LoadSlot(const Slot& slot, int32_t*)     { return slot.i; }
+bool LoadSlot(const Slot& slot, bool*)           { return slot.i != 0; }
+glm::vec2 LoadSlot(const Slot& slot, glm::vec2*) { return glm::vec2(slot.v[0], slot.v[1]); }
+glm::vec3 LoadSlot(const Slot& slot, glm::vec3*) { return glm::vec3(slot.v[0], slot.v[1], slot.v[2]); }
+glm::vec4 LoadSlot(const Slot& slot, glm::vec4*) { return glm::vec4(slot.v[0], slot.v[1], slot.v[2], slot.v[3]); }
+Slot StoreSlot(float v)             { return MakeSlot(v); }
+Slot StoreSlot(int32_t v)           { return MakeSlot(v); }
+Slot StoreSlot(bool v)              { return MakeSlot(v); }
+Slot StoreSlot(const glm::vec2& v)  { return MakeSlot(v.x, v.y); }
+Slot StoreSlot(const glm::vec3& v)  { return MakeSlot(v.x, v.y, v.z); }
+Slot StoreSlot(const glm::vec4& v)  { return MakeSlot(v.x, v.y, v.z, v.w); }
+
+// the value of the property is in one of the slots of the object
+template<typename T>
+class ThingSlot : public ValueProperty<Thing, T> {
+public:
+    ThingSlot(const char* name, unsigned slot, bool read_only = false)
+      : ValueProperty<Thing, T>(name, read_only)
+      , mSlot(slot)
+    {}
+    T Read(const Thing* thing) override
+    { return LoadSlot(thing->values[mSlot], static_cast<T*>(nullptr)); }
+    void Write(Thing* thing, const T& value) override
+    { thing->values[mSlot] = StoreSlot(value); }
+private:
+    const unsigned mSlot;
+};
+
+class ThingLabel : public ValueProperty<Thing, std::string> {
+public:
+    ThingLabel() : ValueProperty("label") {}
+    std::string Read(const Thing* thing) override
+    { return thing->label; }
+    void Write(Thing* thing, const std::string& value) override
+    { thing->label = value; }
+};
+
+class ThingItems : public ValueArrayProperty<Thing, float> {
+public:
+    ThingItems(const char* name, bool read_only) : ValueArrayProperty(name, 3, read_only) {}
+    float Read(const Thing* thing, uint32_t index) override
+    {
+        ++const_cast<Thing*>(thing)->reads;
+        if (thing->stale)
+            RaiseError("the variable has changed");
+        return thing->items[index];
+    }
+    void Write(Thing* thing, const float& value, uint32_t index) override
+    {
+        ++thing->writes;
+        thing->items[index] = value;
+    }
+};
+
+class ThingPoints : public ValueArrayProperty<Thing, glm::vec2> {
+public:
+    ThingPoints() : ValueArrayProperty("points", 2) {}
+    glm::vec2 Read(const Thing* thing, uint32_t index) override
+    { return thing->points[index]; }
+    void Write(Thing* thing, const glm::vec2& value, uint32_t index) override
+    { thing->points[index] = value; }
+};
+
+class ThingCounts : public ValueArrayProperty<Thing, int32_t> {
+public:
+    ThingCounts() : ValueArrayProperty("counts", 4) {}
+    int32_t Read(const Thing* thing, uint32_t index) override
+    { return thing->counts[index]; }
+    void Write(Thing* thing, const int32_t& value, uint32_t index) override
+    { thing->counts[index] = value; }
+};
+
+class ThingStale : public ValueProperty<Thing, float> {
+public:
+    ThingStale() : ValueProperty("fragile") {}
+    float Read(const Thing* thing) override
+    {
+        if (thing->stale)
+            RaiseError("the variable was removed");
+        return 1.0f;
+    }
+    void Write(Thing* thing, const float&) override
+    {
+        if (thing->stale)
+            RaiseError("the variable was removed");
+    }
+};
+
 int ThingId(Thing* t)                     { return t->id; }
 int Describe(Thing* t)                    { return t->id * 10; }
 float OtherSpeed(Thing* t)                { return t->values[0].f; }
 
-void BindThing(Registry& registry, bool with_vec2 = true)
+void BindThing(Registry& registry)
 {
     registry.BindClass<Thing>("Thing", Usage::Ref);
     registry.BindMethod<&ThingId>("Thing.Id");
     registry.BindMethod<&Describe>("Describe");
     registry.BindMethod<&OtherSpeed>("Thing.OtherSpeed");
-    registry.BindMethod<&GetF>("Thing.GetProperty_float");
-    registry.BindMethod<&GetI>("Thing.GetProperty_int");
-    registry.BindMethod<&GetB>("Thing.GetProperty_bool");
-    if (with_vec2)
-        registry.BindMethod<&GetV2>("Thing.GetProperty_vec2");
-    registry.BindMethod<&GetV3>("Thing.GetProperty_vec3");
-    registry.BindMethod<&GetV4>("Thing.GetProperty_vec4");
-    registry.BindMethod<&SetF>("Thing.SetProperty_float");
-    registry.BindMethod<&SetI>("Thing.SetProperty_int");
-    registry.BindMethod<&SetB>("Thing.SetProperty_bool");
-    if (with_vec2)
-        registry.BindMethod<&SetV2>("Thing.SetProperty_vec2");
-    registry.BindMethod<&SetV3>("Thing.SetProperty_vec3");
-    registry.BindMethod<&SetV4>("Thing.SetProperty_vec4");
 }
 
 SelfDesc MakeThingDesc()
@@ -8541,23 +8683,21 @@ SelfDesc MakeThingDesc()
     const TypeDesc number {Type::Float, ""};
     desc.callbacks.push_back({"Update", {thing, number, number}});
     desc.callbacks.push_back({"Begin", {thing}});
-    const auto add = [&](const char* name, Type type, const char* type_name, bool read_only) {
-        PropertyDesc property;
-        property.name      = name;
-        property.type      = type;
-        property.type_name = type_name;
-        property.read_only = read_only;
-        desc.properties.push_back(property);
-    };
-    add("speed", Type::Float, "float", false);   // 0
-    add("count", Type::Int,   "int",   false);   // 1
-    add("on",    Type::Bool,  "bool",  false);   // 2
-    add("pos",   Type::Vec2,  "vec2",  false);   // 3
-    add("dir",   Type::Vec3,  "vec3",  false);   // 4
-    add("col",   Type::Vec4,  "vec4",  false);   // 5
-    add("limit", Type::Float, "float", true);    // 6
-    add("label", Type::Void,  "string", false);  // 7
-    add("origin", Type::Vec2, "vec2",  true);    // 8
+    desc.properties.push_back(std::make_shared<ThingSlot<float>>("speed", 0));        // slot 0
+    desc.properties.push_back(std::make_shared<ThingSlot<int32_t>>("count", 1));
+    desc.properties.push_back(std::make_shared<ThingSlot<bool>>("on", 2));
+    desc.properties.push_back(std::make_shared<ThingSlot<glm::vec2>>("pos", 3));
+    desc.properties.push_back(std::make_shared<ThingSlot<glm::vec3>>("dir", 4));
+    desc.properties.push_back(std::make_shared<ThingSlot<glm::vec4>>("col", 5));
+    desc.properties.push_back(std::make_shared<ThingSlot<float>>("limit", 6, true));
+    desc.properties.push_back(std::make_shared<ThingLabel>());
+    desc.properties.push_back(std::make_shared<ThingSlot<glm::vec2>>("origin", 8, true));
+    desc.properties.push_back(std::make_shared<ThingItems>("items", false));
+    desc.properties.push_back(std::make_shared<ThingItems>("fixed", true));
+    desc.properties.push_back(std::make_shared<ThingPoints>());
+    desc.properties.push_back(std::make_shared<ThingCounts>());
+    desc.properties.push_back(std::make_shared<ThingStale>());
+    desc.unsupported.push_back({"tint", "color"});
     return desc;
 }
 
@@ -8567,11 +8707,11 @@ struct ThingScript {
     Program program;
     VM vm;
 
-    explicit ThingScript(const std::string& source, bool with_vec2 = true, bool expect_ok = true)
+    explicit ThingScript(const std::string& source, bool expect_ok = true)
       : vm(1024, 32)
     {
         BindMathLibrary(registry);
-        BindThing(registry, with_vec2);
+        BindThing(registry);
         desc = MakeThingDesc();
         CompileOptions options;
         options.registry = &registry;
@@ -8601,9 +8741,21 @@ struct ThingScript {
     std::string last_error;
 };
 
-std::string ThingError(const std::string& source, bool with_vec2 = true)
+// Call the function and expect a script error that has the text.
+template<typename Script>
+bool RunError(Script& s, const char* name, std::initializer_list<Slot> args, const char* text)
 {
-    ThingScript script(source, with_vec2, false);
+    uint32_t index = 0;
+    TEST_REQUIRE(s.program.FindFunction(name, &index));
+    Slot result {};
+    std::string error;
+    const bool ok = s.vm.Call(index, args.begin(), args.size(), &result, &error);
+    return !ok && Contains(error, text);
+}
+
+std::string ThingError(const std::string& source)
+{
+    ThingScript script(source, false);
     return script.last_error;
 }
 
@@ -8732,39 +8884,11 @@ void unit_test_compile_self_properties()
     TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.origin = vec2(1.0, 1.0) end"), "the property 'origin' is read-only"));
     // but it can be read
     TEST_REQUIRE(ThingError("function Update(ThingRef t, float a, float b) t.speed = t.origin.x + t.origin.y end").empty());
-    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.label = 'x' end"), "the property 'label' has the type 'string' which is not supported yet"));
-    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) float x = t.label end"), "the property 'label' has the type 'string' which is not supported yet"));
-    // an unused property of an unsupported type is not a problem
+    // a property of a type that the language has no equivalent for (yet) can be declared, using it is an error
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) float x = t.tint end"), "the property 'tint' has the type 'color' which is not supported yet"));
+    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.tint = 1.0 end"), "the property 'tint' has the type 'color' which is not supported yet"));
+    // an unused property is not a problem
     TEST_REQUIRE(ThingError("function Update(ThingRef t, float a, float b) t.speed = 1.0 end").empty());
-    // the host must have the accessor for the type of the property
-    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) vec2 p = t.pos end", false),
-                          "the host does not provide 'Thing.GetProperty_vec2'"));
-    TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, float b) t.pos = vec2(1.0, 1.0) end", false),
-                          "the host does not provide 'Thing.SetProperty_vec2'"));
-    TEST_REQUIRE(ThingError("function Update(ThingRef t, float a, float b) t.speed = 1.0 end", false).empty());
-
-    // the host's accessors must have the right parameters. Here the getter
-    // for floats takes a float as the index.
-    {
-        Registry registry;
-        BindMathLibrary(registry);
-        BindThing(registry);
-        struct Wrong {
-            static float Get(Thing* t, int i) { return t->values[0].f + i; }
-        };
-        Registry broken;
-        broken.BindClass<Thing>("Thing", Usage::Ref);
-        broken.BindMethod<&Wrong::Get>("Thing.GetProperty_float");
-        SelfDesc desc = MakeThingDesc();
-        CompileOptions options;
-        options.registry = &broken;
-        options.self = &desc;
-        Program program;
-        Error error;
-        TEST_REQUIRE(!Compile("function Update(ThingRef t, float a, float b) float x = t.speed end", options, &program, &error));
-        TEST_REQUIRE(Contains(error.Format(), "the host's 'Thing.GetProperty_float' has the wrong parameters"));
-    }
-
     // the callbacks
     TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t) end"), "must be declared as Update(ThingRef, float, float)"));
     TEST_REQUIRE(Contains(ThingError("function Update(ThingRef t, float a, int b) end"), "must be declared as Update(ThingRef, float, float)"));
@@ -8775,6 +8899,190 @@ void unit_test_compile_self_properties()
     // the functions that are not callbacks are free to have any parameters
     TEST_REQUIRE(ThingError("function Other(int a) end").empty());
     TEST_REQUIRE(ThingError("function Other(ThingRef t, float a) end").empty());
+}
+
+void unit_test_compile_self_property_arrays()
+{
+    TEST_CASE(test::Type::Feature)
+
+    ThingScript s(R"(
+        function Sum(Self t) : float
+            return t.items[0] + t.items[1] + t.items[2]
+        end
+        function Scale(Self t, float f)
+            t.items[0] = t.items[0] * f
+            t.items[1] *= f
+            t.items[2] += 1.0
+        end
+        function At(Self t, unsigned i) : float return t.items[i] end
+        function SetAt(Self t, unsigned i, float v) t.items[i] = v end
+        function Count(Self t, unsigned i) : int return t.counts[i] * 2 end
+        function SetCount(Self t, unsigned i) t.counts[i] = t.counts[i] + 1 end
+        function Point(Self t, unsigned i) : vec2 return t.points[i] end
+        function PointX(Self t, unsigned i) : float return t.points[i].x + t.points[i].y end
+        function MovePoint(Self t, unsigned i)
+            t.points[i].x = 10.0
+            t.points[1].y += 0.5
+        end
+        function SetPoint(Self t) t.points[0] = vec2(7.0, 8.0) end
+        function Fixed(Self t) : float return t.fixed[1] end
+        function Label(Self t) : string return t.label end
+        function SetLabel(Self t, string text) t.label = text .. '!' end
+        function Fragile(Self t) : float return t.fragile end
+        function SetFragile(Self t) t.fragile = 2.0 end
+    )");
+
+    Thing thing;
+    TEST_REQUIRE(s.Call("Sum", {O(&thing)}).f == 6.0f);
+    s.Call("Scale", {O(&thing), F(2.0f)});
+    TEST_REQUIRE(thing.items[0] == 2.0f && thing.items[1] == 4.0f && thing.items[2] == 4.0f);
+    TEST_REQUIRE(s.Call("At", {O(&thing), U(1)}).f == 4.0f);
+    s.Call("SetAt", {O(&thing), U(2), F(9.0f)});
+    TEST_REQUIRE(thing.items[2] == 9.0f);
+    TEST_REQUIRE(s.Call("Count", {O(&thing), U(3)}).i == 80);
+    s.Call("SetCount", {O(&thing), U(0)});
+    TEST_REQUIRE(thing.counts[0] == 11);
+    const auto point = s.Call("Point", {O(&thing), U(1)});
+    TEST_REQUIRE(point.v[0] == 3.0f && point.v[1] == 4.0f);
+    TEST_REQUIRE(s.Call("PointX", {O(&thing), U(1)}).f == 7.0f);
+    s.Call("MovePoint", {O(&thing), U(0)});
+    TEST_REQUIRE(thing.points[0] == glm::vec2(10.0f, 2.0f));
+    TEST_REQUIRE(thing.points[1] == glm::vec2(3.0f, 4.5f));
+    s.Call("SetPoint", {O(&thing)});
+    TEST_REQUIRE(thing.points[0] == glm::vec2(7.0f, 8.0f));
+    TEST_REQUIRE(s.Call("Fixed", {O(&thing)}).f == 4.0f);
+    // strings
+    TEST_REQUIRE(Text(s.Call("Label", {O(&thing)})) == "thing");
+    s.Call("SetLabel", {O(&thing), Str("abc")});
+    TEST_REQUIRE(thing.label == "abc!");
+
+    // the index is checked by the VM when the compiler doesn't know it, the host never sees a bad one
+    TEST_REQUIRE(RunError(s, "At", {O(&thing), U(3)}, "the index 3 is out of range, the property 'items' has 3 elements"));
+    TEST_REQUIRE(RunError(s, "SetAt", {O(&thing), U(100), F(1.0f)}, "the property 'items' has 3 elements"));
+    TEST_REQUIRE(RunError(s, "Point", {O(&thing), U(2)}, "the property 'points' has 2 elements"));
+    TEST_REQUIRE(thing.items[0] == 2.0f);
+
+    // the host's code raises a script error when the data of the object is not what the property was made for
+    thing.stale = true;
+    TEST_REQUIRE(RunError(s, "Fragile", {O(&thing)}, "property 'fragile': the variable was removed"));
+    TEST_REQUIRE(RunError(s, "SetFragile", {O(&thing)}, "property 'fragile': the variable was removed"));
+    TEST_REQUIRE(RunError(s, "At", {O(&thing), U(0)}, "property 'items': the variable has changed"));
+    // and the script can be called again
+    thing.stale = false;
+    TEST_REQUIRE(s.Call("Fragile", {O(&thing)}).f == 1.0f);
+
+    // the compiler's errors
+    const auto start = std::string("function Update(ThingRef t, float a, float b) ");
+    TEST_REQUIRE(Contains(ThingError(start + "float x = t.items end"), "the property 'items' is an array of 3 elements, use an index: items[0]"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.items = 1.0 end"), "the property 'items' is an array of 3 elements"));
+    TEST_REQUIRE(Contains(ThingError(start + "float x = t.speed[0] end"), "the property 'speed' is not an array"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.speed[0] = 1.0 end"), "the property 'speed' is not an array"));
+    TEST_REQUIRE(Contains(ThingError(start + "float x = t.items[3] end"), "the index 3 is out of range, the property 'items' has 3 elements"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.items[5] = 1.0 end"), "the index 5 is out of range, the property 'items' has 3 elements"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.fixed[0] = 1.0 end"), "the property 'fixed' is read-only"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.fixed[0] += 1.0 end"), "the property 'fixed' is read-only"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.items[0] = 1 end"), "the value assigned to 'items' must be float but it is int"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.items[0.5] = 1.0 end"), "the index of the property 'items' must be unsigned"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.items[0].x = 1.0 end"), "the type 'float' has no field 'x'"));
+    TEST_REQUIRE(Contains(ThingError(start + "float x = t.items[0].x end"), "the type 'float' has no field 'x'"));
+    TEST_REQUIRE(Contains(ThingError(start + "t.points[0].z = 1.0 end"), "the type 'vec2' has no field 'z'"));
+    TEST_REQUIRE(ThingError(start + "float x = t.fixed[2] end").empty());
+}
+
+
+void unit_test_compile_properties_by_name()
+{
+    TEST_CASE(test::Type::Feature)
+
+    ObjScript s(R"(
+        function GetHealth(StoreRef s) : float
+            float h = s.health
+            return h
+        end
+        function SetHealth(StoreRef s) s.health = 2.5 end
+        function GetLevel(StoreRef s) : int
+            int v = s.level
+            return v
+        end
+        function SetLevel(StoreRef s, int v) s.level = v end
+        function SetBig(StoreRef s) s.level = 7 end
+        function GetItem(StoreRef s, unsigned i) : float
+            float v = s.items[i]
+            return v
+        end
+        function SetItem(StoreRef s, unsigned i, float v) s.items[i] = v end
+        function SetFirst(StoreRef s) s.items[0] = 1.5 end
+        function GetName(StoreRef s) : string
+            string t = s.name
+            return t
+        end
+        function SetName(StoreRef s) s.name = 'abc' end
+        function TargetValue(StoreRef s) : int
+            FooRef f = s.target
+            if f == nil then return -1 end
+            return f:GetValue()
+        end
+        function SetTarget(StoreRef s, FooRef f) s.target = f end
+        function ClearTarget(StoreRef s) s.target = nil end
+        function Returned(StoreRef s) : float return s.health end
+        function Sum(StoreRef s) : float
+            float a = s.health
+            float b = s.items[1]
+            return a + b
+        end
+    )");
+
+    Store store;
+    store.floats["health"] = {4.0f};
+    store.floats["items"] = {1.0f, 2.0f, 3.0f};
+    store.ints["level"] = 3;
+    store.texts["name"] = "bob";
+    Foo foo;
+    foo.value = 42;
+
+    TEST_REQUIRE(s.Call("GetHealth", {O(&store)}).f == 4.0f);
+    s.Call("SetHealth", {O(&store)});
+    TEST_REQUIRE(store.floats["health"][0] == 2.5f);
+    TEST_REQUIRE(s.Call("GetLevel", {O(&store)}).i == 3);
+    s.Call("SetLevel", {O(&store), MakeSlot(9)});
+    TEST_REQUIRE(store.ints["level"] == 9);
+    // a number that has no type is written as an int
+    s.Call("SetBig", {O(&store)});
+    TEST_REQUIRE(store.ints["level"] == 7);
+    // the index of an array property is given to the host
+    TEST_REQUIRE(s.Call("GetItem", {O(&store), U(2)}).f == 3.0f);
+    s.Call("SetItem", {O(&store), U(1), F(8.0f)});
+    TEST_REQUIRE(store.floats["items"][1] == 8.0f);
+    s.Call("SetFirst", {O(&store)});
+    TEST_REQUIRE(store.floats["items"][0] == 1.5f);
+    TEST_REQUIRE(s.Call("Sum", {O(&store)}).f == 10.5f);
+    TEST_REQUIRE(Text(s.Call("GetName", {O(&store)})) == "bob");
+    s.Call("SetName", {O(&store)});
+    TEST_REQUIRE(store.texts["name"] == "abc");
+    // a reference type, that can be nil
+    TEST_REQUIRE(s.Call("TargetValue", {O(&store)}).i == -1);
+    s.Call("SetTarget", {O(&store), O(&foo)});
+    TEST_REQUIRE(store.target == &foo);
+    TEST_REQUIRE(s.Call("TargetValue", {O(&store)}).i == 42);
+    s.Call("ClearTarget", {O(&store)});
+    TEST_REQUIRE(store.target == nullptr);
+
+    // the host raises a script error for a property that isn't there
+    TEST_REQUIRE(RunError(s, "GetItem", {O(&store), U(3)}, "the property 'items' has no element 3"));
+    store.floats.clear();
+    TEST_REQUIRE(RunError(s, "GetHealth", {O(&store)}, "there is no property 'health'"));
+
+    // the compiler's errors
+    const auto start = std::string("function F(StoreRef s) ");
+    // the readers are for several types: the type must be known
+    TEST_REQUIRE(Contains(ObjectError(start + "float x = s.health + 1.0 end"), "the type of the property 'health' is not known here"));
+    TEST_REQUIRE(Contains(ObjectError(start + "bool x = s.health end"), "the property 'health' of 'StoreRef' cannot be read as bool"));
+    TEST_REQUIRE(Contains(ObjectError(start + "s.health = true end"), "cannot be written as bool"));
+    TEST_REQUIRE(Contains(ObjectError(start + "s.items['a'] = 1.0 end"), "the index of the property 'items' must be unsigned"));
+    TEST_REQUIRE(ObjectError(start + "s.health = 1.0 end").empty());
+    TEST_REQUIRE(ObjectError(start + "float x = s.health end").empty());
+    // the classes that have no such properties
+    TEST_REQUIRE(Contains(ObjectError("function F(FooRef f) float x = f.health end"), "the type 'FooRef' has no field 'health'"));
 }
 
 // The methods of a class can have overloads: the same name with other parameter types. The
@@ -10531,6 +10839,8 @@ int test_main(int argc, char* argv[])
     unit_test_compile_natives();
     unit_test_compile_native_integers();
     unit_test_compile_self_properties();
+    unit_test_compile_self_property_arrays();
+    unit_test_compile_properties_by_name();
     unit_test_compile_object_types();
     unit_test_compile_import_export();
     unit_test_compile_examples();

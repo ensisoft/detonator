@@ -1121,6 +1121,16 @@ namespace script
         uint32_t setter = 0;
     };
 
+    // A way to read or write the properties of an object by their name, for the objects that
+    // have properties that are not known when the script is compiled (for example the script
+    // variables of another entity). The property is a native: (object, name, index[, value]).
+    struct PropertyAccessDesc {
+        const void* cls = nullptr;
+        Type type = Type::Void;
+        const void* type_class = nullptr;
+        uint32_t native = 0;
+    };
+
     // Select one overload of a member function to bind. The signature is the
     // function's type (with the const and the noexcept that it has).
     //
@@ -1405,6 +1415,70 @@ namespace script
             mFields.push_back(std::move(field));
         }
 
+        // Read the properties of the objects of a class by their name: `other.health`. The type of the property
+        // is the return type of the function, a class can have a reader for every type that its properties can have.
+        // The type is a primitive or a class that the host has bound (a reference type or a value type, the
+        // function returns borrowed_ptr<T> for a reference type). The properties are not known to the
+        // compiler, the name is checked by the function. The index is 0 for a property that is not an array. The function
+        // raises a script error (RaiseError) when the property does not exist or has another type.
+        //
+        // Value Read(const Entity* entity, std::string_view name, uint32_t index);
+        // registry.BindPropertyRead<&Read>();
+        template<auto Fn>
+        void BindPropertyRead()
+        {
+            using Fun = detail::Thunk<Fn, detail::NoCookie>;
+            const auto params  = Fun::Params();
+            const auto classes = Fun::ParamClasses();
+            ASSERT(params.size() == 3 && params[0] == Type::Object && params[1] == Type::String && params[2] == Type::Unsigned);
+            ASSERT(Fun::Return() != Type::Void);
+            const auto* cls = BaseClass(classes[0]);
+            ASSERT(GetClass(cls));
+            // (a reference type must be bound as one, the host decides which type it gives)
+            if (Fun::Return() == Type::Object)
+                ASSERT(GetClass(BaseClass(Fun::ReturnClass())));
+            PropertyAccessDesc desc;
+            desc.cls        = cls;
+            desc.type       = Fun::Return();
+            desc.type_class = Fun::ReturnClass();
+            ASSERT(!FindPropertyRead(cls, desc.type, desc.type_class));
+            desc.native = BindNative<Fn, detail::NoCookie>(GetClass(cls)->name + ".@read:" + std::to_string(mPropertyReads.size()), nullptr);
+            mPropertyReads.push_back(desc);
+        }
+
+        // Write the properties of the objects by their name: `other.health = 1.0`. The value is the last parameter of
+        // the function. The function is for a type like BindPropertyRead, a reference type is given
+        // as nullable_ptr<T>.
+        //
+        // void Write(Entity* entity, std::string_view name, uint32_t index, const Value& value);
+        // registry.BindPropertyWrite<&Write>();
+        template<auto Fn>
+        void BindPropertyWrite()
+        {
+            using Fun = detail::Thunk<Fn, detail::NoCookie>;
+            const auto params  = Fun::Params();
+            const auto classes = Fun::ParamClasses();
+            ASSERT(params.size() == 4 && params[0] == Type::Object && params[1] == Type::String && params[2] == Type::Unsigned);
+            ASSERT(Fun::Return() == Type::Void);
+            const auto* cls = BaseClass(classes[0]);
+            ASSERT(GetClass(cls));
+            if (params[3] == Type::Object)
+                ASSERT(GetClass(BaseClass(classes[3])));
+            PropertyAccessDesc desc;
+            desc.cls        = cls;
+            desc.type       = params[3];
+            desc.type_class = classes[3];
+            ASSERT(!FindPropertyWrite(cls, desc.type, desc.type_class));
+            desc.native = BindNative<Fn, detail::NoCookie>(GetClass(cls)->name + ".@write:" + std::to_string(mPropertyWrites.size()), nullptr);
+            mPropertyWrites.push_back(desc);
+        }
+
+        // The reader or the writer of the class (or of the class above) for the type or nullptr.
+        const PropertyAccessDesc* FindPropertyRead(const void* cls, Type type, const void* type_class) const;
+        const PropertyAccessDesc* FindPropertyWrite(const void* cls, Type type, const void* type_class) const;
+        // All the readers (or the writers) of the class and the class above.
+        std::vector<const PropertyAccessDesc*> PropertyList(const void* cls, bool write) const;
+
         // An object that every script can use by the name, for example Scene or
         // Game: `Scene:SpawnEntity(args)`. Its type in the scripts is the reference type, SceneRef. The class T must be
         // bound with BindClass and Usage::Ref. The host gives the VMs the objects with VM::SetHostGlobals,
@@ -1670,6 +1744,8 @@ namespace script
         std::vector<void*> mUserTable;
         std::vector<ClassDesc> mClasses;
         std::vector<FieldDesc> mFields;
+        std::vector<PropertyAccessDesc> mPropertyReads;
+        std::vector<PropertyAccessDesc> mPropertyWrites;
         std::vector<ConstantDesc> mConstants;
         // the names of the libraries
         std::vector<std::string> mLibraries;

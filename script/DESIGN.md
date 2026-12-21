@@ -651,14 +651,26 @@ Entity properties (the script variables of the entity class):
   entities have properties that are not known.
 - The callbacks must be declared as the engine calls them,
   `Update(Entity e, float game_time, float dt)`, otherwise it's a compile error.
-- `e.velocity` reads, `e.velocity = v` writes and `e.velocity.x = 1.0` writes a
-  component. The compiler checks the name, the type and read-only. The code
-  calls the host's accessor natives `Entity.GetProperty_<type>` and
-  `Entity.SetProperty_<type>` with the index of the variable in the class.
-  The VM and the instructions did not change.
-- Supported types: bool, int, float, vec2, vec3, vec4. The other kinds of
-  variables (strings, colors, references, arrays) can be declared but using
-  them is a compile error that says what the type is.
+- `e.velocity` reads, `e.velocity = v` writes, `e.velocity.x = 1.0` writes a
+  component (the vector is read, changed and written back, also for `+=`), and
+  `e.items[2]` / `e.items[i] = v` / `e.points[1].x = 1.0` access the elements of an array. The
+  compiler checks the name, the type, read-only, and that a property is used as an array only when it is one.
+- The properties are the host's classes (`script/property.h`): `ValueProperty<Self, T>` and
+  `ValueArrayProperty<Self, T>` (the reference versions with `borrowed_ptr<T>` and `nullable_ptr<T>` are not built yet).
+  The host derives from them and implements `T Read(const Self*[, uint32_t index])` and
+  `void Write(Self*, const T&[, uint32_t index])`. `SelfDesc::properties` holds them as `shared_ptr<Property>`.
+  The type is the template parameter: a type of the language or a class that is bound as a value class (`Color4f`).
+  An array has a fixed size that the host tells in the constructor and that the compiler bakes into the script: a
+  constant index is checked at compile time, any other index by the property class before the host's `Read`/`Write`
+  is called (the host always gets a valid index). A write to a read-only property is a compile error.
+- The code is `CALL_PROP a, property*2+write, c`. The program keeps the properties it uses (`Program::properties`) so
+  they outlive the description. `VM::CallProperty` turns a `RaiseError` of the host into a script error that names the
+  property.
+- The host's `Read`/`Write` have to check that the data is still what the property was made for and raise a script
+  error if not (the editor can change the class while a game is previewed). `engine/c4_glue.cpp` does this for every
+  access (the variable exists, has the type, the array size, is not read-only). A script variable that has no equivalent
+  in the language (entity references, material references) is declared in `SelfDesc::unsupported`: using it is a compile
+  error that says what the type is.
 
 Connected to the engine (commit `08e59d31`, "first POC C4 engine integration"):
 - `config/config.h` has `ENGINE_ENABLE_C4_SCRIPTING`. With it `engine/engine.cpp` owns an `engine::C4Runtime`
@@ -680,10 +692,56 @@ Not done yet, in this order of importance:
   script's own types) and `LuaRuntime::GetTypeEnv` has not been checked against `.c4` scripts.
   Intentional until the switch from Lua is made in one step (see the migration plan).
 - A property access finds the variable by its name (`Entity::FindScriptVarByName`)
-  so it's as slow as in Lua. An indexed accessor in `Entity` (a purely additive
-  change in `game/entity.h/.cpp`) would make it a plain array access.
-- Properties of other entities (dynamic access with inline caches).
+  so it's as slow as in Lua. A packaged game never changes its classes, its property classes could keep a
+  direct reference and skip the checks that the design mode needs.
+- Properties of other entities: the compiler and the binder are done (see "Properties by name"), the glue for
+  `game::Entity` is not.
 - The engine sets no allocator limits yet.
+
+#### Properties by name: other objects (decided and built 2026-12-22)
+
+The properties of the script's own entity are known when the script is compiled (above). The properties of any other
+object, for example the script variables of another entity (`other.health`), are not: the class is only known at the
+run time. Their access is by name, the host implements it with two functions, a reader and a writer, for each type that
+the properties can have:
+
+```cpp
+T    Read (const Self*, std::string_view name, uint32_t index);
+void Write(Self*,       std::string_view name, uint32_t index, const T& value);
+registry.BindPropertyRead<&Read>();
+registry.BindPropertyWrite<&Write>();
+```
+
+- `T` is a type of the language or a class that the host has bound (the class must be bound before the accessors that
+  use it, the binder asserts). A reference type is returned as `borrowed_ptr<T>` and written as `nullable_ptr<T>`
+  (`other.target = nil`), a value type as `T` and `const T&`. The host chooses, because a class can be bound as both.
+- A class can have one reader and one writer for each type. The functions are natives (`Class.@read:N`,
+  `Class.@write:N`) so there is no new opcode and no new VM code: the compiler emits `CALL_NATIVE` with the object, the
+  name (a string constant of the program), the index (0 when the property is not an array) and for a write the value.
+- The accessors are found through the class hierarchy (`Registry::FindPropertyRead/Write`, `PropertyList`).
+- Script syntax: `float h = other.health`, `other.health = 2.5`, `float v = other.items[i]`, `other.items[i] = v`.
+  A name that the class has as a field (`BindField`) is the field. The object can be a local or a script variable; a
+  read can be any object expression, `a[i]` element access and writes need a variable.
+- The compiler knows neither the names, nor the sizes of arrays, nor the read-only state. The accessor checks all of
+  this and raises a script error (`RaiseError`) when the property does not exist, has another type, the index is out of
+  range or the property is read-only. (Same as the self properties in the design mode, and as slow: a lookup by name per
+  access, which is what Lua does too. The compiler passes the name as a program constant so nothing is allocated.)
+- The type of a read has to come from the context, the compiler does not know it:
+  - a variable with a type (`float h = other.health`), the type of a function result (`return other.health`) and a
+    typed assignment target give it;
+  - a class that has only one reader needs no context;
+  - otherwise it is a compile error ("the type of the property 'health' is not known here"). This includes
+    `other.health += 1.0`, `1.0 + other.health` and an argument of a call.
+  - the type of a write is the type of the value. A number without a type is written as `float` or `double`
+    (decimal) or `int` or `unsigned` (integer), whichever the class has, and `nil` as the single reference type.
+- Not supported: `other.pos.x` (read the vector into a variable), `+=` and the other compound assignments (see above),
+  properties of other objects as arrays of unknown size (there is no count).
+- Open: the type of a read in operands and arguments. Options are to take the type of the other operand (cheap, does
+  not cover arguments) or an explicit form (`other.health:Float()`).
+- The glue for `game::Entity` and the scene variables is not written yet; the self properties stay as they are.
+
+The self properties keep their own mechanism (`CALL_PROP`) because the compiler knows their type: the type is checked
+at compile time and the host does not need the name.
 
 Decisions made while building it:
 - No implicit conversions between variables. (Literals are about to adapt to

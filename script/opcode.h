@@ -55,6 +55,9 @@ namespace script
         HostGlobal,
         // A native function index in the native function registry.
         Native,
+        // A property of the object that the script runs for: the index in the program's properties times two, plus one
+        // when the property is written (the instruction reads it when the bit is zero).
+        Property,
         // The first register of a window of registers used for passing
         // arguments to a callee.
         ArgBase,
@@ -311,6 +314,9 @@ namespace script
         /* calls */                                                             \
         X(CALL,     ArgBase, Func,    None)    /* result in R(a) */             \
         X(CALL_NATIVE, Reg,  Native,  ArgBase) /* R(a) = native(R(c)...) */     \
+        /* R(a) = the property b of the object R(c) (an array also has the element index in R(c+1)); or the property is */ \
+        /* written with the value after those arguments */                      \
+        X(CALL_PROP, Reg,    Property, ArgBase)                                 \
         X(CALL_INTRINSIC, Reg, Imm16, ArgBase) /* R(a) = the intrinsic b (see intrinsic.h) of R(c)... */ \
         /* R(a) = the function of another script's VM, args from R(a) */         \
         X(CALL_EXT, ArgBase, External, None)                                    \

@@ -23,6 +23,7 @@
 #include "base/assert.h"
 #include "script/native.h"
 #include "script/opcode.h"
+#include "script/property.h"
 #include "script/program.h"
 
 namespace script
@@ -451,6 +452,40 @@ const FieldDesc* Registry::FindField(const void* cls, const std::string& name) c
     return nullptr;
 }
 
+static const PropertyAccessDesc* FindAccess(const Registry& registry, const std::vector<PropertyAccessDesc>& list,
+                                            const void* cls, Type type, const void* type_class)
+{
+    for (const void* current = registry.BaseClass(cls); current; current = registry.ParentClass(current))
+    {
+        for (const auto& desc : list)
+        {
+            if (desc.cls == current && desc.type == type && desc.type_class == type_class)
+                return &desc;
+        }
+    }
+    return nullptr;
+}
+
+const PropertyAccessDesc* Registry::FindPropertyRead(const void* cls, Type type, const void* type_class) const
+{ return FindAccess(*this, mPropertyReads, cls, type, type_class); }
+
+const PropertyAccessDesc* Registry::FindPropertyWrite(const void* cls, Type type, const void* type_class) const
+{ return FindAccess(*this, mPropertyWrites, cls, type, type_class); }
+
+std::vector<const PropertyAccessDesc*> Registry::PropertyList(const void* cls, bool write) const
+{
+    std::vector<const PropertyAccessDesc*> list;
+    for (const void* current = BaseClass(cls); current; current = ParentClass(current))
+    {
+        for (const auto& desc : (write ? mPropertyWrites : mPropertyReads))
+        {
+            if (desc.cls == current)
+                list.push_back(&desc);
+        }
+    }
+    return list;
+}
+
 std::vector<std::string> Registry::FieldNames(const void* cls) const
 {
     std::vector<std::string> names;
@@ -546,6 +581,12 @@ void AppendOperand(std::string& out, const Program& program, Operand kind, const
             if (program.registry && value < program.registry->Count())
                 std::snprintf(buffer, sizeof(buffer), " native%u(%s)", value, program.registry->Get(value).name.c_str());
             else std::snprintf(buffer, sizeof(buffer), " native%u(?)", value);
+            break;
+        case Operand::Property:
+            if ((value >> 1) < program.properties.size())
+                std::snprintf(buffer, sizeof(buffer), " %s%u(%s)", (value & 1u) ? "set" : "get", value >> 1,
+                              program.properties[value >> 1]->GetName().c_str());
+            else std::snprintf(buffer, sizeof(buffer), " prop%u(?)", value >> 1);
             break;
         case Operand::Jump16:
             std::snprintf(buffer, sizeof(buffer), " %+d", static_cast<int>(static_cast<int16_t>(value)));

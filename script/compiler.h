@@ -17,6 +17,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,7 @@
 namespace script
 {
     class Registry;
+    class Property;
 
     // A type as the host describes it.
     struct TypeDesc {
@@ -47,16 +49,12 @@ namespace script
         std::vector<TypeDesc> params;
     };
 
-    // A property of the object that the script runs for. For an entity these
-    // are the variables that the entity class has.
-    struct PropertyDesc {
+    // A property of the object that the script runs for that the language has no type for (yet), for example a
+    // variable that holds a reference. It can be declared but using it is an error with its type name.
+    struct UnsupportedProperty {
         std::string name;
-        // The type of the value. Void if the type has no equivalent in the language
-        // (yet), the property can then be declared but using it is an error.
-        Type type = Type::Void;
-        // The host's name of the type, for the error message of such a property.
+        // The host's name of the type, for the error message.
         std::string type_name;
-        bool read_only = false;
     };
 
     // The scripts that run for one object (an entity), where every script
@@ -69,18 +67,16 @@ namespace script
     // expected, but not the other way around: other objects of the host type
     // have properties that are not known.
     //
-    // The registry must have these natives for reading and writing the
-    // properties, one for each type of value, with the object and the index of
-    // the property in 'properties' as the first parameters:
-    //   <type_name>.GetProperty_<type>(object, unsigned index) : type
-    //   <type_name>.SetProperty_<type>(object, unsigned index, type value)
-    // for example Entity.GetProperty_float.
+    // The properties are the host's classes (see Property in property.h): the
+    // compiler knows their type, whether they are read-only and for an array how many
+    // elements it has, and the host reads and writes the data.
     struct SelfDesc {
         // The type that the host uses for the objects, for example 'Entity'.
         // The registry must know it as a class.
         std::string type_name;
         std::vector<CallbackDesc> callbacks;
-        std::vector<PropertyDesc> properties;
+        std::vector<std::shared_ptr<Property>> properties;
+        std::vector<UnsupportedProperty> unsupported;
     };
 
     struct CompileOptions {

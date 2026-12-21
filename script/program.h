@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,7 @@
 namespace script
 {
     class Registry;
+    class Property;
 
     // A fixed size (8 bytes) instruction. See opcode.h for the operand
     // meanings.
@@ -189,6 +191,9 @@ namespace script
         // registry must be the same one that was used to produce the program
         // and it must outlive the program.
         const Registry* registry = nullptr;
+        // The properties of the object that the script runs for that the code uses (Op::CALL_PROP). The
+        // program keeps them alive, they are the host's code and data for the access.
+        std::vector<std::shared_ptr<Property>> properties;
         // The number of script variables. They are stored in the VM and
         // they are zero until the initializer has been run.
         uint32_t num_globals = 0;
