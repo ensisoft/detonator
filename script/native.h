@@ -1565,6 +1565,8 @@ namespace script
             desc.self_class = Fun::Class();
             desc.ret_class  = Fun::ReturnClass();
             desc.param_classes = Fun::ParamClasses();
+            desc.results    = Fun::Results();
+            desc.result_classes = Fun::ResultClasses();
             desc.intrinsic  = intrinsic;
             CheckReturn<Fun>(desc);
             CheckConstness<Fun>(desc);

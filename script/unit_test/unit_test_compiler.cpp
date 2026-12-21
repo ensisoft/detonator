@@ -10244,6 +10244,42 @@ void unit_test_compile_host_tostring()
     }
 }
 
+namespace lib_tuple {
+std::tuple<bool, float> Probe(float limit) { return {limit > 1.0f, limit * 2.0f}; }
+}
+
+void unit_test_compile_library_tuple()
+{
+    TEST_CASE(test::Type::Feature)
+
+    Registry registry;
+    registry.BindFunction<&lib_tuple::Probe>("probe", "Measure");
+    CompileOptions options;
+    options.registry = &registry;
+    Program program;
+    script::Error error;
+    TEST_REQUIRE(Compile(R"(
+        function f(float x) : float
+            bool ok, float twice = probe.Measure(x)
+            if ok then return twice end
+            return -1.0
+        end
+    )", options, &program, &error));
+    VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+    uint32_t index = 0;
+    TEST_REQUIRE(program.FindFunction("f", &index));
+    TEST_REQUIRE(CallOrFail(vm, index, {MakeSlot(3.0f)}).f == 6.0f);
+    TEST_REQUIRE(CallOrFail(vm, index, {MakeSlot(0.5f)}).f == -1.0f);
+
+    // the values must be taken apart in a declaration
+    Program other;
+    TEST_REQUIRE(!Compile("function f() : float return probe.Measure(1.0) end", options, &other, &error));
+    TEST_REQUIRE(Contains(error.Format(), "gives several values"));
+}
+
 void unit_test_compile_tuples()
 {
     TEST_CASE(test::Type::Feature)
@@ -10393,6 +10429,7 @@ int test_main(int argc, char* argv[])
     unit_test_compile_operators();
     unit_test_compile_host_tostring();
     unit_test_compile_tuples();
+    unit_test_compile_library_tuple();
     unit_test_compile_casts();
     unit_test_compile_constructors();
     unit_test_compile_value_class_variables();

@@ -184,8 +184,8 @@ uint32_t Registry::Add(NativeDesc desc)
 uint32_t Registry::AddLibraryFunction(NativeDesc desc)
 {
     ASSERT(!desc.library.empty() && !desc.function.empty());
-    // (the values of a tuple are for the methods, the script takes them apart in a declaration)
-    ASSERT(desc.results.empty());
+    // (a function that gives several values has no instruction, the script takes the values apart in a declaration)
+    ASSERT(desc.results.empty() || desc.intrinsic == Op::NOP);
     // the function of a library is not a method of an object
     ASSERT(!desc.self_class);
     // a library has a name that is not the name of anything else

@@ -4935,6 +4935,8 @@ private:
             offset += SlotCount(desc.params[i]);
         }
         NoteReg(base + std::max<unsigned>(offset, 1));
+        if (!desc.results.empty())
+            return FinishTupleCall(call, picked_index, base);
         if (ret.type == Type::Void)
         {
             mAsm.Emit(Op::CALL_NATIVE, base, picked_index, base);
