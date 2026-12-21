@@ -307,7 +307,7 @@ which was a mistake of the first implementation, see "Value classes" below.)
   stays `nil`. It is a compile time choice like every operator, nothing in the VM changed (a `CALL_NATIVE`). The function is the host's code, so
   a script error raised in it is reported as for any native. Not covered: the elements of a container print as the container does (type, address, count), and
   the structs of the script cannot hold host objects, so there is no nesting to handle.
-- **Operators** (`BindOperator<&fn>(Operator::Add)`) are for the value classes: the binary `+ - * / %` and the unary minus, overloaded by the types of the
+- **Operators** (`BindOperator<&fn>(Operator::Add)`) are for the value classes: the binary `+ - * / % & |` and the unary minus, overloaded by the types of the
   operands (the first does not have to be the class: `float * Pt`). The comparisons are not bindable, the objects have no `==`.
 - **Several values.** A method can return a `std::tuple<...>` (the elements are values of the language, enums or classes
   by value) and the script takes it apart in a declaration with the type of every variable: `bool ok, float mass = Physics:FindMass(node)`,

@@ -76,6 +76,8 @@ const char* OperatorName(Operator op)
         case Operator::Mul:    return "*";
         case Operator::Div:    return "/";
         case Operator::Mod:    return "%";
+        case Operator::BitAnd: return "&";
+        case Operator::BitOr:  return "|";
         case Operator::Negate: return "unary -";
         case Operator::ToString: return "tostring";
     }

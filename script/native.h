@@ -998,10 +998,12 @@ namespace script
 
     // Describes a native function that scripts can call.
     // The operators that the host can bind for its value classes (Registry::BindOperator). A script then
-    // writes a + b or -a with the objects. The comparisons are not here on purpose: the objects have no ==.
+    // writes a + b, a & b or -a with the objects. The comparisons are not here on purpose: the objects have no ==.
     enum class Operator {
         None,
         Add, Sub, Mul, Div, Mod,
+        // the bitwise operators a & b and a | b of the classes (the sets of flags and keys). The ints have their own.
+        BitAnd, BitOr,
         // the unary minus: -a
         Negate,
         // The text of an object, for tostring(a) (one parameter, the result is a string). Unlike the others this one

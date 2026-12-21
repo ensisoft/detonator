@@ -5009,6 +5009,8 @@ private:
             case ast::BinaryOp::Mul: return Operator::Mul;
             case ast::BinaryOp::Div: return Operator::Div;
             case ast::BinaryOp::Mod: return Operator::Mod;
+            case ast::BinaryOp::BitAnd: return Operator::BitAnd;
+            case ast::BinaryOp::BitOr:  return Operator::BitOr;
             default: return Operator::None;
         }
     }
