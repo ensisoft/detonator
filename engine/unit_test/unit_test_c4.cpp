@@ -578,6 +578,107 @@ void unit_test_c4_base_library()
             if not hex_ok or not hex_ok_rgb or hex_bad then e.enabled = false end
             if hex:GetRed() ~= 1.0 or hex:GetAlpha() > 0.51 or hex:GetAlpha() < 0.5 or hex_rgb:GetAlpha() ~= 1.0 or hex_rgb:GetGreen() ~= 1.0 then e.enabled = false end
             if hex_none:GetAlpha() ~= Color4f():GetAlpha() then e.enabled = false end
+            -- lerp, rand and signum (they are util functions in Lua)
+            vec2 mixed = base.lerp(vec2(0.0, 10.0), vec2(10.0, 20.0), 0.5)
+            Color4f faded = base.lerp(Color4f(0.0, 0.0, 0.0, 1.0), Color4f(1.0, 0.5, 0.0, 1.0), 0.5)
+            if base.lerp(0.0, 10.0, 0.25) ~= 2.5 or mixed.x ~= 5.0 or mixed.y ~= 15.0 then e.enabled = false end
+            if base.lerp(vec3(0.0, 0.0, 0.0), vec3(2.0, 4.0, 6.0), 0.5).z ~= 3.0 or base.lerp(vec4(0.0, 0.0, 0.0, 0.0), vec4(2.0, 4.0, 6.0, 8.0), 0.5).w ~= 4.0 then e.enabled = false end
+            if faded:GetRed() ~= 0.5 or faded:GetGreen() ~= 0.25 then e.enabled = false end
+            if base.signum(-2.5) ~= -1 or base.signum(0.0) ~= 0 or base.signum(7.0) ~= 1 then e.enabled = false end
+            if base.signum(-9) ~= -1 or base.signum(0) ~= 0 or base.signum(9) ~= 1 then e.enabled = false end
+            if base.rand(5, 5) ~= 5 or base.rand(2.0, 2.0) ~= 2.0 or base.rand(9, 3) ~= 9 then e.enabled = false end
+            bool all_in_range = true
+            bool saw_low = false
+            bool saw_high = false
+            for int n = 0, 199 do
+                int dice = base.rand(1, 6)
+                float unit = base.rand(0.0, 1.0)
+                if dice < 1 or dice > 6 or unit < 0.0 or unit > 1.0 then all_in_range = false end
+                if dice == 1 then saw_low = true end
+                if dice == 6 then saw_high = true end
+            end
+            if not all_in_range or not saw_low or not saw_high then e.enabled = false end
+            -- the doubles keep the digits that a float loses
+            double big = 10000000000.0
+            double halfway = base.lerp(big, big + 1.0, 0.5)
+            if halfway ~= 10000000000.5 then e.enabled = false end
+            bool doubles_in_range = true
+            for int n = 0, 199 do
+                double roll = base.rand(big, big + 1.0)
+                if roll < big or roll > big + 1.0 then doubles_in_range = false end
+            end
+            if not doubles_in_range or base.rand(big, big) ~= big then e.enabled = false end
+            -- the signum of a double, the random numbers of the unsigned
+            double tiny = -0.0000000000001
+            if base.signum(tiny) ~= -1 or base.signum(0.0 * tiny) ~= 0 or base.signum(big) ~= 1 then e.enabled = false end
+            unsigned edge_low = 4000000000u
+            unsigned edge_high = 4000000010u
+            bool unsigned_in_range = true
+            bool saw_low_end = false
+            bool saw_high_end = false
+            for int n = 0, 499 do
+                unsigned pick = base.rand(edge_low, edge_high)
+                if pick < edge_low or pick > edge_high then unsigned_in_range = false end
+                if pick == edge_low then saw_low_end = true end
+                if pick == edge_high then saw_high_end = true end
+            end
+            if not unsigned_in_range or not saw_low_end or not saw_high_end then e.enabled = false end
+            if base.rand(7u, 7u) ~= 7u or base.rand(9u, 3u) ~= 9u then e.enabled = false end
+            -- FBox (a util type in Lua): a rectangle that has an orientation
+            FBox fb_box = FBox(10.0, 20.0)
+            vec2 fb_center = fb_box:GetCenter()
+            if fb_box:GetWidth() ~= 10.0 or fb_box:GetHeight() ~= 20.0 or fb_center.x ~= 5.0 or fb_center.y ~= 10.0 then e.enabled = false end
+            vec2 fb_top_left = fb_box:GetTopLeft()
+            vec2 fb_top_right = fb_box:GetTopRight()
+            vec2 fb_bot_left = fb_box:GetBotLeft()
+            vec2 fb_bot_right = fb_box:GetBotRight()
+            if fb_top_left.x ~= 0.0 or fb_top_right.x ~= 10.0 or fb_top_right.y ~= 0.0 or fb_bot_left.y ~= 20.0 or fb_bot_right.x ~= 10.0 or fb_bot_right.y ~= 20.0 then e.enabled = false end
+            vec2 fb_size = fb_box:GetSize()
+            if fb_size.x ~= 10.0 or fb_size.y ~= 20.0 or fb_box:GetRotation() ~= 0.0 then e.enabled = false end
+            mat4 fb_shift = math.translate(mat4(), vec3(5.0, 6.0, 0.0))
+            FBox fb_moved = fb_box
+            fb_moved:Transform(fb_shift)
+            vec2 fb_moved_corner = fb_moved:GetTopLeft()
+            vec2 fb_original_corner = fb_box:GetTopLeft()
+            -- a copy of its own: the fb_box that was copied did not move
+            if fb_moved_corner.x ~= 5.0 or fb_moved_corner.y ~= 6.0 or fb_original_corner.x ~= 0.0 then e.enabled = false end
+            FBox fb_made = FBox(fb_shift, 10.0, 20.0)
+            vec2 fb_made_corner = fb_made:GetBotRight()
+            if fb_made_corner.x ~= 15.0 or fb_made_corner.y ~= 26.0 then e.enabled = false end
+            float fb_quarter = math.pi / 2.0
+            FBox fb_turned = FBox(math.rotate(mat4(), fb_quarter, vec3(0.0, 0.0, 1.0)), 10.0, 20.0)
+            if math.abs(fb_turned:GetRotation() - fb_quarter) > 0.001 or math.abs(fb_turned:GetWidth() - 10.0) > 0.001 then e.enabled = false end
+            fb_moved:Reset()
+            vec2 fb_reset_size = fb_moved:GetSize()
+            if fb_reset_size.x ~= 1.0 or fb_reset_size.y ~= 1.0 then e.enabled = false end
+            fb_moved:Reset(3.0, 4.0)
+            vec2 fb_reset_size2 = fb_moved:GetSize()
+            vec2 fb_reset_corner = fb_moved:GetTopLeft()
+            if fb_reset_size2.x ~= 3.0 or fb_reset_size2.y ~= 4.0 or fb_reset_corner.x ~= 0.0 then e.enabled = false end
+            -- the area, the bounding rect and the constructors that Lua doesn't have
+            FBox fb_placed = FBox(2.0, 3.0, 10.0, 20.0)
+            vec2 fb_placed_corner = fb_placed:GetTopLeft()
+            vec2 fb_placed_far = fb_placed:GetBotRight()
+            if fb_placed:GetArea() ~= 200.0 or fb_placed_corner.x ~= 2.0 or fb_placed_corner.y ~= 3.0 or fb_placed_far.x ~= 12.0 or fb_placed_far.y ~= 23.0 then e.enabled = false end
+            FBox fb_placed_moved = FBox(fb_shift, 2.0, 3.0, 10.0, 20.0)
+            vec2 fb_placed_moved_corner = fb_placed_moved:GetTopLeft()
+            if fb_placed_moved_corner.x ~= 7.0 or fb_placed_moved_corner.y ~= 9.0 then e.enabled = false end
+            FBox fb_from_rect = FBox(fb_shift, FRect(2.0, 3.0, 10.0, 20.0))
+            vec2 fb_from_rect_corner = fb_from_rect:GetBotRight()
+            if fb_from_rect_corner.x ~= 17.0 or fb_from_rect_corner.y ~= 29.0 then e.enabled = false end
+            -- the bounding rect of a box that is turned a quarter is the same size with the sides swapped
+            FBox fb_quarter_box = FBox(math.rotate(mat4(), fb_quarter, vec3(0.0, 0.0, 1.0)), 10.0, 20.0)
+            FRect fb_bounds = fb_quarter_box:GetBoundingRect()
+            if math.abs(fb_bounds:GetWidth() - 20.0) > 0.001 or math.abs(fb_bounds:GetHeight() - 10.0) > 0.001 then e.enabled = false end
+            FRect fb_plain_bounds = fb_placed:GetBoundingRect()
+            if fb_plain_bounds:GetX() ~= 2.0 or fb_plain_bounds:GetWidth() ~= 10.0 or fb_plain_bounds:GetHeight() ~= 20.0 then e.enabled = false end
+            -- the default box is the unit box, FBox(matrix) is the unit box that the matrix moves
+            FBox fb_unit = FBox()
+            FBox fb_from_matrix = FBox(fb_shift)
+            vec2 fb_unit_size = fb_unit:GetSize()
+            vec2 fb_matrix_size = fb_from_matrix:GetSize()
+            vec2 fb_matrix_corner = fb_from_matrix:GetTopLeft()
+            if fb_unit_size.x ~= 1.0 or fb_unit_size.y ~= 1.0 or fb_matrix_size.x ~= 1.0 or fb_matrix_corner.x ~= 5.0 or fb_matrix_corner.y ~= 6.0 then e.enabled = false end
             base.info('base library works')
             trace.marker('marker')
             unsigned scope = trace.enter('scope')
@@ -861,6 +962,190 @@ void unit_test_c4_wdk()
     TEST_REQUIRE(!script::Compile("function f() : string return wdk.KeyStr(3) end", options, &program, &error));
     TEST_REQUIRE(!script::Compile("function f() : string return wdk.KeyStr(KeyModifier.Alt) end", options, &program, &error));
     TEST_REQUIRE(!script::Compile("function f() : bool return wdk.TestMod(KeyModifier.Alt, 1u) end", options, &program, &error));
+}
+
+// The util library: the freestanding functions and the RandomEngine.
+void unit_test_c4_util()
+{
+    TEST_CASE(test::Type::Feature)
+
+    const std::string exists = "unit_test_c4_util_exists.txt";
+    {
+        std::ofstream stream(exists);
+        stream << "x";
+    }
+
+    WriteScript("c4_util", R"(
+        function Near(float a, float b) : bool
+            return math.abs(a - b) < 0.001
+        end
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
+            -- the matrix: translated, rotated and scaled
+            mat4 m = math.translate(mat4(), vec3(3.0, 4.0, 0.0))
+            m = math.rotate(m, 0.5, vec3(0.0, 0.0, 1.0))
+            m = math.scale(m, vec3(2.0, 3.0, 1.0))
+            vec2 pos = util.GetTranslationFromMatrix(m)
+            vec2 scale = util.GetScaleFromMatrix(m)
+            if not Near(pos.x, 3.0) or not Near(pos.y, 4.0) or not Near(scale.x, 2.0) or not Near(scale.y, 3.0) then e.enabled = false end
+            if not Near(util.GetRotationFromMatrix(m), 0.5) then e.enabled = false end
+
+            -- the vectors
+            float quarter = math.pi / 2.0
+            vec2 turned = util.RotateVectorAroundZ(vec2(1.0, 0.0), quarter)
+            if not Near(turned.x, 0.0) or not Near(turned.y, 1.0) then e.enabled = false end
+            if not Near(util.FindVectorRotationAroundZ(vec2(0.0, 1.0)), quarter) then e.enabled = false end
+            vec2 as_vector = util.ToVec2(FPoint(1.0, 2.0))
+            FPoint as_point = util.ToPoint(vec2(3.0, 4.0))
+            if as_vector.x ~= 1.0 or as_vector.y ~= 2.0 or as_point:GetX() ~= 3.0 or as_point:GetY() ~= 4.0 then e.enabled = false end
+            vec2 impulse = util.FindImpulse(vec2(1.0, 0.0), vec2(3.0, 0.0), 2.0)
+            vec2 scaled = util.ScaleVector(vec2(3.0, 4.0), 10.0)
+            if not Near(impulse.x, 4.0) or not Near(impulse.y, 0.0) or not Near(scaled.x, 6.0) or not Near(scaled.y, 8.0) then e.enabled = false end
+
+            -- the functions of base/math.h
+            if not Near(util.Distance(vec2(0.0, 0.0), vec2(3.0, 4.0)), 5.0) or not Near(util.SquareDistance(vec2(0.0, 0.0), vec2(3.0, 4.0)), 25.0) then e.enabled = false end
+            vec2 ccw = util.ComputePerpendicularVector(vec2(1.0, 2.0))
+            vec2 cw = util.ComputePerpendicularVectorCW(vec2(1.0, 2.0))
+            if ccw.x ~= -2.0 or ccw.y ~= 1.0 or cw.x ~= 2.0 or cw.y ~= -1.0 then e.enabled = false end
+            vec3 n3 = util.ComputeNormal(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))
+            vec3 n3f = util.ComputeNormalFast(vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))
+            vec2 n2 = util.ComputeNormal(vec2(0.0, 0.0), vec2(1.0, 0.0))
+            vec2 n2f = util.ComputeNormalFast(vec2(0.0, 0.0), vec2(1.0, 0.0))
+            if not Near(n3.x, 0.0) or not Near(n3.y, 0.0) or not Near(n3.z, -1.0) then e.enabled = false end
+            if math.abs(n3f.z + 1.0) > 0.01 or not Near(n2.x, 0.0) or not Near(n2.y, -1.0) or not Near(n2f.y, -1.0) then e.enabled = false end
+            -- a matrix that moves by (1, 1, 1) and scales x by 2: a position is moved, a direction is not, a normal
+            -- keeps its angle to the surface
+            mat4 stretch = math.scale(math.translate(mat4(), vec3(1.0, 1.0, 1.0)), vec3(2.0, 1.0, 1.0))
+            vec3 moved3 = util.TransformPosition(stretch, vec3(1.0, 2.0, 3.0))
+            vec4 moved4 = util.TransformPosition(stretch, vec4(1.0, 2.0, 3.0, 1.0))
+            vec4 moved2 = util.TransformPosition(stretch, vec2(1.0, 2.0))
+            if not Near(moved3.x, 3.0) or not Near(moved3.y, 3.0) or not Near(moved3.z, 4.0) then e.enabled = false end
+            if not Near(moved4.x, 3.0) or not Near(moved4.w, 1.0) or not Near(moved2.y, 3.0) or not Near(moved2.z, 1.0) or not Near(moved2.w, 1.0) then e.enabled = false end
+            vec3 dir3 = util.TransformDirection(stretch, vec3(1.0, 1.0, 0.0))
+            vec2 dir2 = util.TransformDirection(stretch, vec2(1.0, 1.0))
+            vec4 dir4 = util.TransformDirection(stretch, vec4(1.0, 1.0, 0.0, 0.0))
+            if not Near(dir3.x, 0.8944) or not Near(dir3.y, 0.4472) or not Near(dir2.x, 0.8944) or not Near(dir4.y, 0.4472) or dir4.w ~= 0.0 then e.enabled = false end
+            vec3 norm3 = util.TransformNormal(stretch, vec3(1.0, 1.0, 0.0))
+            vec2 norm2 = util.TransformNormal(stretch, vec2(1.0, 1.0))
+            vec4 norm4 = util.TransformNormal(stretch, vec4(1.0, 1.0, 0.0, 0.0))
+            if not Near(norm3.x, 0.4472) or not Near(norm3.y, 0.8944) or not Near(norm2.y, 0.8944) or not Near(norm4.x, 0.4472) or norm4.w ~= 0.0 then e.enabled = false end
+
+            -- the distance between (0, 0) and (3, 4) is 5, with the vectors and with the points
+            vec2 a = vec2(0.0, 0.0)
+            vec2 b = vec2(3.0, 4.0)
+            if util.DistanceIsLess(a, b, 5.0) or not util.DistanceIsLess(a, b, 5.1) then e.enabled = false end
+            if not util.DistanceIsLessOrEqual(a, b, 5.0) or util.DistanceIsLessOrEqual(a, b, 4.9) then e.enabled = false end
+            if util.DistanceIsMore(a, b, 5.0) or not util.DistanceIsMore(a, b, 4.9) then e.enabled = false end
+            if not util.DistanceIsMoreOrEqual(a, b, 5.0) or util.DistanceIsMoreOrEqual(a, b, 5.1) then e.enabled = false end
+            FPoint pa = FPoint(0.0, 0.0)
+            FPoint pb = FPoint(3.0, 4.0)
+            if util.DistanceIsLess(pa, pb, 5.0) or not util.DistanceIsLess(pa, pb, 5.1) then e.enabled = false end
+            if not util.DistanceIsLessOrEqual(pa, pb, 5.0) or util.DistanceIsLessOrEqual(pa, pb, 4.9) then e.enabled = false end
+            if util.DistanceIsMore(pa, pb, 5.0) or not util.DistanceIsMore(pa, pb, 4.9) then e.enabled = false end
+            if not util.DistanceIsMoreOrEqual(pa, pb, 5.0) or util.DistanceIsMoreOrEqual(pa, pb, 5.1) then e.enabled = false end
+
+            -- the global random numbers: the same seed gives the same numbers
+            util.RandomSeed(42)
+            int first = util.Random(1, 1000000)
+            float first_real = util.Random(0.0, 1.0)
+            int first_any = util.Random()
+            util.RandomSeed(42)
+            if util.Random(1, 1000000) ~= first or util.Random(0.0, 1.0) ~= first_real or util.Random() ~= first_any then e.enabled = false end
+            if util.Random(5, 5) ~= 5 or util.Random(2.0, 2.0) ~= 2.0 or util.Random(9, 3) ~= 9 then e.enabled = false end
+            bool in_range = true
+            for int n = 0, 199 do
+                int dice = util.Random(1, 6)
+                float unit = util.Random(0.0, 1.0)
+                if dice < 1 or dice > 6 or unit < 0.0 or unit > 1.0 then in_range = false end
+            end
+            if not in_range then e.enabled = false end
+
+            -- an engine of its own: a value with a state, a copy continues from the same place
+            RandomEngine one = RandomEngine()
+            RandomEngine two = RandomEngine()
+            one:Seed(7)
+            two:Seed(7)
+            int from_one = one:Random(1, 1000000)
+            float from_one_real = one:Random(0.0, 1.0)
+            int from_one_any = one:Random()
+            if two:Random(1, 1000000) ~= from_one or two:Random(0.0, 1.0) ~= from_one_real or two:Random() ~= from_one_any then e.enabled = false end
+            RandomEngine copy = one
+            if copy:Random(1, 1000000) ~= one:Random(1, 1000000) then e.enabled = false end
+
+            -- the doubles, with digits that a float does not have
+            double big = 10000000000.0
+            util.RandomSeed(5)
+            double d_first = util.Random(big, big + 1.0)
+            util.RandomSeed(5)
+            if util.Random(big, big + 1.0) ~= d_first or d_first < big or d_first > big + 1.0 then e.enabled = false end
+            if util.Random(big, big) ~= big or util.Random(big + 1.0, big) ~= big + 1.0 then e.enabled = false end
+            bool d_in_range = true
+            bool d_fraction = false
+            RandomEngine d_engine = RandomEngine()
+            d_engine:Seed(11)
+            RandomEngine d_twin = RandomEngine()
+            d_twin:Seed(11)
+            for int n = 0, 199 do
+                double roll = d_engine:Random(big, big + 1.0)
+                if roll < big or roll > big + 1.0 then d_in_range = false end
+                if roll ~= d_twin:Random(big, big + 1.0) then d_in_range = false end
+                if roll > big + 0.0000001 and roll < big + 0.9999999 then d_fraction = true end
+            end
+            if not d_in_range or not d_fraction then e.enabled = false end
+
+            -- the unsigned numbers, in a range that an int does not have
+            unsigned u_low = 4000000000u
+            unsigned u_high = 4000000010u
+            util.RandomSeed(6)
+            unsigned u_first = util.Random(u_low, u_high)
+            util.RandomSeed(6)
+            if util.Random(u_low, u_high) ~= u_first then e.enabled = false end
+            if util.Random(7u, 7u) ~= 7u or util.Random(9u, 3u) ~= 9u then e.enabled = false end
+            RandomEngine u_engine = RandomEngine()
+            RandomEngine u_twin = RandomEngine()
+            u_engine:Seed(13)
+            u_twin:Seed(13)
+            bool u_in_range = true
+            bool u_saw_low = false
+            bool u_saw_high = false
+            for int n = 0, 499 do
+                unsigned pick = u_engine:Random(u_low, u_high)
+                if pick ~= u_twin:Random(u_low, u_high) or pick < u_low or pick > u_high then u_in_range = false end
+                if pick == u_low then u_saw_low = true end
+                if pick == u_high then u_saw_high = true end
+            end
+            if not u_in_range or not u_saw_low or not u_saw_high then e.enabled = false end
+            if u_engine:Random(5u, 5u) ~= 5u then e.enabled = false end
+
+            -- the time: the epoch is not specified, only the difference of two times means something. The milliseconds
+            -- are an unsigned that starts from zero again every 49.7 days
+            double seconds = util.GetSeconds()
+            unsigned milliseconds = util.GetMilliseconds()
+            -- the same clock: the difference, modulo 2^32, is the time that has gone between the two calls
+            -- (the milliseconds are whole, so they can be a little less than the seconds: the distance has a sign, around the wrap)
+            double gone = math.fmod(math.fmod(double(milliseconds) - seconds * 1000.0, 4294967296.0) + 6442450944.0, 4294967296.0) - 2147483648.0
+            if gone < -5.0 or gone > 5000.0 then e.enabled = false end
+            unsigned later = util.GetMilliseconds()
+            if later - milliseconds > 5000u then e.enabled = false end
+
+            -- files and strings
+            string path = util.JoinPath('some', 'file.txt')
+            if path:len() < 13u or util.FileExists('no_such_file_here.txt') or not util.FileExists('unit_test_c4_util_exists.txt') then e.enabled = false end
+            if util.RandomString(12u):len() ~= 12u or util.RandomString(0u):len() ~= 0u then e.enabled = false end
+            e.label = path
+            e.count = 3
+        end
+    )");
+    World world({MakeClass("util", "c4_util")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    TEST_REQUIRE(entity->GetVar<bool>("enabled"));
+    TEST_REQUIRE(entity->GetVar<int>("count") == 3);
+    const auto label = entity->GetVar<std::string>("label");
+    TEST_REQUIRE(label.find("some") == 0 && label.find("file.txt") != std::string::npos);
+    std::remove(exists.c_str());
 }
 
 void unit_test_c4_nodes()
@@ -1805,6 +2090,7 @@ int test_main(int argc, char* argv[])
     unit_test_c4_data_library();
     unit_test_c4_gfx();
     unit_test_c4_wdk();
+    unit_test_c4_util();
     unit_test_c4_text_item();
     unit_test_c4_structs();
     unit_test_c4_vehicle_example();

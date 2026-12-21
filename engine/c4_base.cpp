@@ -25,10 +25,12 @@
 #include <string>
 #include <tuple>
 
+#include "base/box.h"
 #include "base/color4f.h"
 #include "base/easing.h"
 #include "base/logging.h"
 #include "base/math.h"
+#include "base/random.h"
 #include "base/trace.h"
 #include "base/types.h"
 #include "engine/c4_glue.h"
@@ -59,6 +61,25 @@ float MathClampFloat(float min, float max, float value)            { return math
 double MathClampDouble(double min, double max, double value)        { return math::clamp(min, max, value); }
 int32_t MathClampInt(int32_t min, int32_t max, int32_t value)       { return math::clamp(min, max, value); }
 uint32_t MathClampUnsigned(uint32_t min, uint32_t max, uint32_t value) { return math::clamp(min, max, value); }
+
+// --- from the Lua's util table: lerp, rand and signum are in the base library of C4 ---
+// (the vectors have math.lerp too, that is the function of glm. The functions here are the ones of Lua, with the color)
+float UtilLerpFloat(float y0, float y1, float t)                          { return math::lerp(y0, y1, t); }
+// (the time and the values that need the precision are doubles in C4. The interpolant is a float, as everywhere)
+double UtilLerpDouble(double y0, double y1, float t)                      { return math::lerp(y0, y1, t); }
+glm::vec2 UtilLerpVec2(const glm::vec2& y0, const glm::vec2& y1, float t)  { return math::lerp(y0, y1, t); }
+glm::vec3 UtilLerpVec3(const glm::vec3& y0, const glm::vec3& y1, float t)  { return math::lerp(y0, y1, t); }
+glm::vec4 UtilLerpVec4(const glm::vec4& y0, const glm::vec4& y1, float t)  { return math::lerp(y0, y1, t); }
+base::Color4f UtilLerpColor(const base::Color4f& y0, const base::Color4f& y1, float t) { return math::lerp(y0, y1, t); }
+// a number between min and max (both can be returned for the integers), min when max is not above it
+float UtilRandFloat(float min, float max)                                  { return base::rand(min, max); }
+double UtilRandDouble(double min, double max)                              { return base::rand(min, max); }
+int32_t UtilRandInt(int32_t min, int32_t max)                              { return base::rand(min, max); }
+uint32_t UtilRandUnsigned(uint32_t min, uint32_t max)                      { return base::rand(min, max); }
+// -1, 0 or 1
+int32_t UtilSignumFloat(float value)                                       { return math::signum(value); }
+int32_t UtilSignumDouble(double value)                                     { return math::signum(value); }
+int32_t UtilSignumInt(int32_t value)                                       { return math::signum(value); }
 
 // --- easing ---
 float EasingEase(float t, easing::Curve curve) { return easing::Ease(t, curve); }
@@ -126,6 +147,11 @@ base::FRect RectCombine(const base::FRect& lhs, const base::FRect& rhs)    { ret
 base::FRect RectIntersect(const base::FRect& lhs, const base::FRect& rhs)  { return base::Intersect<float>(lhs, rhs); }
 bool RectTestIntersect(const base::FRect& lhs, const base::FRect& rhs)     { return base::DoesIntersect(lhs, rhs); }
 
+// --- FBox ---
+// (Reset has default arguments in C++, the script has the two forms)
+void BoxResetDefault(base::FBox& box)                      { box.Reset(); }
+void BoxReset(base::FBox& box, float width, float height)  { box.Reset(width, height); }
+
 // --- Color4f ---
 std::string ColorToString(const base::Color4f& color)           { return base::ToString(color); }
 std::string ColorToHex(const base::Color4f& color)              { return base::ToHex(color); }
@@ -185,6 +211,24 @@ void BindMath(script::Registry& registry)
     registry.BindFunction<&MathClampDouble>("base", "clamp");
     registry.BindFunction<&MathClampInt>("base", "clamp");
     registry.BindFunction<&MathClampUnsigned>("base", "clamp");
+}
+
+void BindUtil(script::Registry& registry)
+{
+    // The functions of the util table of Lua that are in the base library in C4.
+    registry.BindFunction<&UtilLerpFloat>("base", "lerp");
+    registry.BindFunction<&UtilLerpDouble>("base", "lerp");
+    registry.BindFunction<&UtilLerpVec2>("base", "lerp");
+    registry.BindFunction<&UtilLerpVec3>("base", "lerp");
+    registry.BindFunction<&UtilLerpVec4>("base", "lerp");
+    registry.BindFunction<&UtilLerpColor>("base", "lerp");
+    registry.BindFunction<&UtilRandFloat>("base", "rand");
+    registry.BindFunction<&UtilRandDouble>("base", "rand");
+    registry.BindFunction<&UtilRandInt>("base", "rand");
+    registry.BindFunction<&UtilRandUnsigned>("base", "rand");
+    registry.BindFunction<&UtilSignumFloat>("base", "signum");
+    registry.BindFunction<&UtilSignumDouble>("base", "signum");
+    registry.BindFunction<&UtilSignumInt>("base", "signum");
 }
 
 void BindEasingAndTrace(script::Registry& registry)
@@ -298,6 +342,39 @@ void BindGeometry(script::Registry& registry)
     registry.BindFunction<&PointSquareDistance>("base", "PointSquareDistance");
 }
 
+void BindBox(script::Registry& registry)
+{
+    using script::Usage;
+
+    // FBox (from the util table of Lua): a rectangle that also has an orientation, the four corners. A value type.
+    // FBox(), FBox(width, height), FBox(matrix, width, height) and FBox(matrix) (the matrix transforms the unit box)
+    registry.BindClass<base::FBox>("FBox", Usage::Value);
+    registry.BindConstructor<base::FBox>();
+    registry.BindConstructor<base::FBox, float, float>();
+    registry.BindConstructor<base::FBox, glm::mat4, float, float>();
+    registry.BindConstructor<base::FBox, glm::mat4>();
+    // (the ones that Lua doesn't have) FBox(x, y, width, height), FBox(matrix, x, y, width, height), FBox(matrix, rect)
+    registry.BindConstructor<base::FBox, float, float, float, float>();
+    registry.BindConstructor<base::FBox, glm::mat4, float, float, float, float>();
+    registry.BindConstructor<base::FBox, glm::mat4, base::FRect>();
+    registry.BindMethod<&base::FBox::GetWidth>("FBox.GetWidth");
+    registry.BindMethod<&base::FBox::GetHeight>("FBox.GetHeight");
+    registry.BindMethod<&base::FBox::GetTopLeft>("FBox.GetTopLeft");
+    registry.BindMethod<&base::FBox::GetTopRight>("FBox.GetTopRight");
+    // (the Lua binds this one to GetTopRight by mistake)
+    registry.BindMethod<&base::FBox::GetBotRight>("FBox.GetBotRight");
+    registry.BindMethod<&base::FBox::GetBotLeft>("FBox.GetBotLeft");
+    registry.BindMethod<&base::FBox::GetCenter>("FBox.GetCenter");
+    registry.BindMethod<&base::FBox::GetSize>("FBox.GetSize");
+    registry.BindMethod<&base::FBox::GetRotation>("FBox.GetRotation");
+    // (the ones that Lua doesn't have)
+    registry.BindMethod<&base::FBox::GetArea>("FBox.GetArea");
+    registry.BindMethod<&base::FBox::GetBoundingRect>("FBox.GetBoundingRect");
+    registry.BindMethod<&base::FBox::Transform>("FBox.Transform");
+    registry.BindMethod<&BoxResetDefault>("FBox.Reset");
+    registry.BindMethod<&BoxReset>("FBox.Reset");
+}
+
 void BindColor(script::Registry& registry)
 {
     using script::Usage;
@@ -342,7 +419,10 @@ void BindC4Base(script::Registry& registry)
     BindMath(registry);
     BindEasingAndTrace(registry);
     BindGeometry(registry);
+    BindBox(registry);
     BindColor(registry);
+    // (after the color, one of its functions returns it)
+    BindUtil(registry);
 }
 
 } // namespace engine

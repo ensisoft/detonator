@@ -236,6 +236,7 @@ void BindC4Game(script::Registry& registry, const ClassLibrary* classlib)
     BindC4Data(registry);
     BindC4Gfx(registry);
     BindC4Wdk(registry);
+    BindC4Util(registry);
 
     // The objects of the engine: the scripts get references to them (EntityRef, EntityNodeRef ...). The ones
     // that are killed with the entity have the predicate. The text item is only valid in the function that gets it.

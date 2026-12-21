@@ -59,7 +59,7 @@
 <p>The comparison is by meaning: a C4 member that does the same job counts as the same member, even when the form is better typed or shaped for the language.</p>
 <ul>
   <li><b>Status</b> is only about coverage. <span class="chip done">Complete</span> C4 has the member. <span class="chip none">Incomplete</span> it is missing or only partly there. <span class="chip info">Extra</span> C4 has it and Lua does not.</li>
-  <li><b>Notes</b> say how C4 differs, with a tag: <span class="tag">type safe enum</span>, <span class="tag">tuple result</span>, <span class="tag">value semantics</span>, <span class="tag">more overloads</span>, <span class="tag">function form</span>, <span class="tag">constructor</span>, <span class="tag bug">Lua bug</span>, <span class="tag">C4 extra</span>, <span class="tag">explicit conversion</span>, <span class="tag">bool result</span>, <span class="tag">nil result</span>.</li>
+  <li><b>Notes</b> say how C4 differs, with a tag: <span class="tag">type safe enum</span>, <span class="tag">tuple result</span>, <span class="tag">value semantics</span>, <span class="tag">more overloads</span>, <span class="tag">function form</span>, <span class="tag">constructor</span>, <span class="tag bug">Lua bug</span>, <span class="tag">C4 extra</span>, <span class="tag">explicit conversion</span>, <span class="tag">bool result</span>, <span class="tag">nil result</span>, <span class="tag">double result</span>, <span class="tag">unsigned result</span>, <span class="tag">moved to base</span> (a member of the Lua <code>util</code> table that is in the <code>base</code> library of C4).</li>
 </ul>
 
 <h2>1. The base library, member by member</h2>
@@ -289,6 +289,139 @@ Where Lua has tables of numbers and functions that take integers, C4 has the enu
     <tr><td><code>Clear()</code></td><td><code>Clear()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
     <tr><td><code>a &amp; b</code></td><td><code>a &amp; b</code></td><td><span class="chip done">Complete</span></td><td><code>KeyBitSet &amp; KeyBitSet</code> and <code>KeyBitSet &amp; KeySymbol</code>. The bitwise operators are bound with <code>Operator::BitAnd</code> and <code>Operator::BitOr</code>, which were added to the binder for this class (<code>script/DESIGN.md</code>).</td></tr>
     <tr><td><code>a | b</code></td><td><code>a | b</code></td><td><span class="chip done">Complete</span></td><td><code>KeyBitSet | KeyBitSet</code> and <code>KeyBitSet | KeySymbol</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>5. The util library</h2>
+<p>What <code>engine/lua_util.cpp</code> binds, compared to C4. The freestanding functions and the <code>RandomEngine</code> are in <code>engine/c4_util.cpp</code> (the library <code>util</code>, tested in <code>unit_test_c4_util</code>). <code>lerp</code>, <code>rand</code>, <code>signum</code> and <code>FBox</code> moved to the <code>base</code> library (<code>engine/c4_base.cpp</code>), the rows below say so.</p>
+<h3>Moved to base</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>util.lerp(y0, y1, t)</code></td><td><code>base.lerp(y0, y1, t)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">moved to base</span> <span class="tag">more overloads</span> float, double, vec2, vec3, vec4 and Color4f. Lua has no double (the interpolant is a float).  <code>math.lerp</code> (the vectors, glm) is the library function of the language and stays too.</td></tr>
+    <tr><td><code>util.rand(min, max)</code></td><td><code>base.rand(min, max)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">moved to base</span> <span class="tag">more overloads</span> float, double, int and unsigned, both ends are possible for the integers. Gives <code>min</code> when <code>max</code> is not above it, as in Lua.</td></tr>
+    <tr><td><code>util.signum(value)</code></td><td><code>base.signum(value)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">moved to base</span> <span class="tag">more overloads</span> float, double and int. Gives an <code>int</code>: -1, 0 or 1.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>FBox</h3>
+<p><code>util.FBox</code> moves to <code>base</code> and is bound in <code>engine/c4_base.cpp</code> (tested in <code>unit_test_c4_base_library</code>).</p>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>util.FBox()</code></td><td><code>FBox()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span> <span class="tag">value semantics</span></td></tr>
+    <tr><td><code>util.FBox(w, h)</code></td><td><code>FBox(w, h)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span></td></tr>
+    <tr><td><code>util.FBox(matrix, w, h)</code></td><td><code>FBox(matrix, w, h)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span></td></tr>
+    <tr><td><code>util.FBox(matrix)</code></td><td><code>FBox(matrix)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span></td></tr>
+    <tr><td>&mdash;</td><td><code>FBox(x, y, w, h)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">constructor</span> <span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>FBox(matrix, x, y, w, h)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">constructor</span> <span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>FBox(matrix, rect)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">constructor</span> <span class="tag">C4 extra</span></td></tr>
+    <tr><td><code>FBox:GetWidth()</code></td><td><code>GetWidth()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetHeight()</code></td><td><code>GetHeight()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetSize()</code></td><td><code>GetSize()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetCenter()</code></td><td><code>GetCenter()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetRotation()</code></td><td><code>GetRotation()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetTopLeft()</code></td><td><code>GetTopLeft()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetTopRight()</code></td><td><code>GetTopRight()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetBotLeft()</code></td><td><code>GetBotLeft()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:GetBotRight()</code></td><td><code>GetBotRight()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag bug">Lua bug</span> The Lua binds the name to <code>GetTopRight</code> by mistake, so it gives the wrong corner.</td></tr>
+    <tr><td><code>FBox:Transform(matrix)</code></td><td><code>Transform(matrix)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>FBox:Reset()</code></td><td><code>Reset()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> The C++ function has default arguments, C4 has the two forms.</td></tr>
+    <tr><td><code>FBox:Reset(w, h)</code></td><td><code>Reset(w, h)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>GetArea()</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>GetBoundingRect()</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+  </tbody>
+  </table>
+</div>
+<h3>Freestanding functions</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>util.GetRotationFromMatrix(matrix)</code></td><td><code>util.GetRotationFromMatrix(mat4)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.GetScaleFromMatrix(matrix)</code></td><td><code>util.GetScaleFromMatrix(mat4)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.GetTranslationFromMatrix(matrix)</code></td><td><code>util.GetTranslationFromMatrix(mat4)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.RotateVectorAroundZ(vec, angle)</code></td><td><code>util.RotateVectorAroundZ(vec2, float)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.FindVectorRotationAroundZ(vec)</code></td><td><code>util.FindVectorRotationAroundZ(vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.ToVec2(point)</code></td><td><code>util.ToVec2(FPoint)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.ToPoint(vec)</code></td><td><code>util.ToPoint(vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.DistanceIsLess(target, current, max)</code></td><td><code>util.DistanceIsLess(target, current, max)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> <code>vec2</code> and <code>FPoint</code>.</td></tr>
+    <tr><td><code>util.DistanceIsLessOrEqual(target, current, max)</code></td><td><code>util.DistanceIsLessOrEqual(target, current, max)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> <code>vec2</code> and <code>FPoint</code>.</td></tr>
+    <tr><td><code>util.DistanceIsMore(target, current, min)</code></td><td><code>util.DistanceIsMore(target, current, min)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> <code>vec2</code> and <code>FPoint</code>.</td></tr>
+    <tr><td><code>util.DistanceIsMoreOrEqual(target, current, min)</code></td><td><code>util.DistanceIsMoreOrEqual(target, current, min)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> <code>vec2</code> and <code>FPoint</code>.</td></tr>
+    <tr><td><code>util.FindImpulse(current, target, mass)</code></td><td><code>util.FindImpulse(vec2, vec2, float)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.ScaleVector(vec, magnitude)</code></td><td><code>util.ScaleVector(vec2, float)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.GetSeconds()</code></td><td><code>util.GetSeconds()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">double result</span></td>
+    </tr>
+    <tr><td><code>util.GetMilliseconds()</code></td><td><code>util.GetMilliseconds()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">unsigned result</span></td>
+    </tr>
+    <tr><td><code>util.JoinPath(a, b)</code></td><td><code>util.JoinPath(a, b)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.FileExists(file)</code></td><td><code>util.FileExists(file)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.RandomString(length)</code></td><td><code>util.RandomString(unsigned)</code></td><td><span class="chip done">Complete</span></td><td>The length is an <code>unsigned</code>.</td></tr>
+    <tr><td>&mdash;</td><td><code>util.Distance(vec2, vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.SquareDistance(vec2, vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.ComputePerpendicularVector(vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.ComputePerpendicularVectorCW(vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.ComputeNormal(vec3, vec3, vec3)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.ComputeNormal(vec2, vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.ComputeNormalFast(vec3, vec3, vec3)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.ComputeNormalFast(vec2, vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformPosition(mat4, vec4)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformPosition(mat4, vec3)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformPosition(mat4, vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformDirection(mat4, vec4)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformDirection(mat4, vec3)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformDirection(mat4, vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformNormal(mat4, vec4)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformNormal(mat4, vec3)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.TransformNormal(mat4, vec2)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Random numbers</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>util.RandomSeed(seed)</code></td><td><code>util.RandomSeed(int)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.Random()</code></td><td><code>util.Random()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.Random(int, int)</code></td><td><code>util.Random(int, int)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>util.Random(float, float)</code></td><td><code>util.Random(float, float)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>util.Random(unsigned, unsigned)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>util.Random(double, double)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td><code>util.RandomEngine()</code></td><td><code>RandomEngine()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span> <span class="tag">value semantics</span></td></tr>
+    <tr><td><code>RandomEngine:Seed(seed)</code></td><td><code>RandomEngine:Seed(int)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>RandomEngine:Random()</code></td><td><code>RandomEngine:Random()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>RandomEngine:Random(int, int)</code></td><td><code>RandomEngine:Random(int, int)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>RandomEngine:Random(float, float)</code></td><td><code>RandomEngine:Random(float, float)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>RandomEngine:Random(unsigned, unsigned)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>RandomEngine:Random(double, double)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Not bound</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>util.FormatString(text, ...)</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound: it takes any number of arguments of any type, which the binder cannot express. The built-in <code>format(text, values...)</code> of the compiler does this job instead, with the placeholders <code>%1</code>, <code>%2</code> ... in the text.</td></tr>
+    <tr><td><code>util.ColorArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;Color4f&gt;</code>.</td></tr>
+    <tr><td><code>util.IntArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;int&gt;</code>.</td></tr>
+    <tr><td><code>util.FloatArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;float&gt;</code>.</td></tr>
+    <tr><td><code>util.BoolArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;bool&gt;</code>.</td></tr>
+    <tr><td><code>util.StringArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;string&gt;</code>.</td></tr>
+    <tr><td><code>util.Vec2ArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;vec2&gt;</code>.</td></tr>
+    <tr><td><code>util.Vec3ArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;vec3&gt;</code>.</td></tr>
+    <tr><td><code>util.Vec4ArrayInterface</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;vec4&gt;</code>.</td></tr>
+    <tr><td><code>util.StringArray</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. The list type of C4 is the built-in <code>vector&lt;string&gt;</code>.</td></tr>
+    <tr><td><code>util.EntityRefArray</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. A <code>vector</code> of references is not supported by the language yet.</td></tr>
+    <tr><td><code>util.EntityNodeRefArray</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. A <code>vector</code> of references is not supported by the language yet.</td></tr>
+    <tr><td><code>util.MaterialRefArray</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. A <code>vector</code> of references is not supported by the language yet.</td></tr>
+    <tr><td><code>util.Join(array, separator)</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound, see the lists above.</td></tr>
   </tbody>
 </table>
 </div>

@@ -45,6 +45,10 @@ namespace engine
     // the library wdk and the class KeyBitSet. BindC4Game does this too.
     void BindC4Wdk(script::Registry& registry);
 
+    // The util library of the engine (engine/c4_util.cpp): the freestanding functions of the Lua's util table and the
+    // RandomEngine. BindC4Game does this too.
+    void BindC4Util(script::Registry& registry);
+
     // Make the game's API available for the scripts by binding it to the
     // registry. The classes are Entity, EntityNode, TextItem, Scene and Tilemap (the
     // scripts have them as references: EntityRef ...) and the data types that the scripts give to the game
