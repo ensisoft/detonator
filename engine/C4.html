@@ -249,6 +249,50 @@ Lua binds two types and says that more are added when needed, so this is all of 
 </table>
 </div>
 
+<h2>4. The wdk library</h2>
+<p>What <code>engine/lua_wdk.cpp</code> binds, compared to <code>engine/c4_wdk.cpp</code> (tested in <code>unit_test_c4</code>, <code>unit_test_c4_wdk</code>).
+Where Lua has tables of numbers and functions that take integers, C4 has the enums of C++ and the functions take them. Every Lua member is Complete.</p>
+<h3>Enums</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>wdk.Keys.&lt;Name&gt;</code></td><td><code>KeySymbol.&lt;Name&gt;</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> <code>KeySymbol.KeyA</code>. The functions that take a key take the enum, a number is a compile error.</td></tr>
+    <tr><td><code>wdk.Mods.&lt;Name&gt;</code></td><td><code>KeyModifier.&lt;Name&gt;</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> The C++ enums are <code>wdk::Keysym</code>, <code>wdk::Keymod</code> and <code>wdk::MouseButton</code>, in C4 the names are written out. A modifier is the enum, and the modifiers of an event are the bits (see <code>TestMod</code>).</td></tr>
+    <tr><td><code>wdk.Buttons.&lt;Name&gt;</code></td><td><code>MouseButton.&lt;Name&gt;</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Functions</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>wdk.KeyStr(key)</code></td><td><code>wdk.KeyStr(KeySymbol)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> The name of the key. Lua takes an integer and raises an error for a number that is not a key, in C4 there is no such number.</td></tr>
+    <tr><td><code>wdk.BtnStr(button)</code></td><td><code>wdk.BtnStr(MouseButton)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
+    <tr><td><code>wdk.ModStr(mod)</code></td><td><code>wdk.ModStr(KeyModifier)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
+    <tr><td><code>wdk.ModBitStr(bits)</code></td><td><code>wdk.ModBitStr(unsigned)</code></td><td><span class="chip done">Complete</span></td><td>The modifiers as text, <code>Ctrl+Shift+Alt</code> in that order, for the bits of an event. The bits are an <code>unsigned</code>.</td></tr>
+    <tr><td><code>wdk.TestKeyDown(key)</code></td><td><code>wdk.TestKeyDown(KeySymbol)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> Is the key down now. Not available in the WASM build: it is a script error there, as in Lua.</td></tr>
+    <tr><td><code>wdk.TestMod(bits, mod)</code></td><td><code>wdk.TestMod(unsigned, KeyModifier)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> Is the modifier one of the bits. The bit of a modifier is <code>1u &lt;&lt; unsigned(KeyModifier.Control)</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>KeyBitSet</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>wdk.KeyBitSet()</code></td><td><code>KeyBitSet()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">value semantics</span> <span class="tag">constructor</span> A value: a variable needs one (<code>KeyBitSet keys = KeyBitSet()</code>), and assigning or passing it copies it.</td></tr>
+    <tr><td><code>Set(key, on)</code></td><td><code>Set(KeySymbol, bool)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
+    <tr><td><code>Test(key)</code></td><td><code>Test(KeySymbol)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
+    <tr><td><code>AnyBit()</code></td><td><code>AnyBit()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Clear()</code></td><td><code>Clear()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>a &amp; b</code></td><td><code>a &amp; b</code></td><td><span class="chip done">Complete</span></td><td><code>KeyBitSet &amp; KeyBitSet</code> and <code>KeyBitSet &amp; KeySymbol</code>. The bitwise operators are bound with <code>Operator::BitAnd</code> and <code>Operator::BitOr</code>, which were added to the binder for this class (<code>script/DESIGN.md</code>).</td></tr>
+    <tr><td><code>a | b</code></td><td><code>a | b</code></td><td><span class="chip done">Complete</span></td><td><code>KeyBitSet | KeyBitSet</code> and <code>KeyBitSet | KeySymbol</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+
 </main>
 </body>
 </html>

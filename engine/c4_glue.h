@@ -41,6 +41,10 @@ namespace engine
     // The graphics types of the engine (engine/c4_gfx.cpp): MaterialClass and Material. BindC4Game does this too.
     void BindC4Gfx(script::Registry& registry);
 
+    // The window system's keys, modifiers and mouse buttons (engine/c4_wdk.cpp): the enums KeySymbol, KeyModifier and MouseButton,
+    // the library wdk and the class KeyBitSet. BindC4Game does this too.
+    void BindC4Wdk(script::Registry& registry);
+
     // Make the game's API available for the scripts by binding it to the
     // registry. The classes are Entity, EntityNode, TextItem, Scene and Tilemap (the
     // scripts have them as references: EntityRef ...) and the data types that the scripts give to the game

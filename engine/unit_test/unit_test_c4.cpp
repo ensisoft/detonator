@@ -796,6 +796,73 @@ void unit_test_c4_gfx()
     TEST_REQUIRE(!script::Compile("function f(MaterialClassRef k) k:SetName('x') end", options, &other, &error));
 }
 
+// The window system's keys: the enums, the functions and the set of keys.
+void unit_test_c4_wdk()
+{
+    TEST_CASE(test::Type::Feature)
+
+    WriteScript("c4_wdk", R"(
+        -- (not called by the test, the state of the keyboard needs a window system. It has to compile)
+        function Polling() : bool
+            return wdk.TestKeyDown(KeySymbol.Space)
+        end
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
+            e.label = wdk.KeyStr(KeySymbol.KeyA) .. ',' .. wdk.BtnStr(MouseButton.Left) .. ',' .. wdk.ModStr(KeyModifier.Control) .. ',' .. tostring(KeySymbol.Space)
+
+            -- the modifiers of an event are bits, one bit for each modifier
+            unsigned bits = (1u << unsigned(KeyModifier.Control)) | (1u << unsigned(KeyModifier.Alt))
+            if not wdk.TestMod(bits, KeyModifier.Control) or not wdk.TestMod(bits, KeyModifier.Alt) or wdk.TestMod(bits, KeyModifier.Shift) then e.enabled = false end
+            if wdk.ModBitStr(bits) ~= 'Ctrl+Alt' or wdk.ModBitStr(0u) ~= '' then e.enabled = false end
+
+            KeyBitSet keys = KeyBitSet()
+            keys:Set(KeySymbol.KeyA, true)
+            KeyBitSet other = KeyBitSet()
+            other:Set(KeySymbol.KeyB, true)
+            if keys:Test(KeySymbol.KeyB) or other:Test(KeySymbol.KeyA) or not keys:AnyBit() then e.enabled = false end
+
+            KeyBitSet both = keys | other
+            if not both:Test(KeySymbol.KeyA) or not both:Test(KeySymbol.KeyB) or both:Test(KeySymbol.KeyC) then e.enabled = false end
+            -- and, with a set and with a key
+            KeyBitSet common = both & keys
+            if not common:Test(KeySymbol.KeyA) or common:Test(KeySymbol.KeyB) then e.enabled = false end
+            KeyBitSet only_b = both & KeySymbol.KeyB
+            if only_b:Test(KeySymbol.KeyA) or not only_b:Test(KeySymbol.KeyB) then e.enabled = false end
+            KeyBitSet with_c = keys | KeySymbol.KeyC
+            if not with_c:Test(KeySymbol.KeyA) or not with_c:Test(KeySymbol.KeyC) or with_c:Test(KeySymbol.KeyB) then e.enabled = false end
+
+            -- a value: the copy is a set of its own
+            KeyBitSet copy = keys
+            copy:Set(KeySymbol.KeyZ, true)
+            if keys:Test(KeySymbol.KeyZ) or not copy:Test(KeySymbol.KeyZ) then e.enabled = false end
+            copy:Clear()
+            if copy:AnyBit() or not keys:AnyBit() then e.enabled = false end
+            KeyBitSet empty = KeyBitSet()
+            if empty:AnyBit() then e.enabled = false end
+            e.count = 7
+        end
+    )");
+    World world({MakeClass("wdk", "c4_wdk")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+    TEST_REQUIRE(entity->GetVar<bool>("enabled"));
+    TEST_REQUIRE(entity->GetVar<int>("count") == 7);
+    TEST_REQUIRE(entity->GetVar<std::string>("label") == "KeyA,Left,Control,Space");
+
+    // the key is the enum, a number is not a key, and a modifier is not a key
+    script::Registry registry;
+    engine::BindC4Wdk(registry);
+    script::CompileOptions options;
+    options.registry = &registry;
+    script::Program program;
+    script::Error error;
+    TEST_REQUIRE(!script::Compile("function f() : string return wdk.KeyStr(3) end", options, &program, &error));
+    TEST_REQUIRE(!script::Compile("function f() : string return wdk.KeyStr(KeyModifier.Alt) end", options, &program, &error));
+    TEST_REQUIRE(!script::Compile("function f() : bool return wdk.TestMod(KeyModifier.Alt, 1u) end", options, &program, &error));
+}
+
 void unit_test_c4_nodes()
 {
     TEST_CASE(test::Type::Feature)
@@ -1737,6 +1804,7 @@ int test_main(int argc, char* argv[])
     unit_test_c4_base_library();
     unit_test_c4_data_library();
     unit_test_c4_gfx();
+    unit_test_c4_wdk();
     unit_test_c4_text_item();
     unit_test_c4_structs();
     unit_test_c4_vehicle_example();
