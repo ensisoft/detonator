@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C4 and Lua API comparison</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1d2330; --muted: #5d6677; --line: #dde1e8; --head: #f2f4f8;
+    --code-bg: #eef1f6; --done: #1f8a4c; --done-bg: #dff3e6; --part: #9a6a00; --part-bg: #fbefcf;
+    --none: #b3261e; --none-bg: #fbe0de; --info: #3b5bdb; --info-bg: #e3e9fd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171f; --fg: #e3e7ef; --muted: #98a2b5; --line: #2c3342; --head: #1c212c;
+      --code-bg: #232a38; --done: #6fd39a; --done-bg: #17382a; --part: #f0c25b; --part-bg: #3a2f12;
+      --none: #ff9a93; --none-bg: #3e1d1b; --info: #9db4ff; --info-bg: #202a52;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h3 { font-size: 16px; margin: 24px 0 6px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  p, li { max-width: 80ch; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .note { background: var(--info-bg); border-left: 4px solid var(--info); padding: 10px 14px;
+          border-radius: 4px; margin: 16px 0 24px; max-width: none; }
+  code { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--code-bg);
+         padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; table-layout: auto; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  th { background: var(--head); font-weight: 600; font-size: 13px; text-transform: uppercase;
+       letter-spacing: .03em; color: var(--muted); }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tr.total td { font-weight: 600; background: var(--head); }
+  .chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px;
+          font-weight: 600; white-space: nowrap; }
+  .done { color: var(--done); background: var(--done-bg); }
+  .part { color: var(--part); background: var(--part-bg); }
+  .none { color: var(--none); background: var(--none-bg); }
+  .info { color: var(--info); background: var(--info-bg); }
+  .tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; background: var(--code-bg);
+         color: var(--muted); border: 1px solid var(--line); margin-right: 2px; }
+  .codes code { display: inline-block; margin: 2px 2px 2px 0; white-space: normal; }
+  .wrap { overflow-x: auto; }
+  ol li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>C4 and Lua API comparison</h1>
+<p class="sub">Status of the C4 bindings compared to the Lua bindings of the engine, as of 2026-12-21.</p>
+
+<p>The comparison is by meaning: a C4 member that does the same job counts as the same member, even when the form is better typed or shaped for the language.</p>
+<ul>
+  <li><b>Status</b> is only about coverage. <span class="chip done">Complete</span> C4 has the member. <span class="chip none">Incomplete</span> it is missing or only partly there. <span class="chip info">Extra</span> C4 has it and Lua does not.</li>
+  <li><b>Notes</b> say how C4 differs, with a tag: <span class="tag">type safe enum</span>, <span class="tag">tuple result</span>, <span class="tag">value semantics</span>, <span class="tag">more overloads</span>, <span class="tag">function form</span>, <span class="tag">constructor</span>, <span class="tag">Lua bug</span>, <span class="tag">C4 extra</span>.</li>
+</ul>
+
+<h2>1. The base library, member by member</h2>
+<p>What <code>engine/lua_base.cpp</code> binds, compared to <code>engine/c4_base.cpp</code>.
+Every Lua member of the base library is Complete in C4. The value types are tested in <code>unit_test_c4</code>; <code>MapToGlobal</code>, <code>MapToLocal</code>, <code>SetFromHex</code> and <code>ToHexStr</code> are not called by a test yet.</p>
+<h3>Functions and constants</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>base.debug / info / warn / error</code></td><td><code>base.debug / info / warn / error</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>base.wrap(min, max, v)</code></td><td><code>base.wrap(min, max, v)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> Lua: float and int. C4: float, double, int and unsigned.</td></tr>
+    <tr><td><code>base.clamp(min, max, v)</code></td><td><code>base.clamp(min, max, v)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">more overloads</span> Same overloads as <code>wrap</code>.</td></tr>
+    <tr><td><code>base.Colors.&lt;Name&gt;</code></td><td><code>Color.&lt;Name&gt;</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> A typo is a compile error.</td></tr>
+    <tr><td><code>easing.Curves.&lt;Name&gt;</code></td><td><code>Easing.Curve.&lt;Name&gt;</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
+    <tr><td><code>easing.ease(t, name or int)</code></td><td><code>easing.ease(t, Easing.Curve)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> A bad curve cannot be written, so there is no &quot;No such easing curve&quot; run time error.</td></tr>
+    <tr><td><code>trace.marker(text) / (text, index)</code></td><td><code>trace.marker(text) / (text, index)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>trace.comment(text) / (text, index)</code></td><td><code>trace.comment(text) / (text, index)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>trace.enter(scope) / (scope, comment)</code></td><td><code>trace.enter(scope) / (scope, comment)</code></td><td><span class="chip done">Complete</span></td><td>Returns the scope index, 0 when nothing is traced.</td></tr>
+    <tr><td><code>trace.leave(index)</code></td><td><code>trace.leave(index)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>trace.event(name)</code></td><td><code>trace.event(name)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Color4f.FromHex(text)</code></td><td><code>base.ColorFromHex(text)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> <span class="tag">function form</span> <code>bool ok, Color4f c = base.ColorFromHex('#ff8800')</code>. Lua gives nil for a bad text, a value cannot be nil in C4: <code>c</code> is the default color when <code>ok</code> is false.</td></tr>
+    <tr><td><code>Color4f.FromEnum(name)</code></td><td><code>base.ColorFromString(name)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> <span class="tag">function form</span> <code>bool ok, Color4f c = base.ColorFromString('Red')</code>. The name is a value of the <code>Color</code> enum, found with magic_enum. Lua raises an error for an unknown name, C4 gives <code>ok = false</code>.</td></tr>
+    <tr><td>&mdash;</td><td><code>base.PointDistance(a, b)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <span class="tag">function form</span> Same as <code>a:Distance(b)</code>.</td></tr>
+    <tr><td>&mdash;</td><td><code>base.PointSquareDistance(a, b)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <span class="tag">function form</span> Same as <code>a:SquareDistance(b)</code>.</td></tr>
+    <tr><td>&mdash;</td><td><code>base.TestRectIntersection(a, b)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <span class="tag">function form</span> Same as <code>a:TestIntersect(b)</code>.</td></tr>
+    <tr><td>&mdash;</td><td><code>base.IntersectRect(a, b)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <span class="tag">function form</span> Same as <code>a:Intersect(b)</code>.</td></tr>
+    <tr><td>&mdash;</td><td><code>base.CombineRect(a, b)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <span class="tag">function form</span> Same as <code>a:Combine(b)</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>FRect</h3>
+<p>A value type: <code>FRect r = FRect(0.0, 0.0, 10.0, 10.0)</code>.</p>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>FRect()  FRect(x, y, w, h)</code></td><td><code>FRect()  FRect(x, y, w, h)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span></td></tr>
+    <tr><td><code>GetX GetY GetWidth GetHeight</code></td><td><code>GetX GetY GetWidth GetHeight</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>SetX SetY SetWidth SetHeight</code></td><td><code>SetX SetY SetWidth SetHeight</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>IsEmpty</code></td><td><code>IsEmpty</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Copy</code></td><td><code>(assignment)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">value semantics</span> <code>FRect b = a</code> copies.</td></tr>
+    <tr><td><code>Resize(x, y) / (FSize) / (vec2)</code></td><td><code>Resize(x, y) / (FSize) / (vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Grow(x, y) / (FSize) / (vec2)</code></td><td><code>Grow(x, y) / (FSize) / (vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Move(x, y) / (FPoint) / (vec2)</code></td><td><code>Move(x, y) / (FPoint) / (vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Translate(x, y) / (FPoint) / (vec2)</code></td><td><code>Translate(x, y) / (FPoint) / (vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>TestPoint(x, y) / (FPoint) / (vec2)</code></td><td><code>TestPoint(x, y) / (FPoint) / (vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>MapToGlobal(x, y) / (FPoint) / (vec2)</code></td><td><code>MapToGlobal(x, y) / (FPoint) / (vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>MapToLocal(x, y) / (FPoint) / (vec2)</code></td><td><code>MapToLocal(x, y) / (FPoint) / (vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>GetQuadrants</code></td><td><code>GetQuadrants</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> <code>FRect a, FRect b, FRect c, FRect d = r:GetQuadrants()</code></td></tr>
+    <tr><td><code>GetCorners</code></td><td><code>GetCorners</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> Four points, taken apart the same way.</td></tr>
+    <tr><td><code>GetCenter</code></td><td><code>GetCenter</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Combine(other)</code></td><td><code>Combine(other)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Intersect(other)</code></td><td><code>Intersect(other)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>TestIntersect(other)</code></td><td><code>TestIntersect(other)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>tostring(rect)</code></td><td><code>tostring(rect)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>GetPosition  GetSize  ToString</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+  </tbody>
+</table>
+</div>
+<h3>FSize</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>FSize()  FSize(w, h)</code></td><td><code>FSize()  FSize(w, h)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span></td></tr>
+    <tr><td><code>GetWidth GetHeight IsZero</code></td><td><code>GetWidth GetHeight IsZero</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Copy</code></td><td><code>(assignment)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">value semantics</span></td></tr>
+    <tr><td><code>size * scalar</code></td><td><code>size * scalar</code></td><td><span class="chip done">Complete</span></td><td>C4 also has <code>scalar * size</code>.</td></tr>
+    <tr><td><code>size + size, size - size</code></td><td><code>size + size, size - size</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>tostring(size)</code></td><td><code>tostring(size)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>ToVector  ToString</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <code>ToVector</code> gives a <code>vec2</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>FPoint</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>FPoint()  FPoint(x, y)</code></td><td><code>FPoint()  FPoint(x, y)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span></td></tr>
+    <tr><td><code>GetX GetY SetX SetY</code></td><td><code>GetX GetY SetX SetY</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Copy</code></td><td><code>(assignment)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">value semantics</span></td></tr>
+    <tr><td><code>Distance(other) SquareDistance(other)</code></td><td><code>Distance(other) SquareDistance(other)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>point + point, point - point</code></td><td><code>point + point, point - point</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>tostring(point)</code></td><td><code>tostring(point)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>point * scalar, scalar * point  ToVector  ToString</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <code>ToVector</code> gives a <code>vec2</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Color4f</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>Color4f()  (r, g, b, a floats)  (r, g, b, a ints)</code></td><td><code>Color4f()  (r, g, b, a floats)  (r, g, b, a ints)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span> Floats are 0.0 ... 1.0, ints 0 ... 255.</td></tr>
+    <tr><td><code>Color4f.FromEnum(int or name)</code></td><td><code>Color4f(Color.Red)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> <span class="tag">constructor</span> The enum instead of an integer or a string. A name that is only known at run time goes through <code>base.ColorFromString</code>.</td></tr>
+    <tr><td><code>Color4f.FromHex(text)</code></td><td><code>base.ColorFromHex(text)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> <span class="tag">function form</span> See the functions above.</td></tr>
+    <tr><td><code>GetRed GetGreen GetBlue GetAlpha</code></td><td><code>GetRed GetGreen GetBlue GetAlpha</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>SetRed SetGreen SetBlue SetAlpha</code></td><td><code>SetRed SetGreen SetBlue SetAlpha</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>SetColor(int or name)</code></td><td><code>SetColor(Color)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span></td></tr>
+    <tr><td><code>SetFromHex(text)</code></td><td><code>SetFromHex(text)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">Lua bug</span> C4 assigns the color and returns true when the text is a color. Lua has the test the wrong way round (<code>if (FromHex(...)) return false;</code>) and does not assign a valid color.</td></tr>
+    <tr><td><code>ToHexStr</code></td><td><code>ToHexStr</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>Copy</code></td><td><code>(assignment)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">value semantics</span></td></tr>
+    <tr><td><code>color * float, color / float</code></td><td><code>color * float, color / float</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>tostring(color)</code></td><td><code>tostring(color)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>ToString</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+</main>
+</body>
+</html>

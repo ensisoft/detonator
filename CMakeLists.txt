@@ -387,6 +387,7 @@ add_library(GameLib
     game/timeline_transform_animator.cpp)
 add_library(EngineLib
     engine/audio.cpp
+    engine/c4_base.cpp
     engine/c4_game_runtime.cpp
     engine/c4_glue.cpp
     engine/camera.cpp

@@ -30,9 +30,11 @@
 #include "base/color4f.h"
 #include "base/logging.h"
 #include "engine/c4_game_runtime.h"
+#include "engine/c4_glue.h"
 #include "engine/classlib.h"
 #include "engine/context.h"
 #include "engine/event.h"
+#include "engine/state.h"
 #include "engine/loader.h"
 #include "game/entity.h"
 #include "game/entity_class.h"
@@ -507,6 +509,96 @@ void unit_test_c4_include()
     const auto error = PlayError("include('c4_common_broken')\nfunction Update(EntityRef e, double t, double dt) end");
     TEST_REQUIRE(Contains(error, "c4_common_broken:2:10:"));
     TEST_REQUIRE(Contains(error, "the returned value must be int"));
+}
+
+// The base library: the geometry types, the color, the math functions and the logging.
+void unit_test_c4_base_library()
+{
+    TEST_CASE(test::Type::Feature)
+
+    WriteScript("c4_base_library", R"(
+        function BeginPlay(EntityRef e, SceneRef scene, TilemapRef map)
+            FPoint a = FPoint(1.0, 2.0)
+            FPoint b = FPoint(4.0, 6.0)
+            FPoint c = a + b - FPoint(1.0, 1.0)
+            e.speed = a:Distance(b) + c:GetX()
+            if base.PointDistance(a, b) ~= a:Distance(b) or base.PointSquareDistance(a, b) ~= a:SquareDistance(b) then e.enabled = false end
+            if base.PointDistance(a, b) ~= 5.0 or base.PointSquareDistance(a, b) ~= 25.0 then e.enabled = false end
+
+            FRect r = FRect(10.0, 20.0, 100.0, 50.0)
+            r:Move(FPoint(1.0, 2.0))
+            r:Resize(vec2(30.0, 40.0))
+            r:Grow(1.0, 1.0)
+            FPoint center = r:GetCenter()
+            e.velocity = vec2(center:GetX(), r:GetWidth())
+
+            FRect q1, FRect q2, FRect q3, FRect q4 = r:GetQuadrants()
+            FPoint p1, FPoint p2, _, _ = r:GetCorners()
+            FSize size = FSize(2.0, 3.0) * 2.0 + FSize(1.0, 1.0)
+            double low = 0.0
+            double high = 1.5
+            double value = 9.0
+            double clamped = base.clamp(low, high, value)
+            double wrapped = base.wrap(low, 10.0 + low, 3.0 + low)
+            unsigned ulow = 2u
+            unsigned uhigh = 5u
+            unsigned uclamped = base.clamp(ulow, uhigh, 9u) + base.wrap(ulow, uhigh, 1u)
+            e.count = int(clamped * 10.0 + wrapped) - 18 + int(uclamped) - 10 + base.clamp(0, 10, 25) + int(q1:GetWidth() + q4:GetWidth()) + int(size:GetHeight())
+            if not r:TestPoint(5.0, 5.0) or r:TestPoint(vec2(100.0, 100.0)) then e.enabled = false end
+            if not r:TestPoint(FPoint(5.0, 5.0)) or not r:TestIntersect(r) then e.enabled = false end
+
+            FRect ra = FRect(0.0, 0.0, 10.0, 10.0)
+            FRect rb = FRect(5.0, 5.0, 10.0, 10.0)
+            FRect rc = FRect(50.0, 50.0, 1.0, 1.0)
+            FRect overlap = base.IntersectRect(ra, rb)
+            FRect both = base.CombineRect(ra, rb)
+            if not base.TestRectIntersection(ra, rb) or base.TestRectIntersection(ra, rc) then e.enabled = false end
+            if overlap:GetX() ~= 5.0 or overlap:GetWidth() ~= 5.0 or both:GetWidth() ~= 15.0 or both:GetHeight() ~= 15.0 then e.enabled = false end
+            if overlap:GetX() ~= ra:Intersect(rb):GetX() or both:GetWidth() ~= ra:Combine(rb):GetWidth() then e.enabled = false end
+
+            if tostring(FPoint(1.0, 2.0)) ~= FPoint(1.0, 2.0):ToString() or tostring(FSize(3.0, 4.0)) ~= FSize(3.0, 4.0):ToString() then e.enabled = false end
+            if tostring(ra) ~= ra:ToString() or tostring(Color4f(Color.Red)) ~= Color4f(Color.Red):ToString() then e.enabled = false end
+            if tostring(FPoint(1.0, 2.0)) == '' or tostring(ra) == '' or tostring(rb) == tostring(ra) then e.enabled = false end
+
+            Color4f red = Color4f(Color.Red)
+            Color4f half = Color4f(1.0, 0.5, 0.0, 1.0) * 0.5
+            Color4f bytes = Color4f(255, 0, 0, 255)
+            half:SetBlue(1.0)
+            e.tint = vec4(red:GetRed() + bytes:GetRed(), half:GetGreen(), half:GetBlue(), half:GetAlpha())
+            bool hex_ok, Color4f hex = base.ColorFromHex('#ff800080')
+            bool hex_ok_rgb, Color4f hex_rgb = base.ColorFromHex('#00ff00')
+            bool hex_bad, Color4f hex_none = base.ColorFromHex('nonsense')
+            bool name_ok, Color4f named = base.ColorFromString('Red')
+            bool name_bad, Color4f unnamed = base.ColorFromString('NoSuchColor')
+            if not name_ok or name_bad or named:GetRed() ~= 1.0 or named:GetGreen() ~= 0.0 or unnamed:GetAlpha() ~= Color4f():GetAlpha() then e.enabled = false end
+            if tostring(named) ~= tostring(Color4f(Color.Red)) then e.enabled = false end
+            if not hex_ok or not hex_ok_rgb or hex_bad then e.enabled = false end
+            if hex:GetRed() ~= 1.0 or hex:GetAlpha() > 0.51 or hex:GetAlpha() < 0.5 or hex_rgb:GetAlpha() ~= 1.0 or hex_rgb:GetGreen() ~= 1.0 then e.enabled = false end
+            if hex_none:GetAlpha() ~= Color4f():GetAlpha() then e.enabled = false end
+            base.info('base library works')
+            trace.marker('marker')
+            unsigned scope = trace.enter('scope')
+            trace.leave(scope)
+        end
+    )");
+    World world({MakeClass("base_library", "c4_base_library")});
+    auto* entity = world.Get("a");
+    TestLoader loader;
+    engine::C4Runtime runtime(nullptr, ".");
+    runtime.SetDataLoader(&loader);
+    runtime.BeginPlay(world.scene.get(), nullptr);
+
+    // distance 5 + (1 + 4 - 1)
+    TEST_REQUIRE(real::equals(entity->GetVar<float>("speed"), 9.0f));
+    // the rect was 10,20 100x50, moved to 1,2 and 30x40 and grown by 1,1 (the rect is 1,2 31x41)
+    TEST_REQUIRE(entity->GetVar<glm::vec2>("velocity") == glm::vec2(1.0f + 31.0f / 2.0f, 31.0f));
+    TEST_REQUIRE(entity->GetVar<int>("count") == 10 + 31 + 7);
+    TEST_REQUIRE(entity->GetVar<bool>("enabled"));
+    const auto tint = entity->GetVar<glm::vec4>("tint");
+    TEST_REQUIRE(real::equals(tint.x, 2.0f));
+    TEST_REQUIRE(real::equals(tint.y, 0.25f));
+    TEST_REQUIRE(real::equals(tint.z, 1.0f));
+    TEST_REQUIRE(real::equals(tint.w, 0.5f));
 }
 
 void unit_test_c4_nodes()
@@ -1447,6 +1539,7 @@ int test_main(int argc, char* argv[])
     unit_test_c4_other_runtimes_scripts();
     unit_test_c4_include();
     unit_test_c4_nodes();
+    unit_test_c4_base_library();
     unit_test_c4_text_item();
     unit_test_c4_structs();
     unit_test_c4_vehicle_example();
