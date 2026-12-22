@@ -45,6 +45,9 @@
 #include "graphics/material_class.h"
 #include "script/compiler.h"
 #include "script/vm.h"
+#include "uikit/widget.h"
+#include "uikit/widget_def.h"
+#include "uikit/window.h"
 
 // The tests of the C4 runtime and of the game's API for C4 scripts.
 // The scripts are written to files and loaded the way the engine loads them.
@@ -1067,6 +1070,367 @@ void unit_test_c4_wdk()
     TEST_REQUIRE(!script::Compile("function f() : string return wdk.KeyStr(3) end", options, &program, &error));
     TEST_REQUIRE(!script::Compile("function f() : string return wdk.KeyStr(KeyModifier.Alt) end", options, &program, &error));
     TEST_REQUIRE(!script::Compile("function f() : bool return wdk.TestMod(KeyModifier.Alt, 1u) end", options, &program, &error));
+}
+
+
+// The UI: the widgets are a class hierarchy of references (Widget is the root), the window and the widgets
+// are only valid in the function that gets them, and the action and the style property are values.
+uik::WidgetAction MakeTestAction(int kind)
+{
+    uik::WidgetAction action;
+    action.name = "button";
+    action.id   = "id1";
+    if (kind == 0)
+    {
+        action.type  = uik::WidgetActionType::ButtonPress;
+        action.value = true;
+    }
+    else if (kind == 1)
+    {
+        action.type  = uik::WidgetActionType::ValueChange;
+        action.value = 2.5f;
+    }
+    else if (kind == 2)
+    {
+        action.type  = uik::WidgetActionType::SingleItemSelect;
+        action.value = uik::ListItem {"second", 1};
+    }
+    else if (kind == 3)
+    {
+        action.type  = uik::WidgetActionType::ValueChange;
+        action.value = std::string("text");
+    }
+    else
+    {
+        action.type  = uik::WidgetActionType::ValueChange;
+        action.value = 7;
+    }
+    return action;
+}
+
+void unit_test_c4_uik()
+{
+    TEST_CASE(test::Type::Feature)
+
+    script::Registry registry;
+    engine::BindC4Base(registry);
+    engine::BindC4Uik(registry);
+    registry.BindMethod<&MakeTestAction>("MakeTestAction");
+
+    const std::string source = R"(
+        function TextOfLabel(WindowRef w) : string
+            WidgetRef widget = w:FindWidgetByName('label')
+            LabelRef label = widget as Label
+            if label == nil then return 'not a label' end
+            label:SetText('hello')
+            return label:GetText()
+        end
+        function WrongCast(WindowRef w) : bool
+            WidgetRef widget = w:FindWidgetByName('label')
+            PushButtonRef button = widget as PushButton
+            return button == nil
+        end
+        function Missing(WindowRef w) : bool
+            return w:FindWidgetByName('nothing') == nil and w:FindWidgetById('nothing') == nil
+        end
+        -- the methods of Widget work for the derived references
+        function Common(WindowRef w) : string
+            WidgetRef widget = w:FindWidget('button')
+            PushButtonRef button = widget as PushButton
+            button:SetName('renamed')
+            button:SetSize(30.0, 20.0)
+            button:SetPosition(FPoint(1.0, 2.0))
+            button:Translate(1.0, 1.0)
+            button:Grow(2.0, 2.0)
+            button:Enable(false)
+            button:SetText('ok')
+            FSize size = button:GetSize()
+            FPoint pos = button:GetPosition()
+            return button:GetName() .. ',' .. tostring(button:IsEnabled()) .. ',' .. button:GetText() .. ',' ..
+                   tostring(size:GetWidth()) .. ',' .. tostring(size:GetHeight()) .. ',' .. tostring(pos:GetX()) .. ',' .. tostring(pos:GetY())
+        end
+        function SameWidget(WindowRef w) : bool
+            WidgetRef widget = w:FindWidget('button')
+            PushButtonRef button = widget as PushButton
+            return button:GetId() == widget:GetId()
+        end
+        function TypeOf(WindowRef w, string name) : WidgetType
+            WidgetRef widget = w:FindWidgetByName(name)
+            return widget:GetType()
+        end
+        function Flags(WindowRef w) : bool
+            WidgetRef widget = w:FindWidgetByName('button')
+            widget:SetFlag(WidgetFlags.VisibleInGame, false)
+            if widget:IsVisible() or widget:TestFlag(WidgetFlags.VisibleInGame) then return false end
+            widget:SetVisible(true)
+            return widget:IsVisible() and widget:TestFlag(WidgetFlags.Enabled)
+        end
+        function Style(WindowRef w) : string
+            WidgetRef widget = w:FindWidgetByName('button')
+            bool had, StyleProperty none = widget:GetStyleProperty('size')
+            if had or widget:HasStyleProperty('size') then return 'has' end
+            widget:SetStyleProperty('size', 12)
+            widget:SetStyleProperty('scale', 1.5)
+            widget:SetStyleProperty('visible', true)
+            widget:SetStyleProperty('font', 'arial')
+            widget:SetStyleProperty('color', Color4f(1.0, 0.0, 0.0, 1.0))
+            bool has_size, StyleProperty size = widget:GetStyleProperty('size')
+            bool has_scale, StyleProperty scale = widget:GetStyleProperty('scale')
+            bool has_visible, StyleProperty visible = widget:GetStyleProperty('visible')
+            bool has_font, StyleProperty font = widget:GetStyleProperty('font')
+            bool has_color, StyleProperty color = widget:GetStyleProperty('color')
+            if not (has_size and has_scale and has_visible and has_font and has_color) then return 'missing' end
+            if not size:IsInt() or size:IsFloat() or not scale:IsFloat() or not visible:IsBool() or not font:IsString() or not color:IsColor() then
+                return 'types'
+            end
+            Color4f c = color:GetColor()
+            widget:DeleteStyleProperty('visible')
+            bool still_visible, StyleProperty gone = widget:GetStyleProperty('visible')
+            bool still_size, StyleProperty kept = widget:GetStyleProperty('size')
+            if still_visible or not still_size or widget:HasStyleProperty('visible') or not widget:HasStyleProperty('size') then return 'delete' end
+            widget:SetStyleMaterial('border', 'mat1')
+            bool has_border, string m = widget:GetStyleMaterial('border')
+            bool has_other, string other = widget:GetStyleMaterial('other')
+            if not has_border or has_other or other ~= '' then return 'material' end
+            if not widget:HasStyleMaterial('border') or widget:HasStyleMaterial('other') then return 'material has' end
+            widget:DeleteStyleMaterial('border')
+            bool border_left, string left = widget:GetStyleMaterial('border')
+            if border_left or widget:HasStyleMaterial('border') then return 'material delete' end
+            widget:SetColor('text-color', Color4f(0.0, 1.0, 0.0, 1.0))
+            widget:SetMaterial('background', 'mat2')
+            widget:SetGradient('gradient', c, c, c, c)
+            return tostring(size:GetInt()) .. ',' .. tostring(scale:GetFloat()) .. ',' .. font:GetString() .. ',' .. m .. ',' .. tostring(c:GetRed())
+        end
+        function WrongStyleType(WindowRef w) : int
+            WidgetRef widget = w:FindWidgetByName('button')
+            widget:SetStyleProperty('font', 'arial')
+            bool found, StyleProperty font = widget:GetStyleProperty('font')
+            return font:GetInt()
+        end
+        -- a style that the widget doesn't have is content: the pair says so, the call is not an error
+        function NoStyle(WindowRef w) : string
+            WidgetRef widget = w:FindWidgetByName('button')
+            bool found, StyleProperty value = widget:GetStyleProperty('nothing')
+            bool found_material, string material = widget:GetStyleMaterial('nothing')
+            return tostring(found) .. ',' .. tostring(found_material) .. ',' .. tostring(value:IsInt()) .. ',' .. tostring(widget:HasStyleProperty('nothing'))
+        end
+        function CheckBoxes(WindowRef w) : string
+            CheckBoxRef box = w:FindWidgetByName('check') as CheckBox
+            box:SetText('agree')
+            box:SetChecked(true)
+            GroupBoxRef group = w:FindWidgetByName('group') as GroupBox
+            group:SetText('options')
+            ToggleBoxRef toggle = w:FindWidgetByName('toggle') as ToggleBox
+            toggle:SetChecked(true)
+            return box:GetText() .. ',' .. tostring(box:IsChecked()) .. ',' .. group:GetText() .. ',' .. tostring(toggle:IsChecked())
+        end
+        function Radio(WindowRef w) : string
+            RadioButtonRef radio = w:FindWidgetByName('radio') as RadioButton
+            radio:SetText('choice')
+            radio:Select()
+            return radio:GetText() .. ',' .. tostring(radio:IsSelected())
+        end
+        function Numbers(WindowRef w) : string
+            ProgressBarRef bar = w:FindWidgetByName('progress') as ProgressBar
+            bar:SetText('loading')
+            string out = tostring(bar:HasValue()) .. ',' .. tostring(bar:GetValue(0.25))
+            bar:SetValue(0.5)
+            out = out .. ',' .. tostring(bar:HasValue()) .. ',' .. tostring(bar:GetValue(0.25)) .. ',' .. bar:GetText()
+            bar:ClearValue()
+            out = out .. ',' .. tostring(bar:HasValue())
+            SpinBoxRef spin = w:FindWidgetByName('spin') as SpinBox
+            spin:SetMin(1.0)
+            spin:SetMax(10.0)
+            spin:SetValue(4.0)
+            out = out .. ',' .. tostring(spin:GetMin()) .. ',' .. tostring(spin:GetMax()) .. ',' .. tostring(spin:GetValue())
+            out = out .. ',' .. tostring(spin:GetSingleStep()) .. ',' .. tostring(spin:GetPrecision())
+            SliderRef slider = w:FindWidgetByName('slider') as Slider
+            slider:SetValue(0.75)
+            return out .. ',' .. tostring(slider:GetValue())
+        end
+        function Shape(WindowRef w) : string
+            ShapeWidgetRef shape = w:FindWidgetByName('shape') as ShapeWidget
+            shape:SetMaterialId('m')
+            shape:SetDrawableId('d')
+            shape:SetContentRotation(1.0)
+            shape:RotateContent(0.5)
+            shape:SetContentRotationCenter(0.5, 0.25)
+            shape:SetContentRotationCenter(FPoint(0.1, 0.2))
+            shape:SetContentRotationCenter(vec2(0.3, 0.4))
+            return shape:GetMaterialId() .. ',' .. shape:GetDrawableId() .. ',' .. tostring(shape:GetContentRotation())
+        end
+        function Windows(WindowRef w) : string
+            string out = w:GetId() .. ',' .. w:GetName() .. ',' .. tostring(w:GetNumWidgets())
+            WidgetRef first = w:GetWidget(0)
+            -- the first widget is the root, it has no parent
+            if w:FindWidgetParent(first) ~= nil then return 'root has a parent' end
+            WidgetRef label = w:FindWidgetByName('label')
+            WidgetRef parent = w:FindWidgetParent(label)
+            if parent == nil then return 'no parent' end
+            return out .. ',' .. parent:GetName()
+        end
+        function BadIndex(WindowRef w) : string
+            return w:GetWidget(99):GetName()
+        end
+        function NilWidget(WindowRef w) : string
+            return w:FindWidgetByName('nothing'):GetName()
+        end
+        function Action(int kind) : string
+            WidgetAction action = MakeTestAction(kind)
+            string out = action.name .. ',' .. action.id .. ',' .. tostring(action.type)
+            WidgetActionValue value = action.value
+            if value:IsBool() then return out .. ',bool ' .. tostring(value:GetBool()) end
+            if value:IsFloat() then return out .. ',float ' .. tostring(value:GetFloat()) end
+            if value:IsString() then return out .. ',string ' .. value:GetString() end
+            if value:IsInt() then return out .. ',int ' .. tostring(value:GetInt()) end
+            if value:IsListItem() then
+                ListItem item = value:GetListItem()
+                return out .. ',item ' .. item.text .. ' ' .. tostring(item.index)
+            end
+            return out .. ',?'
+        end
+        function WrongValue(int kind) : int
+            return MakeTestAction(kind).value:GetInt()
+        end
+        function ActionIs(int kind) : bool
+            WidgetAction action = MakeTestAction(kind)
+            return action.type == WidgetActionType.ValueChange
+        end
+    )";
+    script::CompileOptions options;
+    options.registry = &registry;
+    script::Program program;
+    script::Error error;
+    const bool compiled = script::Compile(source, options, &program, &error);
+    if (!compiled)
+        std::fprintf(stderr, "unexpected compile error: %s\n", error.Format().c_str());
+    TEST_REQUIRE(compiled);
+
+    script::VM vm(64 * 1024, 256);
+    std::string verify_error;
+    TEST_REQUIRE(vm.Load(&program, &verify_error));
+    vm.Initialize();
+
+    // a window with a widget of every type below the form
+    uik::Window window;
+    window.SetName("main");
+    auto* form = window.AddWidget(uik::Form());
+    form->SetName("form");
+    window.LinkChild(nullptr, form);
+    const auto add = [&](auto widget, const char* name) {
+        auto* ptr = window.AddWidget(widget);
+        ptr->SetName(name);
+        window.LinkChild(form, ptr);
+        return ptr;
+    };
+    add(uik::Label(), "label");
+    add(uik::PushButton(), "button");
+    add(uik::CheckBox(), "check");
+    add(uik::ToggleBox(), "toggle");
+    add(uik::GroupBox(), "group");
+    add(uik::RadioButton(), "radio");
+    add(uik::ProgressBar(), "progress");
+    add(uik::SpinBox(), "spin");
+    add(uik::Slider(), "slider");
+    add(uik::ShapeWidget(), "shape");
+    add(uik::ScrollArea(), "scroll");
+
+    const auto call = [&](const char* name, std::initializer_list<script::Slot> args, std::string* error_text = nullptr) {
+        uint32_t index = 0;
+        TEST_REQUIRE(program.FindFunction(name, &index));
+        script::Slot result {};
+        std::string call_error;
+        const bool ok = vm.Call(index, args.begin(), args.size(), &result, &call_error);
+        if (error_text)
+            *error_text = call_error;
+        else if (!ok)
+            std::fprintf(stderr, "script error in %s: %s\n", name, call_error.c_str());
+        return std::make_pair(ok, result);
+    };
+    const auto text = [](const script::Slot& slot) { return std::string(slot.s.data, slot.s.size); };
+    const auto win = script::MakeRefSlot(&window, nullptr);
+    const auto str = [&](const char* value) {
+        // (the strings that the test gives are kept by the test)
+        static std::vector<std::string> keep;
+        keep.push_back(value);
+        script::Slot slot {};
+        slot.s.data = keep.back().c_str();
+        slot.s.size = static_cast<uint32_t>(keep.back().size());
+        return slot;
+    };
+
+    // the casts
+    TEST_REQUIRE(text(call("TextOfLabel", {win}).second) == "hello");
+    TEST_REQUIRE(call("WrongCast", {win}).second.i);
+    TEST_REQUIRE(call("Missing", {win}).second.i);
+    const auto expect = [&](const char* name, const char* expected) {
+        const auto got = text(call(name, {win}).second);
+        if (got != expected)
+            std::fprintf(stderr, "%s gave '%s', expected '%s'\n", name, got.c_str(), expected);
+        return got == expected;
+    };
+    TEST_REQUIRE(expect("Common", "renamed,false,ok,32.0,22.0,2.0,3.0"));
+    // (the C++ object has what the script gave it)
+    auto* button = dynamic_cast<uik::PushButton*>(window.FindWidgetByName("renamed"));
+    TEST_REQUIRE(button && button->GetText() == "ok" && !button->IsEnabled());
+    button->SetName("button");
+    button->SetEnabled(true);
+    TEST_REQUIRE(call("SameWidget", {win}).second.i);
+    TEST_REQUIRE(call("Flags", {win}).second.i);
+    const auto type_of = [&](const char* name) { return call("TypeOf", {win, str(name)}).second.i; };
+    TEST_REQUIRE(type_of("form") == static_cast<int>(uik::Widget::Type::Form));
+    TEST_REQUIRE(type_of("slider") == static_cast<int>(uik::Widget::Type::Slider));
+    TEST_REQUIRE(type_of("shape") == static_cast<int>(uik::Widget::Type::ShapeWidget));
+    TEST_REQUIRE(type_of("scroll") == static_cast<int>(uik::Widget::Type::ScrollArea));
+
+    // the values of the widgets are the ones of the C++ objects
+    auto* label = dynamic_cast<uik::Label*>(window.FindWidgetByName("label"));
+    TEST_REQUIRE(label && label->GetText() == "hello");
+    // style
+    TEST_REQUIRE(expect("Style", "12,1.5,arial,mat1,1.0"));
+    TEST_REQUIRE(button->GetStyleProperty("size") != nullptr);
+    TEST_REQUIRE(button->GetStyleProperty("visible") == nullptr);
+
+    TEST_REQUIRE(expect("CheckBoxes", "agree,true,options,true"));
+    TEST_REQUIRE(expect("Radio", "choice,false"));
+    TEST_REQUIRE(expect("Numbers", "false,0.25,true,0.5,loading,false,1.0,10.0,4.0,1.0,0,0.75"));
+    TEST_REQUIRE(expect("Shape", "m,d,1.5"));
+    TEST_REQUIRE(expect("Windows", (window.GetId() + ",main,12,form").c_str()));
+
+    // a script error stops the call: a type that the value doesn't have, a style that isn't there ...
+    std::string message;
+    TEST_REQUIRE(!call("WrongStyleType", {win}, &message).first);
+    TEST_REQUIRE(message.find("the value is a string, not an int") != std::string::npos);
+    TEST_REQUIRE(expect("NoStyle", "false,false,true,false"));
+    TEST_REQUIRE(!call("BadIndex", {win}, &message).first);
+    TEST_REQUIRE(message.find("the widget index 99 is out of range, the window has 12 widgets") != std::string::npos);
+    TEST_REQUIRE(!call("NilWidget", {win}, &message).first);
+
+    // the actions
+    const auto action = [&](int kind) { return text(call("Action", {script::MakeSlot(kind)}).second); };
+    TEST_REQUIRE(action(0) == "button,id1,ButtonPress,bool true");
+    TEST_REQUIRE(action(1) == "button,id1,ValueChange,float 2.5");
+    TEST_REQUIRE(action(2) == "button,id1,SingleItemSelect,item second 1");
+    TEST_REQUIRE(action(3) == "button,id1,ValueChange,string text");
+    TEST_REQUIRE(action(4) == "button,id1,ValueChange,int 7");
+    TEST_REQUIRE(call("ActionIs", {script::MakeSlot(1)}).second.i);
+    TEST_REQUIRE(!call("ActionIs", {script::MakeSlot(0)}).second.i);
+    TEST_REQUIRE(call("WrongValue", {script::MakeSlot(4)}).second.i == 7);
+    TEST_REQUIRE(!call("WrongValue", {script::MakeSlot(1)}, &message).first);
+    TEST_REQUIRE(message.find("the value is a float, not an int") != std::string::npos);
+
+    // the window and the widgets cannot be kept: they are the UI's and go away when it likes
+    script::Program other;
+    TEST_REQUIRE(!script::Compile("WindowRef saved\nfunction f() end", options, &other, &error));
+    TEST_REQUIRE(!script::Compile("WidgetRef saved\nfunction f() end", options, &other, &error));
+    TEST_REQUIRE(!script::Compile("LabelRef saved\nfunction f() end", options, &other, &error));
+    // a widget is not another type without the cast
+    TEST_REQUIRE(!script::Compile("function f(WidgetRef w) w:SetText('x') end", options, &other, &error));
+    TEST_REQUIRE(!script::Compile("function f(WidgetRef w) LabelRef l = w end", options, &other, &error));
+    TEST_REQUIRE(script::Compile("function f(LabelRef l) WidgetRef w = l end", options, &other, &error));
+    // the types of the style and the number of the flags are checked
+    TEST_REQUIRE(!script::Compile("function f(WidgetRef w) w:TestFlag(1) end", options, &other, &error));
+    TEST_REQUIRE(!script::Compile("function f(WidgetRef w) WidgetType t = WidgetType.Nothing end", options, &other, &error));
 }
 
 // The util library: the freestanding functions and the RandomEngine.
@@ -2196,6 +2560,7 @@ int test_main(int argc, char* argv[])
     unit_test_c4_data_library();
     unit_test_c4_gfx();
     unit_test_c4_wdk();
+    unit_test_c4_uik();
     unit_test_c4_util();
     unit_test_c4_text_item();
     unit_test_c4_structs();

@@ -459,6 +459,184 @@ Where Lua has tables of numbers and functions that take integers, C4 has the enu
 </table>
 </div>
 
+<h2>7. The uik library</h2>
+<p>What <code>engine/lua_uik.cpp</code> binds, compared to <code>engine/c4_uik.cpp</code> (tested in <code>unit_test_c4</code>, <code>unit_test_c4_uik</code>). The UI is a class hierarchy in C++ and it is one in C4 too (<code>Registry::BindDerived</code>). The differences to Lua:</p>
+<ul>
+  <li><b>The widgets are references, with the types of the hierarchy:</b> <code>Widget</code> is the root and <code>Form</code>, <code>Label</code>, <code>PushButton</code>, <code>CheckBox</code>, <code>ToggleBox</code>, <code>GroupBox</code>, <code>RadioButton</code>, <code>ProgressBar</code>, <code>SpinBox</code>, <code>Slider</code>, <code>ScrollArea</code> and <code>ShapeWidget</code> derive from it (the references are <code>WidgetRef</code>, <code>LabelRef</code> ...). The methods of <code>Widget</code> work on every reference, a <code>LabelRef</code> can be given where a <code>WidgetRef</code> is wanted, and a <code>WidgetRef</code> is cast down with <code>LabelRef label = widget as Label</code>, which is <code>nil</code> when the widget is not a label. Lua gives the right type when the widget is looked up.</li>
+  <li><b>The window and the widgets are scoped</b> (<code>Usage::Scoped</code>): the UI owns them and closes the window or deletes the widget when it likes, so a script has them while the function runs and cannot keep one in a variable (a compile error).</li>
+  <li><b>The value of an action and a style property</b> is one of several types, so it is a class with <code>Is...</code> and <code>Get...</code> methods (see <code>WidgetAction</code>).</li>
+  <li><b>The enums are types</b>: <code>WidgetType</code>, <code>WidgetFlags</code> and <code>WidgetActionType</code>.</li>
+  <li>The callbacks of the windows (<code>OnUIOpen</code>, <code>OnUIAction</code> ...) are not called for C4 scripts yet: the runtime has no UI callbacks, only the bindings are here.</li>
+</ul>
+<h3>Widget</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>uik.Widget</code></td><td><code>Widget</code> (<code>WidgetRef</code>)</td><td><span class="chip done">Complete</span></td><td>Lua gives a widget as the class of its type when it is looked up, C4 gives a <code>Widget</code> and the script casts it with <code>as</code>.</td></tr>
+    <tr><td><code>widget:GetId()</code></td><td><code>widget:GetId()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:GetName()</code></td><td><code>widget:GetName()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:GetHash()</code></td><td><code>widget:GetHash()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:GetSize()</code></td><td><code>widget:GetSize()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:GetPosition()</code></td><td><code>widget:GetPosition()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:GetType()</code></td><td><code>widget:GetType()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> A <code>WidgetType</code>, Lua gives the name as a string.</td></tr>
+    <tr><td><code>widget:SetName(name)</code></td><td><code>widget:SetName(name)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:TestFlag(name)</code></td><td><code>widget:TestFlag(flag)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> Takes a <code>WidgetFlags</code>, Lua takes the name of the flag as a string.</td></tr>
+    <tr><td><code>widget:SetFlag(name, on_off)</code></td><td><code>widget:SetFlag(flag, on_off)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> Takes a <code>WidgetFlags</code>, Lua takes the name of the flag as a string.</td></tr>
+    <tr><td><code>widget:IsEnabled()</code></td><td><code>widget:IsEnabled()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:IsVisible()</code></td><td><code>widget:IsVisible()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetVisible(on_off)</code></td><td><code>widget:SetVisible(on_off)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:Enable(on_off)</code></td><td><code>widget:Enable(on_off)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:Grow(dw, dh)</code></td><td><code>widget:Grow(dw, dh)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:Translate(dx, dy)</code></td><td><code>widget:Translate(dx, dy)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetSize(FSize)</code>, <code>widget:SetSize(w, h)</code></td><td><code>widget:SetSize(FSize)</code>, <code>widget:SetSize(w, h)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetPosition(FPoint)</code>, <code>widget:SetPosition(x, y)</code></td><td><code>widget:SetPosition(FPoint)</code>, <code>widget:SetPosition(x, y)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetStyleProperty(key, value)</code></td><td><code>widget:SetStyleProperty(key, value)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:GetStyleProperty(key)</code></td><td><code>bool found, StyleProperty p = widget:GetStyleProperty(key)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> <span class="tag">nil result</span> Lua gives the value or <code>nil</code>. C4 gives <code>found</code> and a <code>StyleProperty</code> (<code>IsInt</code>/<code>GetInt</code> ...), the default one when not found. A style that the widget doesn't have is content, not a script error.</td></tr>
+    <tr><td>&mdash;</td><td><code>widget:HasStyleProperty(key)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td><code>widget:DeleteStyleProperty(key)</code></td><td><code>widget:DeleteStyleProperty(key)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetStyleMaterial(key, material)</code></td><td><code>widget:SetStyleMaterial(key, material)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:GetStyleMaterial(key)</code></td><td><code>bool found, string material = widget:GetStyleMaterial(key)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">tuple result</span> <span class="tag">nil result</span> Lua gives the string or <code>nil</code>. C4 gives <code>found</code> and the string, empty when not found.</td></tr>
+    <tr><td>&mdash;</td><td><code>widget:HasStyleMaterial(key)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td><code>widget:DeleteStyleMaterial(key)</code></td><td><code>widget:DeleteStyleMaterial(key)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetColor(key, color)</code></td><td><code>widget:SetColor(key, color)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetMaterial(key, material)</code></td><td><code>widget:SetMaterial(key, material)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:SetGradient(key, tl, tr, bl, br)</code></td><td><code>widget:SetGradient(key, tl, tr, bl, br)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsLabel()</code></td><td><code>widget as Label</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsPushButton()</code></td><td><code>widget as PushButton</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsCheckBox()</code></td><td><code>widget as CheckBox</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsGroupBox()</code></td><td><code>widget as GroupBox</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsSpinBox()</code></td><td><code>widget as SpinBox</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsProgressBar()</code></td><td><code>widget as ProgressBar</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsForm()</code></td><td><code>widget as Form</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsSlider()</code></td><td><code>widget as Slider</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsRadioButton()</code></td><td><code>widget as RadioButton</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsScrollArea()</code></td><td><code>widget as ScrollArea</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>widget:AsShapeWidget()</code></td><td><code>widget as ShapeWidget</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>widget as ToggleBox</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> <span class="tag bug">Lua bug</span> Lua has no ToggleBox and its lookups fail (<code>BUG</code>) for a toggle box and for a radio button.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Label, PushButton, CheckBox, ToggleBox, GroupBox</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>uik.Label</code></td><td><code>Label</code> (<code>LabelRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>uik.PushButton</code></td><td><code>PushButton</code> (<code>PushButtonRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>uik.CheckBox</code></td><td><code>CheckBox</code> (<code>CheckBoxRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>ToggleBox</code> (<code>ToggleBoxRef</code>)</td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> </td></tr>
+    <tr><td><code>uik.GroupBox</code></td><td><code>GroupBox</code> (<code>GroupBoxRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>label:GetText()</code></td><td><code>label:GetText()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>label:SetText(text)</code></td><td><code>label:SetText(text)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>button:GetText()</code></td><td><code>button:GetText()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>button:SetText(text)</code></td><td><code>button:SetText(text)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>checkbox:GetText()</code></td><td><code>checkbox:GetText()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>checkbox:SetText(text)</code></td><td><code>checkbox:SetText(text)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>checkbox:IsChecked()</code></td><td><code>checkbox:IsChecked()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>checkbox:SetChecked(on_off)</code></td><td><code>checkbox:SetChecked(on_off)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td>&mdash;</td><td><code>toggle:IsChecked()</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>toggle:SetChecked(on_off)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td><code>groupbox:GetText()</code></td><td><code>groupbox:GetText()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>groupbox:SetText(text)</code></td><td><code>groupbox:SetText(text)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+  </tbody>
+</table>
+</div>
+<h3>RadioButton, ProgressBar</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>uik.RadioButton</code></td><td><code>RadioButton</code> (<code>RadioButtonRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>uik.ProgressBar</code></td><td><code>ProgressBar</code> (<code>ProgressBarRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>radio:Select()</code></td><td><code>radio:Select()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>radio:IsSelected()</code></td><td><code>radio:IsSelected()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>radio:GetText()</code></td><td><code>radio:GetText()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>radio:SetText(text)</code></td><td><code>radio:SetText(text)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>progress:SetText(text)</code></td><td><code>progress:SetText(text)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>progress:GetText()</code></td><td><code>progress:GetText()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>progress:SetValue(value)</code></td><td><code>progress:SetValue(value)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>progress:ClearValue()</code></td><td><code>progress:ClearValue()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>progress:HasValue()</code></td><td><code>progress:HasValue()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>progress:GetValue()</code></td><td><code>progress:GetValue(backup)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">nil result</span> Lua gives the value or <code>nil</code>. C4 takes the number to give when the bar has no value.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>SpinBox, Slider, ShapeWidget</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>uik.SpinBox</code></td><td><code>SpinBox</code> (<code>SpinBoxRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>uik.Slider</code></td><td><code>Slider</code> (<code>SliderRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>uik.ShapeWidget</code></td><td><code>ShapeWidget</code> (<code>ShapeWidgetRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:SetMin(value)</code></td><td><code>spin:SetMin(value)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:SetMax(value)</code></td><td><code>spin:SetMax(value)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:SetValue(value)</code></td><td><code>spin:SetValue(value)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:GetMin()</code></td><td><code>spin:GetMin()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:GetMax()</code></td><td><code>spin:GetMax()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:GetValue()</code></td><td><code>spin:GetValue()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:GetSingleStep()</code></td><td><code>spin:GetSingleStep()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>spin:GetPrecision()</code></td><td><code>spin:GetPrecision()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>slider:SetValue(value)</code></td><td><code>slider:SetValue(value)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>slider:GetValue()</code></td><td><code>slider:GetValue()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:SetMaterialId(id)</code></td><td><code>shape:SetMaterialId(id)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:SetDrawableId(id)</code></td><td><code>shape:SetDrawableId(id)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:GetMaterialId()</code></td><td><code>shape:GetMaterialId()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:GetDrawableId()</code></td><td><code>shape:GetDrawableId()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:SetContentRotation(radians)</code></td><td><code>shape:SetContentRotation(radians)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:RotateContent(radians)</code></td><td><code>shape:RotateContent(radians)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:GetContentRotation()</code></td><td><code>shape:GetContentRotation()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>shape:SetContentRotationCenter(x, y)</code>, <code>(FPoint)</code>, <code>(vec2)</code></td><td><code>shape:SetContentRotationCenter(x, y)</code>, <code>(FPoint)</code>, <code>(vec2)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Form, ScrollArea</h3>
+<p>Lua binds nothing for them (<code>-- nothing here</code>) and C4 binds only the type: the methods of <code>Widget</code> and the cast.</p>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>uik.Form</code></td><td><code>Form</code> (<code>FormRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>uik.ScrollArea</code></td><td><code>ScrollArea</code> (<code>ScrollAreaRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+  </tbody>
+</table>
+</div>
+<h3>Window</h3>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>uik.Window</code></td><td><code>Window</code> (<code>WindowRef</code>)</td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>window:GetId()</code></td><td><code>window:GetId()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>window:GetName()</code></td><td><code>window:GetName()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>window:GetNumWidgets()</code></td><td><code>window:GetNumWidgets()</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>window:FindWidgetById(id)</code></td><td><code>window:FindWidgetById(id)</code></td><td><span class="chip done">Complete</span></td><td>Gives a <code>WidgetRef</code> that the script casts with <code>as</code>, Lua gives the widget as the class of its type.</td></tr>
+    <tr><td><code>window:FindWidgetByName(name)</code></td><td><code>window:FindWidgetByName(name)</code></td><td><span class="chip done">Complete</span></td><td>Gives a <code>WidgetRef</code> that the script casts with <code>as</code>, Lua gives the widget as the class of its type.</td></tr>
+    <tr><td><code>window:FindWidget(name)</code></td><td><code>window:FindWidget(name)</code></td><td><span class="chip done">Complete</span></td><td>Gives a <code>WidgetRef</code> that the script casts with <code>as</code>, Lua gives the widget as the class of its type.</td></tr>
+    <tr><td><code>window:FindWidgetParent(widget)</code></td><td><code>window:FindWidgetParent(widget)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">nil result</span> Gives <code>nil</code> for the root widget. <span class="tag bug">Lua bug</span> Lua fails for the root widget (the result is used without a check).</td></tr>
+    <tr><td><code>window:GetWidget(index)</code></td><td><code>window:GetWidget(index)</code></td><td><span class="chip done">Complete</span></td><td>Gives a <code>WidgetRef</code> that the script casts with <code>as</code>, Lua gives the widget as the class of its type.</td></tr>
+    <tr><td><code>window.name</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound: the index operator of Lua that finds a widget by its name (<code>window.OkButton</code>). A class of C4 has no names that are not known when the script is compiled. Use <code>window:FindWidgetByName(name)</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+<h3>WidgetAction</h3>
+<p>Lua has the table <code>uik.Action</code>. In C4 it is the value class <code>WidgetAction</code> (a copy of the C++ <code>uik::WidgetAction</code>).</p>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>uik.Action</code></td><td><code>WidgetAction</code></td><td><span class="chip done">Complete</span></td><td>Named <code>uik.Action</code> in Lua.</td></tr>
+    <tr><td><code>action.name</code></td><td><code>action.name</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>action.id</code></td><td><code>action.id</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>action.type</code></td><td><code>action.type</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> A <code>WidgetActionType</code>, Lua gives the name as a string.</td></tr>
+    <tr><td><code>action.value</code></td><td><code>action.value</code><br><code>action.value:IsInt()</code> <code>IsFloat</code> <code>IsBool</code> <code>IsString</code> <code>IsListItem</code><br><code>GetInt()</code> <code>GetFloat()</code> <code>GetBool()</code> <code>GetString()</code> <code>GetListItem()</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">type safe enum</span> A <code>WidgetActionValue</code> with <code>IsInt</code>/<code>GetInt</code> ... instead of the value of the type. A type that the value doesn't have is a script error.</td></tr>
+    <tr><td>&mdash;</td><td><code>item.text</code>, <code>item.index</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> The <code>ListItem</code> of <code>SingleItemSelect</code>. <span class="tag bug">Lua bug</span> Lua fails (<code>BUG</code>) when the value of an action is a list item.</td></tr>
+    <tr><td>&mdash;</td><td><code>property:IsInt()</code> <code>IsFloat</code> <code>IsBool</code> <code>IsString</code> <code>IsColor</code><br><code>GetInt()</code> <code>GetFloat()</code> <code>GetBool()</code> <code>GetString()</code> <code>GetColor()</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> The <code>StyleProperty</code> that <code>widget:GetStyleProperty(key)</code> gives, same shape as the value of the action.</td></tr>
+  </tbody>
+</table>
+</div>
+
 </main>
 </body>
 </html>

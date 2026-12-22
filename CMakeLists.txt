@@ -392,6 +392,7 @@ add_library(EngineLib
     engine/c4_game_runtime.cpp
     engine/c4_gfx.cpp
     engine/c4_glue.cpp
+    engine/c4_uik.cpp
     engine/c4_util.cpp
     engine/c4_wdk.cpp
     engine/camera.cpp

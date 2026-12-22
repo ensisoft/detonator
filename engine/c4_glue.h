@@ -49,6 +49,11 @@ namespace engine
     // RandomEngine. BindC4Game does this too.
     void BindC4Util(script::Registry& registry);
 
+    // The UI of the engine (engine/c4_uik.cpp): the enums WidgetType, WidgetFlags and WidgetActionType, the class
+    // hierarchy of the widgets (Widget, Label, PushButton ...), the Window and the values (WidgetAction,
+    // StyleProperty). It needs the base library (BindC4Base) for FSize, FPoint and Color4f. BindC4Game does this too.
+    void BindC4Uik(script::Registry& registry);
+
     // Make the game's API available for the scripts by binding it to the
     // registry. The classes are Entity, EntityNode, TextItem, Scene and Tilemap (the
     // scripts have them as references: EntityRef ...) and the data types that the scripts give to the game
