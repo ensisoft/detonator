@@ -54,7 +54,7 @@
 <main>
 
 <h1>C4 and Lua API comparison</h1>
-<p class="sub">Status of the C4 bindings compared to the Lua bindings of the engine, as of 2026-12-21.</p>
+<p class="sub">Status of the C4 bindings compared to the Lua bindings of the engine, as of 2026-12-22.</p>
 
 <p>The comparison is by meaning: a C4 member that does the same job counts as the same member, even when the form is better typed or shaped for the language.</p>
 <ul>
@@ -422,6 +422,39 @@ Where Lua has tables of numbers and functions that take integers, C4 has the enu
     <tr><td><code>util.EntityNodeRefArray</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. A <code>vector</code> of references is not supported by the language yet.</td></tr>
     <tr><td><code>util.MaterialRefArray</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound. A <code>vector</code> of references is not supported by the language yet.</td></tr>
     <tr><td><code>util.Join(array, separator)</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not bound, see the lists above.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>6. The glm library</h2>
+<p>What <code>engine/lua_glm.cpp</code> binds, compared to C4. There is no C4 file for it: the vectors and the matrices are types of the language and what the <code>glm</code> table of Lua does is built in (the operators, the lanes and the <code>math</code> library, <code>script/builtin/math.cpp</code>). The rows below were checked by compiling the forms in the C4 column.</p>
+<div class="wrap">
+<table>
+  <thead><tr><th>Lua</th><th>C4</th><th>Status</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>glm.vec2()</code>, <code>glm.vec3()</code>, <code>glm.vec4()</code></td><td><code>vec2 v</code>, <code>vec3 v</code>, <code>vec4 v</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span> The vectors are types of the language, there is no <code>glm</code> table. A variable without a value is the zero vector. The call <code>vec2()</code> with no arguments is a compile error.</td></tr>
+    <tr><td><code>glm.vec2(x, y)</code> ... <code>glm.vec4(x, y, z, w)</code></td><td><code>vec2(x, y)</code> ... <code>vec4(x, y, z, w)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">constructor</span> One float for each part.</td></tr>
+    <tr><td><code>v.x</code>, <code>v.y</code>, <code>v.z</code>, <code>v.w</code></td><td><code>v.x</code>, <code>v.y</code>, <code>v.z</code>, <code>v.w</code></td><td><span class="chip done">Complete</span></td><td>Read and write. A lane that the type does not have is a compile error.</td></tr>
+    <tr><td><code>v[index]</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not supported: a vector has no index, only the lanes. Lua checks the index at run time, C4 does not have the operation.</td></tr>
+    <tr><td><code>a + b</code>, <code>a - b</code></td><td><code>a + b</code>, <code>a - b</code>, <code>+=</code>, <code>-=</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>vec * scalar</code>, <code>scalar * vec</code>, <code>a * b</code></td><td><code>vec * scalar</code>, <code>scalar * vec</code>, <code>a * b</code>, <code>*=</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>vec / scalar</code>, <code>a / b</code></td><td><code>vec / scalar</code>, <code>a / b</code>, <code>/=</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>scalar / vec</code></td><td>&mdash;</td><td><span class="chip none">Incomplete</span></td><td>Not supported: <code>2.0 / v</code> is a compile error ("the operator '/' cannot be used with float and vec3"). Write <code>vec3(2.0, 2.0, 2.0) / v</code>.</td></tr>
+    <tr><td><code>tostring(v)</code></td><td><code>tostring(v)</code></td><td><span class="chip done">Complete</span></td><td></td></tr>
+    <tr><td><code>v:length()</code></td><td><code>math.length(v)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">function form</span> For vec2, vec3 and vec4.</td></tr>
+    <tr><td><code>v:normalize()</code></td><td><code>math.normalize(v)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">function form</span> The zero vector gives NaN, as in glm.</td></tr>
+    <tr><td><code>v:mul_add(v2, dt)</code></td><td><code>v += v2 * dt</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">value semantics</span> Lua changes the vector in place, C4 vectors are values and the script writes the operation. There is no method.</td></tr>
+    <tr><td><code>glm.dot(a, b)</code></td><td><code>math.dot(a, b)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">function form</span> For vec2, vec3 and vec4.</td></tr>
+    <tr><td><code>glm.length(v)</code></td><td><code>math.length(v)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">function form</span></td></tr>
+    <tr><td><code>glm.normalize(v)</code></td><td><code>math.normalize(v)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">function form</span></td></tr>
+    <tr><td><code>glm.mat4</code></td><td><code>mat4</code></td><td><span class="chip done">Complete</span></td><td>A type of the language, made of columns. <code>mat4()</code> is the identity.</td></tr>
+    <tr><td><code>mat:inverse()</code></td><td><code>math.inverse(m)</code></td><td><span class="chip done">Complete</span></td><td><span class="tag">function form</span> Also for mat2 and mat3.</td></tr>
+    <tr><td><code>mat:decompose()</code></td><td><code>math.decompose(m)</code></td><td><span class="chip none">Incomplete</span></td><td><span class="tag">tuple result</span> Lua gives (translation vec2, scale vec2, angle). C4 gives a <code>Decomposition</code> with <code>translation</code>, <code>scaling</code> (vec3), <code>rotation</code> (a mat3), <code>skew</code>, <code>perspective</code> and <code>ok</code>. The 2D angle is the part that is missing: the language has no quaternions and a matrix cannot be indexed, so the angle cannot be worked out from <code>rotation</code>.</td></tr>
+    <tr><td>&mdash;</td><td><code>math.cross(a, b)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
+    <tr><td>&mdash;</td><td><code>math.lerp(a, b, t)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> The vectors (glm mix).</td></tr>
+    <tr><td>&mdash;</td><td><code>math.transpose(m)</code>, <code>math.determinant(m)</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> For mat2, mat3 and mat4.</td></tr>
+    <tr><td>&mdash;</td><td><code>math.translate</code>, <code>scale</code>, <code>rotate</code>, <code>ortho</code>, <code>perspective</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span> The transforms of glm for mat3 (2D) and mat4. Angles are radians.</td></tr>
+    <tr><td>&mdash;</td><td><code>mat2</code>, <code>mat3</code></td><td><span class="chip info">Extra</span></td><td><span class="tag">C4 extra</span></td></tr>
   </tbody>
 </table>
 </div>
